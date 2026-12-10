@@ -1,15 +1,15 @@
 ---
 title: Azure Cheatsheet
-description: Azure platform engineering reference - CLI, Bicep, RBAC, networking, AKS, monitoring, policy, and governance. Assumes az CLI 2.55+ / AzureRM provider 4.x / Bicep 0.28+.
+description: Azure platform engineering reference - CLI, Bicep, RBAC, networking, AKS, monitoring, policy, and governance. Assumes az CLI 2.69+ / AzureRM provider 4.x or 5.x / Bicep 0.28+.
 ---
 
 # Azure Cheat Sheet
 
 Azure CLI, Bicep, and platform engineering patterns. Covers auth, RBAC, compute, networking, AKS, storage, monitoring, policy, and governance.
 
-> **Versions:** az CLI 2.55+ / AzureRM provider 4.x / Bicep 0.28+ / AKS 1.30+. Most CLI examples require `jq`. PowerShell examples assume Az module 12+ / PowerShell 7+. Examples target `uksouth` - adjust location as needed.
+> **Versions:** az CLI 2.69+ / AzureRM provider 4.x or 5.x / Bicep 0.28+ / AKS 1.35+. Most CLI examples require `jq`. PowerShell examples assume Az module 12+ / PowerShell 7+. Examples target `uksouth` - adjust location as needed.
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -31,15 +31,15 @@ az login --service-principal \
   --password "$ARM_CLIENT_SECRET" \
   --tenant   "$ARM_TENANT_ID"
 
-# Service principal (certificate)
+# Service principal (certificate - --password no longer accepts a cert since 2.67)
 az login --service-principal \
-  --username "$ARM_CLIENT_ID" \
-  --tenant   "$ARM_TENANT_ID" \
-  --password /path/to/cert.pem
+  --username    "$ARM_CLIENT_ID" \
+  --tenant      "$ARM_TENANT_ID" \
+  --certificate /path/to/cert.pem
 
-# Managed identity (from a VM / container / GitHub Actions OIDC)
+# Managed identity (from an Azure VM / container / App Service)
 az login --identity
-az login --identity --username "<client-id-of-uami>"
+az login --identity --client-id "<client-id-of-uami>"   # or --object-id / --resource-id (--username is deprecated)
 
 # Federated (OIDC) - GitHub Actions
 az login \
@@ -291,7 +291,7 @@ az ad app create --display-name "myapp-deploy" --sign-in-audience AzureADMyOrg
 APP_ID=$(az ad app list --display-name "myapp-deploy" --query '[0].appId' -o tsv)
 az ad sp create --id "$APP_ID"
 
-# Create SP with auto-generated secret ⚠️ Quick shortcut - creates broad Contributor role by default, scope it down
+# Create SP with auto-generated secret ⚠️ Quick shortcut - assigns no role unless you pass --role/--scopes; keep the scope tight
 az ad sp create-for-rbac \
   --name     "myapp-deploy" \
   --role     "Contributor" \
@@ -378,7 +378,7 @@ az ad group member check --group "$GROUP_ID" --member-id "$USER_OID" --query val
 ## Key Vault
 
 ```bash
-# Create with RBAC authorization model ✅ - prefer over access policies (access policies are legacy)
+# Create with RBAC authorization model ✅ - the CLI default; set it explicitly (access policies are legacy)
 az keyvault create \
   --name              kv-myapp-prod \
   --resource-group    rg-myapp-prod-uksouth \
@@ -456,8 +456,8 @@ az vm run-command invoke \
 # Resize
 az vm resize -n my-vm -g rg-myapp-prod-uksouth --size Standard_D4s_v5
 
-# List sizes available in region
-az vm list-sizes --location uksouth --query '[].{Name:name, vCPUs:numberOfCores, MemGB:memoryInMb}' -o table
+# List sizes available in region (az vm list-sizes is deprecated)
+az vm list-skus --location uksouth --resource-type virtualMachines --size Standard_D -o table
 
 # Capture image
 az vm deallocate -n my-vm -g rg-myapp-prod-uksouth
@@ -515,7 +515,7 @@ az webapp create \
   --name            app-myapp-prod \
   --resource-group  rg-myapp-prod-uksouth \
   --plan            asp-myapp-prod \
-  --runtime         "NODE:20-lts"
+  --runtime         "NODE:22-lts"
 
 # Configuration
 az webapp config set \
@@ -581,15 +581,14 @@ az webapp vnet-integration add \
 ### Function Apps
 
 ```bash
+# Flex Consumption - the serverless plan for new apps (Linux Consumption is feature-frozen and retires 30 Sep 2028)
 az functionapp create \
   --name             func-myapp-prod \
   --resource-group   rg-myapp-prod-uksouth \
   --storage-account  stdataprod \
-  --consumption-plan-location uksouth \
+  --flexconsumption-location uksouth \
   --runtime          python \
-  --runtime-version  3.11 \
-  --functions-version 4 \
-  --os-type          Linux
+  --runtime-version  3.11
 
 # Deploy code
 func azure functionapp publish func-myapp-prod
@@ -618,12 +617,13 @@ az aks create \
   --name              aks-myapp-prod \
   --resource-group    rg-myapp-prod-uksouth \
   --location          uksouth \
-  --kubernetes-version 1.30 \
+  --kubernetes-version 1.36 \
   --node-count        3 \
   --node-vm-size      Standard_D4s_v5 \
   --os-sku            AzureLinux \
   --network-plugin    azure \
   --network-plugin-mode overlay \
+  --network-dataplane cilium \
   --network-policy    cilium \
   --vnet-subnet-id    "/subscriptions/$SUB/resourceGroups/rg-networking/providers/Microsoft.Network/virtualNetworks/vnet-prod/subnets/snet-aks" \
   --enable-oidc-issuer \
@@ -648,7 +648,7 @@ az aks nodepool add \
   --resource-group rg-myapp-prod-uksouth \
   --name           gpupool \
   --node-count     1 \
-  --node-vm-size   Standard_NC6s_v3 \
+  --node-vm-size   Standard_NC4as_T4_v3 \
   --node-taints    sku=gpu:NoSchedule \
   --labels         sku=gpu
 
@@ -660,7 +660,7 @@ az aks nodepool scale \
 
 # Upgrade
 az aks get-upgrades -n aks-myapp-prod -g rg-myapp-prod-uksouth -o table
-az aks upgrade -n aks-myapp-prod -g rg-myapp-prod-uksouth --kubernetes-version 1.31 --yes
+az aks upgrade -n aks-myapp-prod -g rg-myapp-prod-uksouth --kubernetes-version 1.37 --yes
 
 # Managed add-ons
 az aks enable-addons \
@@ -776,11 +776,12 @@ az storage blob download \
   --file ./download.parquet \
   --auth-mode login
 
-# Copy between accounts
+# Copy between accounts (--account-name is the destination)
 az storage blob copy start \
-  --destination-account-name stdataprod002 \
-  --destination-container     raw \
-  --destination-blob          archive/file.parquet \
+  --account-name          stdataprod002 \
+  --destination-container raw \
+  --destination-blob      archive/file.parquet \
+  --auth-mode             login \
   --source-uri "https://stdataprod001.blob.core.windows.net/raw/data/file.parquet?$SAS"
 
 # SAS token (1-hour read)
@@ -794,13 +795,13 @@ az storage blob generate-sas \
   --as-user \
   --full-uri
 
-# Enable soft delete + versioning
-az storage blob service-properties update \
-  --account-name stdataprod001 \
+# Enable soft delete + versioning (management plane)
+az storage account blob-service-properties update \
+  --account-name   stdataprod001 \
+  --resource-group rg-myapp-prod-uksouth \
   --enable-delete-retention true \
   --delete-retention-days   30 \
-  --enable-versioning       true \
-  --auth-mode login
+  --enable-versioning       true
 
 # Lifecycle management policy
 az storage account management-policy create \
@@ -878,10 +879,10 @@ az network vnet peering create \
 ### Private endpoints
 
 ```bash
-# Disable network policies (required before creating PE)
+# PE network policies are Disabled by default; set Enabled only if you want NSGs/UDRs applied to PEs
 az network vnet subnet update \
   --name snet-pe --resource-group rg-networking --vnet-name vnet-prod \
-  --disable-private-endpoint-network-policies true
+  --private-endpoint-network-policies Disabled
 
 # Create private endpoint for Key Vault
 az network private-endpoint create \
@@ -902,7 +903,15 @@ az network private-dns link vnet create \
   --virtual-network  vnet-prod \
   --registration-enabled false
 
-# Auto-register DNS record from PE NIC
+# Register the PE in the zone - preferred: a DNS zone group keeps the A record in sync automatically
+az network private-endpoint dns-zone-group create \
+  --endpoint-name    pe-kv-myapp \
+  --resource-group   rg-networking \
+  --name             default \
+  --private-dns-zone privatelink.vaultcore.azure.net \
+  --zone-name        vault
+
+# Or add the A record by hand from the PE NIC
 PE_NIC=$(az network private-endpoint show -n pe-kv-myapp -g rg-networking --query 'networkInterfaces[0].id' -o tsv)
 PE_IP=$(az network nic show --ids "$PE_NIC" --query 'ipConfigurations[0].privateIPAddress' -o tsv)
 az network private-dns record-set a add-record \
@@ -934,15 +943,15 @@ az network private-dns link vnet create \
 ### Log Analytics queries via CLI
 
 ```bash
-# Run a KQL query from CLI
+# Run a KQL query from CLI (--workspace takes the workspace GUID / customerId)
+LAW_ID=$(az monitor log-analytics workspace show \
+  -n law-prod -g rg-monitoring --query customerId -o tsv)
+
 az monitor log-analytics query \
   --workspace "$LAW_ID" \
   --analytics-query "AzureActivity | where TimeGenerated > ago(1h) | summarize count() by OperationNameValue | top 10 by count_" \
   --timespan PT1H \
   -o table
-
-LAW_ID=$(az monitor log-analytics workspace show \
-  -n law-prod -g rg-monitoring --query customerId -o tsv)
 ```
 
 ### Diagnostic settings
@@ -980,16 +989,16 @@ az monitor action-group create \
   --name           ag-platform-alerts \
   --resource-group rg-monitoring \
   --short-name     platform \
-  --email-receiver name=oncall address=oncall@example.com \
-  --webhook-receiver name=pagerduty serviceUri=https://events.pagerduty.com/integration/abc123/enqueue
+  --action email   oncall    oncall@example.com \
+  --action webhook pagerduty https://events.pagerduty.com/integration/abc123/enqueue
 
-# Log alert (KQL-based)
+# Log alert (KQL-based) - --condition names a placeholder that --condition-query defines
 az monitor scheduled-query create \
   --name           login-failures-alert \
   --resource-group rg-monitoring \
   --scopes         "$LAW_ID" \
-  --condition      "count > 10" \
-  --condition-query "SigninLogs | where ResultType != '0' | summarize count()" \
+  --condition      "count 'FailedSignIns' > 10" \
+  --condition-query FailedSignIns="SigninLogs | where ResultType != '0'" \
   --evaluation-frequency 5m \
   --window-size    15m \
   --severity       2 \
@@ -1008,7 +1017,7 @@ az monitor activity-log alert create \
 
 ```bash
 # List workbooks
-az monitor app-insights workbook list --resource-group rg-monitoring -o table
+az monitor app-insights workbook list --resource-group rg-monitoring --category workbook -o table
 
 # Export dashboard definition (az portal is not a built-in command - use az rest)
 az rest --method GET \
@@ -1057,7 +1066,7 @@ az policy state list \
   --query "[?complianceState=='NonCompliant']" \
   -o table
 
-az policy state summarize --scope "/subscriptions/$SUB"
+az policy state summarize --subscription "$SUB"
 
 # Custom policy definition
 az policy definition create \
@@ -1079,7 +1088,7 @@ az policy set-definition create \
   --display-name "Baseline Governance Initiative" \
   --definitions '[
     {"policyDefinitionId": "/providers/Microsoft.Authorization/policyDefinitions/abc123", "parameters": {}},
-    {"policyDefinitionId": "/subscriptions/$SUB/providers/Microsoft.Authorization/policyDefinitions/deny-public-ip", "parameters": {}}
+    {"policyDefinitionId": "/subscriptions/'"$SUB"'/providers/Microsoft.Authorization/policyDefinitions/deny-public-ip", "parameters": {}}
   ]'
 ```
 
@@ -1200,12 +1209,14 @@ az stack group create \
   --deny-settings-mode none \
   --action-on-unmanage deleteResources
 
-# Update existing stack
-az stack group set \
+# Update existing stack (re-run create - it creates or updates; there is no "set")
+az stack group create \
   --name              stack-myapp-prod \
   --resource-group    rg-myapp-prod-uksouth \
   --template-file     main.bicep \
-  --parameters        @params.prod.json
+  --parameters        @params.prod.json \
+  --deny-settings-mode none \
+  --action-on-unmanage deleteResources
 
 # Show stack
 az stack group show -n stack-myapp-prod -g rg-myapp-prod-uksouth
@@ -1268,8 +1279,9 @@ az pipelines variable create \
   --value          "$SECRET" \
   --secret         true
 
-# Releases / environments
-az pipelines environment list -o table
+# Environments have no dedicated az command - call the REST API
+az devops invoke --area distributedtask --resource environments \
+  --route-parameters project=myproject --api-version 7.1 -o json
 
 # Repos
 az repos list -o table
@@ -1309,16 +1321,10 @@ az consumption budget create \
   --amount        1000 \
   --time-grain    Monthly \
   --start-date    "$(date '+%Y-%m-01')" \
-  --end-date      "2026-12-31" \
-  --category      Cost \
-  --notifications '[{
-    "enabled": true,
-    "operator": "GreaterThan",
-    "threshold": 80,
-    "contactEmails": ["finops@example.com"],
-    "thresholdType": "Actual"
-  }]'
-# Note: subscription-scope budget; for RG-scoped budgets use az rest with the Consumption Budgets API
+  --end-date      "2027-12-31" \
+  --category      Cost
+# Note: subscription scope (add --resource-group for an RG budget). This command has no alert flags -
+# add notification thresholds with `az consumption budget create-with-rg --notifications`, Bicep, or the portal
 
 # Rate card / pricing
 az billing account list -o table
@@ -1382,8 +1388,9 @@ done | jq -s 'flatten' | jq -r '.[] | [.Sub, .RG, .Name, .Size] | @tsv' | column
 az account show          # verify context
 az group list -o table   # confirm access
 
-# Azure Pipelines (service connection sets environment automatically)
-# ARM_* variables auto-set - no az login needed with AzureCLI@2 task
+# Azure Pipelines - the AzureCLI@2 task runs az login from the service connection for you.
+# ARM_* variables are NOT set; addSpnToEnvironment: true exposes servicePrincipalId,
+# tenantId and (for WIF) idToken to the script.
 ```
 
 ### Useful aliases for $PROFILE / .bashrc
@@ -1407,11 +1414,11 @@ alias aztoken='az account get-access-token --query accessToken -o tsv'
 
 - 🚨 **`az aks get-credentials --admin` in automated pipelines** - admin kubeconfig bypasses all Kubernetes RBAC and is a break-glass credential. Use workload identity or Entra ID RBAC integration for normal operations.
 
-- ⚠️ **`az ad sp create-for-rbac` without scoping the role** - it defaults to `Contributor` at subscription scope, which is far broader than most workloads need.
+- ⚠️ **`az ad sp create-for-rbac --role Contributor --scopes /subscriptions/...`** - copy-pasted from old examples, it grants far more than most workloads need. The command assigns no role by default; pass the narrowest role and scope explicitly.
 
 - 🚨 **Storing storage account keys in code or pipeline variables** - use managed identity with RBAC (`--auth-mode login`) or SAS tokens scoped to the minimum permissions and duration needed.
 
-- ⚠️ **Key Vault access policies for new deployments** - the RBAC authorization model (`--enable-rbac-authorization`) is the current standard and integrates with Entra ID role assignments rather than vault-local policies.
+- ⚠️ **Key Vault access policies for new deployments** - the RBAC authorization model (`--enable-rbac-authorization`, now the CLI default) is the current standard and integrates with Entra ID role assignments rather than vault-local policies.
 
 - 🚨 **`az group delete` without double-checking the group name** - it deletes all resources inside with no undo. The `--yes --no-wait` flags suppress confirmation and return immediately.
 

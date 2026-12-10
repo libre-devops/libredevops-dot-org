@@ -9,7 +9,7 @@ Practical snippets for writing robust shell scripts and maintaining a productive
 
 > **Versions:** Bash 4.4+. `declare -A` (associative arrays) and some string ops require Bash 4+; macOS ships Bash 3.2 by default - install via Homebrew (`brew install bash`). `bats-core` testing examples use bats-core 1.10+.
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -154,6 +154,7 @@ log_json() {
   local level="$1"; shift
   local msg="$*"
   # Use jq to escape values correctly - never string-concat into JSON.
+  # %3N (milliseconds) is GNU date; on macOS use gdate from `brew install coreutils`.
   jq -cn \
     --arg ts    "$(date -u +'%Y-%m-%dT%H:%M:%S.%3NZ')" \
     --arg level "$level" \
@@ -202,6 +203,8 @@ trap 'on_err $LINENO' ERR
 ## String Utilities
 
 ```bash
+# \L, \U and \u are GNU sed extensions (on macOS: brew install gnu-sed, use gsed).
+# For plain upper/lower case, Bash 4+ needs no fork: "${1^^}" and "${1,,}".
 title_case_convert() {
   sed 's/.*/\L&/; s/[a-z]*/\u&/g' <<<"$1"
 }
@@ -314,7 +317,7 @@ done
 
 ## Terraform Module Sort Helper 🏠 Personal workflow helper
 
-Appends a reusable `tfsort` function to `.bashrc` that sorts variable and output blocks, runs `terraform fmt`, and regenerates `README.md` via terraform-docs. Git operations are handled separately - see [Terraform Standards - Release workflow](/docs/documents/terraform-standards).
+Appends a reusable `tfsort` function to `.bashrc` that sorts variable and output blocks, runs `terraform fmt`, and regenerates `README.md` via terraform-docs. Git operations are handled separately - see [Terraform Standards - Release workflow](/docs/documents/terraform-standards#release-workflow).
 
 ```bash
 #!/usr/bin/env bash
@@ -416,7 +419,7 @@ declare -f tfsort >> ~/.bashrc
 echo "tfsort appended to ~/.bashrc"
 ```
 
-> **See also:** [Terraform Standards - Module maintenance scripts](/docs/documents/terraform-standards) for the full PowerShell, Bash, and Python implementations. [Git - Tags](/docs/cheatsheets/git-cheatsheet) for the tagging commands that trigger a module registry release.
+> **See also:** [Terraform Standards - Module maintenance scripts](/docs/documents/terraform-standards#module-maintenance-scripts) for the full PowerShell, Bash, and Python implementations. [Git - Tags](/docs/cheatsheets/git-cheatsheet#tags) for the tagging commands that trigger a module registry release.
 
 ---
 
@@ -512,7 +515,8 @@ setup() {
 ```bash
 setup_file() {
   # Once per file - heavy setup goes here
-  export FIXTURE_DIR="$(mktemp -d)"
+  FIXTURE_DIR="$(mktemp -d)"
+  export FIXTURE_DIR
   cp -r tests/fixtures/* "$FIXTURE_DIR"
 }
 
@@ -582,26 +586,29 @@ If the script under test calls a helper function (not an external binary), redef
 # Run the whole suite
 ./test/bats/bin/bats test/
 
-# Parallel (one process per file)
+# Parallel - across and within files (needs GNU parallel or rush installed)
 ./test/bats/bin/bats --jobs 4 test/
 
-# JUnit output for CI
+# JUnit output for CI (the -o directory must already exist)
+mkdir -p test-results
 ./test/bats/bin/bats --report-formatter junit -o test-results test/
 
-# TAP output (default; CI runners often parse this natively)
+# TAP output (the default when stdout isn't a terminal; CI runners often parse it natively)
 ./test/bats/bin/bats --formatter tap test/
 ```
 
 ### GitHub Actions example
 
 ```yaml
-# .github/workflows/test.yml
-- uses: actions/checkout@v4
+# .github/workflows/test.yml  (job needs `permissions: checks: write` for the reporter)
+- uses: actions/checkout@v7
   with:
     submodules: recursive   # pull in bats + helpers
 - name: Run bats tests
-  run: ./test/bats/bin/bats --report-formatter junit -o test-results test/
-- uses: dorny/test-reporter@v1
+  run: |
+    mkdir -p test-results
+    ./test/bats/bin/bats --report-formatter junit -o test-results test/
+- uses: dorny/test-reporter@v3
   if: always()
   with:
     name: bats
@@ -636,15 +643,17 @@ kcov --include-pattern=lib/ coverage ./test/bats/bin/bats test/
 
 ```bash
 #!/usr/bin/env bash
-# Ensure a service is always running; restart if it exits
+# Ensure a service is always running; restart if it exits.
+# On a systemd host, prefer a unit with Restart=on-failure (see the Linux cheatsheet).
 
-SERVICE_PID_FILE="/var/run/my-service.pid"
-SERVICE_CMD="python3 /opt/service/main.py"
+SERVICE_PID_FILE="/run/my-service.pid"
+SERVICE_CMD=(python3 /opt/service/main.py)
 LOG_FILE="/var/log/my-service.log"
 
 check_and_restart() {
   if [[ -f "$SERVICE_PID_FILE" ]]; then
-    local pid=$(cat "$SERVICE_PID_FILE")
+    local pid
+    pid=$(cat "$SERVICE_PID_FILE")
     if ! kill -0 "$pid" 2>/dev/null; then
       echo "Process $pid is dead, restarting..." | tee -a "$LOG_FILE"
       rm -f "$SERVICE_PID_FILE"
@@ -657,7 +666,7 @@ check_and_restart() {
 
 start_service() {
   echo "Starting service..." | tee -a "$LOG_FILE"
-  $SERVICE_CMD >> "$LOG_FILE" 2>&1 &
+  "${SERVICE_CMD[@]}" >> "$LOG_FILE" 2>&1 &
   echo $! > "$SERVICE_PID_FILE"
 }
 
@@ -689,7 +698,7 @@ health_check() {
     echo "⚠ Health check failed (attempt $((retry + 1))/$max_retries), retrying in ${backoff}s..."
     sleep "$backoff"
     backoff=$((backoff * 2))  # exponential backoff
-    ((retry++))
+    retry=$((retry + 1))      # not ((retry++)): it returns 1 when retry is 0, which kills a set -e script
   done
     
   echo "✗ Health check failed after $max_retries attempts"
@@ -754,7 +763,8 @@ get_service_ips() {
 # Load balance across resolved IPs
 load_balance_to_service() {
   local service="$1"
-  local ips=($(get_service_ips "$service"))
+  local -a ips
+  mapfile -t ips < <(get_service_ips "$service")
     
   if (( ${#ips[@]} == 0 )); then
     echo "Error: No IPs found for $service"
@@ -773,7 +783,7 @@ curl "http://$SELECTED_IP:8080/health"
 
 ---
 
-## Cloud CLI Patterns (Azure / AWS)
+## Cloud CLI Patterns (Azure)
 
 ### Azure CLI with managed identity
 
@@ -802,7 +812,7 @@ retry_az() {
         
     echo "Command failed, retrying... ($((retry + 1))/$max_retries)"
     sleep $((2 ** retry))  # exponential backoff
-    ((retry++))
+    retry=$((retry + 1))
   done
     
   echo "Command failed after $max_retries attempts"
@@ -828,7 +838,7 @@ apply_to_resources() {
   shift 2
   local update_args=("$@")   # e.g. --set tags.env=prod
 
-  # List all resources of the given type, NUL-safe.
+  # List all resources of the given type, one name per line.
   while IFS= read -r resource; do
     [[ -z "$resource" ]] && continue
     echo "Updating $resource..."
@@ -898,7 +908,8 @@ wait_for_deployment() {
   echo "Waiting for deployment/$deployment to be ready..."
     
   while (( elapsed < timeout )); do
-    local ready=$(kubectl get deployment "$deployment" -n "$namespace" \
+    local ready
+    ready=$(kubectl get deployment "$deployment" -n "$namespace" \
       -o jsonpath='{.status.conditions[?(@.type=="Available")].status}')
         
     if [[ "$ready" == "True" ]]; then
@@ -979,14 +990,14 @@ blue_green_deploy "my-api-app" "my-rg" "v2.1.0" "/health"
 rollback_deployment() {
   local deployment="$1"
   local namespace="${2:-default}"
-  local health_check_cmd="$3"
+  shift 2   # the rest of the arguments are the health-check command (no eval)
     
   echo "Checking current deployment health..."
     
-  if ! eval "$health_check_cmd"; then
+  if ! "$@"; then
     echo "✗ Health check failed, rolling back..."
         
-    # Rollback: set replicas to 0 for current version, restore previous
+    # Roll back to the previous ReplicaSet revision
     kubectl rollout undo "deployment/$deployment" -n "$namespace"
         
     echo "Waiting for rollback to complete..."
@@ -1002,7 +1013,7 @@ rollback_deployment() {
 
 # Usage
 rollback_deployment "api-service" "prod" \
-  "curl -sf http://api-service:8080/health > /dev/null"
+  curl -sf -o /dev/null http://api-service:8080/health
 ```
 
 ---
@@ -1010,17 +1021,18 @@ rollback_deployment "api-service" "prod" \
 ## Quick One-Liners ⚡️
 
 ```bash
-# Upgrade all outdated pip packages (Linux)
+# Upgrade all outdated pip packages - inside an active venv only (PEP 668 blocks
+# this against the system Python on Debian 12+ / Ubuntu 23.04+)
 pip3 list -o | awk 'NR>2 {print $1}' | xargs -n1 pip3 install -U
 
 # Find all files modified in the last 24 hours
 find . -mtime -1 -type f
 
 # Count lines in all .tf files
-find . -name "*.tf" | xargs wc -l
+find . -name '*.tf' -exec wc -l {} +
 
 # Recursively replace a string in all files
-grep -rl 'old-string' . | xargs sed -i 's/old-string/new-string/g'
+grep -rlZ 'old-string' . | xargs -0 sed -i 's/old-string/new-string/g'
 
 # Show disk usage, sorted by size
 du -sh */ | sort -rh | head -20

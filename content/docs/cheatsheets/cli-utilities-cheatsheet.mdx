@@ -9,7 +9,7 @@ The text-processing toolkit every platform engineer leans on: `jq` for JSON, `yq
 
 > **Versions:** `jq` 1.7+, mikefarah `yq` 4.x, GNU `sed`/`awk` (`gawk`) on Linux. macOS ships BSD `sed`/`awk` - behaviour differs (noted inline); `brew install gnu-sed gawk` for the GNU versions. Windows section assumes PowerShell 7+.
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -95,7 +95,7 @@ jq --stream -cn '...'             huge.json     # process a multi-GB file withou
 ```bash
 yq '.metadata.name'                          deploy.yaml
 yq '.spec.template.spec.containers[].image'  deploy.yaml
-yq '.items[] | select(.kind == "Service")'   all.yaml     # multi-document aware
+yq 'select(.kind == "Service")'              all.yaml     # runs per document in a multi-doc (---) file
 yq -i '.spec.replicas = 3'                   deploy.yaml   # edit IN PLACE
 yq -i '.metadata.labels.env = "prod"'        deploy.yaml
 
@@ -109,7 +109,7 @@ yq eval-all '. as $i ireduce ({}; . * $i)' base.yaml override.yaml   # deep merg
 yq '.a.b = env(HOME)'    file.yaml       # inject an environment variable
 ```
 
-> ⚠️ Two different tools are called `yq`. These examples are **mikefarah/yq v4** (Go - `yq --version` shows `v4.x`). The Python `yq` (kislyuk) wraps `jq` and has different syntax (`yq -y '...'`). Pin and document which one your scripts assume.
+> ⚠️ Two different tools are called `yq`. These examples are **mikefarah/yq v4** (Go - `yq --version` names `mikefarah/yq`). The Python `yq` (kislyuk) wraps `jq` and has different syntax (`yq -y '...'`); it reached its own 4.x in July 2026, so a `4.x` version number alone does not tell you which one you have. Pin and document which one your scripts assume.
 
 ---
 
@@ -270,7 +270,7 @@ just                 # list recipes
 just build api       # run `build` with target=api (runs `lint` first via the dependency)
 just deploy prod     # parameters are positional
 just --choose        # interactive recipe picker (uses fzf)
-just --fmt --unstable   # format the justfile
+just --fmt           # format the justfile in place (just 1.50+; older releases need --unstable)
 ```
 
 > ✅ Each ordinary recipe line runs in its **own shell**, so `cd` and shell variables do not persist line-to-line - use a `#!/usr/bin/env bash` shebang recipe for multi-step logic. Interpolate with `{{var}}` and quote it in shell context (`"{{env}}"`) exactly as you would any expansion.
@@ -293,7 +293,7 @@ just --fmt --unstable   # format the justfile
 
 ## References
 
-- [jq manual](https://jqlang.github.io/jq/manual/) - filters, functions, formats
+- [jq manual](https://jqlang.org/manual/) - filters, functions, formats
 - [mikefarah yq](https://mikefarah.gitbook.io/yq/) - YAML/JSON/XML processor
 - [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html) - addresses, commands, regex
 - [GNU awk (gawk) manual](https://www.gnu.org/software/gawk/manual/gawk.html) - the definitive awk reference

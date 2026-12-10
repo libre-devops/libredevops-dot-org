@@ -1,15 +1,15 @@
 ---
 title: Windows Cheatsheet
-description: Windows administration for platform engineers - winget and Scoop, system inventory, processes and services, networking and firewall, disk and storage, users, scheduled tasks, event logs, registry, system repair (DISM/sfc), remote management, Windows Update, WSL2, and Sysinternals. Assumes Windows 10/11 / PowerShell 7+.
+description: Windows administration for platform engineers - winget and Scoop, system inventory, processes and services, networking and firewall, disk and storage, users, scheduled tasks, event logs, registry, system repair (DISM/sfc), remote management, Windows Update, WSL2, and Sysinternals. Assumes Windows 11 / Windows Server 2019+ / PowerShell 7+.
 ---
 
 # Windows Cheat Sheet
 
-Windows administration for platform and DevOps engineers - the OS-level commands you reach for on workstations, build agents, and Windows Server. PowerShell-first, with `cmd`/`sc.exe`/`netsh`/`DISM` where they remain the right tool. For the PowerShell *language* and Azure automation see the [PowerShell cheatsheet](/docs/cheatsheets/powershell-cheatsheet); for Windows *hardening* see [Security](/docs/cheatsheets/security-cheatsheet).
+Windows administration for platform and DevOps engineers - the OS-level commands you reach for on workstations, build agents, and Windows Server. PowerShell-first, with `cmd`/`sc.exe`/`netsh`/`DISM` where they remain the right tool. For the PowerShell *language* and Azure automation see the [PowerShell cheatsheet](/docs/cheatsheets/powershell-cheatsheet); for Windows *hardening* see [Security](/docs/cheatsheets/security-cheatsheet#windows-hardening).
 
-> **Versions:** Windows 10/11 and Windows Server 2019/2022/2025 · PowerShell 7+ (most cmdlets also work in Windows PowerShell 5.1) · WSL2. Run an **elevated** terminal for machine-scope changes.
+> **Versions:** Windows 11 and Windows Server 2019/2022/2025 · PowerShell 7+ (most cmdlets also work in Windows PowerShell 5.1) · WSL2. Windows 10 reached end of support on 14 October 2025; only 22H2 devices enrolled in Extended Security Updates (ESU) still get security fixes, for up to three years for organisations. Run an **elevated** terminal for machine-scope changes.
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -30,7 +30,7 @@ winget export -o packages.json
 winget import -i packages.json --accept-package-agreements --accept-source-agreements
 ```
 
-> ✅ In CI/unattended runs add `--accept-package-agreements --accept-source-agreements --silent`. `winget` ships with Windows 10/11 and Server 2025; on older Server install **App Installer** (or use Scoop/Chocolatey).
+> ✅ In CI/unattended runs add `--accept-package-agreements --accept-source-agreements --silent`. `winget` ships (as part of **App Installer**) with Windows 10/11 and Server 2025. Server 2019/2022 aren't on Microsoft's supported list - bootstrap it with `Repair-WinGetPackageManager` from the `Microsoft.WinGet.Client` module, or use Scoop/Chocolatey.
 
 ### Scoop (no admin, per-user) 🏠 Personal dev setup
 
@@ -69,6 +69,8 @@ Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLog
 Confirm-SecureBootUEFI                              # Secure Boot state (elevated, UEFI)
 Get-Tpm                                             # TPM presence/readiness
 ```
+
+> ⚠️ `wmic.exe` has been removed from supported Windows 11 releases (August 2026 update for 24H2/25H2) and is no longer a Feature on Demand. Port any `wmic ...` one-liners to `Get-CimInstance`, as above.
 
 ---
 
@@ -234,7 +236,7 @@ Get-WinEvent -FilterHashtable @{ LogName='Security';    Id=4625 } -MaxEvents 20 
 wevtutil el                                          # list every log name
 ```
 
-> ✅ Prefer `Get-WinEvent -FilterHashtable` over `Get-EventLog` and over piping to `Where-Object` - the filter runs server-side, so it is far faster on large/remote logs.
+> ✅ Prefer `Get-WinEvent -FilterHashtable` over `Get-EventLog` (which doesn't exist in PowerShell 7) and over piping to `Where-Object` - the filter runs server-side, so it is far faster on large/remote logs.
 
 ---
 
@@ -315,11 +317,12 @@ $env:MY_VAR = "value"                                # current session only
 
 ```powershell
 wsl --list --verbose              # installed distros and status
-wsl --install -d Ubuntu-22.04     # install a specific distro
-wsl --set-default Ubuntu-22.04
+wsl --list --online               # distros available to install
+wsl --install -d Ubuntu-24.04     # install a specific distro
+wsl --set-default Ubuntu-24.04
 wsl --shutdown                    # stop all running distros (apply .wslconfig changes)
-wsl --export Ubuntu-22.04 ubuntu-backup.tar          # back up before destructive ops
-wsl --unregister Ubuntu-22.04     # 🚨 permanently destroys the distro's filesystem
+wsl --export Ubuntu-24.04 ubuntu-backup.tar          # back up before destructive ops
+wsl --unregister Ubuntu-24.04     # 🚨 permanently destroys the distro's filesystem
 ```
 
 Cap the resources the WSL2 VM may use via `~/.wslconfig`:
@@ -343,7 +346,7 @@ localhostForwarding=true
 The essential deep-diagnostic toolkit - install the suite, or run a single tool live.
 
 ```powershell
-winget install --id Microsoft.Sysinternals -e
+winget install --id Microsoft.Sysinternals.Suite -e
 # or run a tool directly, no install:
 \\live.sysinternals.com\tools\procexp64.exe
 ```

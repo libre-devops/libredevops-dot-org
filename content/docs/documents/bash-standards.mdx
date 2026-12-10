@@ -150,8 +150,8 @@ Follow the [Google Shell Style Guide](https://google.github.io/styleguide/shellg
 ### Style rules
 
 - **2-space indentation, no tabs** (Google). Enforce with `shfmt -i 2 -w`.
-- **Functions use `name() { ... }`** - omit the `function` keyword (Google). Be consistent.
-- **`[[ ... ]]` for tests, never `[ ... ]`.** `[[` is a Bash keyword that does not word-split or glob its operands and supports `&&`, `||`, `=~`. `[` is an external-command relic with sharp edges.
+- **Functions use `name() { ... }`** - omit the `function` keyword. Google allows either form but requires consistency; we standardise on the shorter one.
+- **`[[ ... ]]` for tests, never `[ ... ]`.** `[[` is a Bash keyword that does not word-split or glob its operands and supports `&&`, `||`, `=~`. `[` is the POSIX `test` command (a builtin, also `/usr/bin/[`): its operands are ordinary arguments, so an unquoted empty or spaced variable breaks the test.
 - **`$(( ... ))` for arithmetic**, not `expr` or `let`.
 - **`$(command)` for substitution, never backticks** - `$()` nests cleanly and is readable.
 - **`${var}` braces around every expansion** for clarity and to prevent ambiguity (`${name}_suffix`).
@@ -224,7 +224,8 @@ wait_for_port() {
 
   log_info "Waiting for ${host}:${port} (timeout ${timeout}s)"
   while (( elapsed < timeout )); do
-    if timeout 1 bash -c ">/dev/tcp/${host}/${port}" 2>/dev/null; then
+    # host/port are passed as arguments, never spliced into the command string
+    if timeout 1 bash -c ': >"/dev/tcp/$1/$2"' _ "${host}" "${port}" 2>/dev/null; then
       log_info "${host}:${port} is open"
       return 0
     fi
@@ -253,8 +254,8 @@ wait_for_port() {
 - A function called in any of the above contexts (the whole function loses `errexit`)
 
 ```bash
-# ❌ This does NOT exit on failure - the command is in a condition, so errexit is suppressed,
-#    and the local masks the exit code anyway.
+# ❌ This does NOT exit on failure - the command is in a condition, so errexit is suppressed
+#    (inside some_check too) and the failure is silently ignored.
 if some_check; then :; fi
 
 # ✅ Be explicit about failures you care about
@@ -288,7 +289,8 @@ trap 'on_err ${LINENO}' ERR
 Register cleanup that runs on every exit path - success, error, or interrupt. Combine with `mktemp` so temporary state never leaks.
 
 ```bash
-readonly TMP_DIR="$(mktemp -d)"
+TMP_DIR="$(mktemp -d)"
+readonly TMP_DIR
 
 cleanup() {
   local exit_code=$?
@@ -342,6 +344,7 @@ For scripts in containers or CI where a shipper (the OpenTelemetry Collector, Fl
 ```bash
 log_json() {
   local level="$1"; shift
+  # %3N (milliseconds) needs GNU date - on macOS install coreutils and use gdate.
   jq -cn \
     --arg ts    "$(date -u +'%Y-%m-%dT%H:%M:%S.%3NZ')" \
     --arg level "${level}" \
@@ -384,14 +387,14 @@ otel-cli span end --sockdir "${sockdir}"
 # Standard OpenTelemetry environment - the same script exports to any collector
 export OTEL_SERVICE_NAME="deploy"
 export OTEL_EXPORTER_OTLP_ENDPOINT="http://otel-collector:4317"
-export OTEL_RESOURCE_ATTRIBUTES="deployment.environment=prd,service.namespace=platform"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,service.namespace=platform"
 ```
 
 > **Rule:** Put the `TRACEPARENT` value into every structured log line (as above) so logs correlate with the span. Configure the exporter with standard `OTEL_*` variables rather than hardcoding endpoints, so the same script works against any backend.
 
 ### Ship logs to Azure Monitor via the Logs Ingestion API
 
-To land structured records in a Log Analytics custom table, POST to the Logs Ingestion API through a Data Collection Endpoint (DCE) and Data Collection Rule (DCR). Authenticate with a managed identity or workload identity - never a workspace shared key. This supersedes the deprecated HTTP Data Collector API.
+To land structured records in a Log Analytics custom table, POST to the Logs Ingestion API using a Data Collection Rule (DCR) - either to the DCR's own logs ingestion endpoint, or to a Data Collection Endpoint (DCE) when you use private link or an older DCR without one. Authenticate with a managed identity or workload identity - never a workspace shared key. The Logs Ingestion API replaces the legacy HTTP Data Collector API, which was retired on 14 September 2026.
 
 ```bash
 # Acquire a bearer token for the Monitor ingestion audience.
@@ -407,7 +410,7 @@ get_monitor_token() {
 }
 
 send_log_analytics() {
-  local dce="$1" dcr_id="$2" stream="$3"
+  local dce="$1" dcr_id="$2" stream="$3"   # dce = DCR logs ingestion endpoint or DCE URL
   local records="$4"          # a JSON array string
   local token
   token="$(get_monitor_token)" || { log_error "token acquisition failed"; return 1; }
@@ -476,7 +479,7 @@ eval "backup_${name}"
 
 ```bash
 # ✅ Pin an exact version and verify the checksum of any binary fetched in CI
-readonly SHFMT_VERSION='3.10.0'                  # bump deliberately, never float on "latest"
+readonly SHFMT_VERSION='3.15.0'                  # bump deliberately, never float on "latest"
 readonly SHFMT_SHA256='<sha256 from the release checksums file>'
 curl -fsSL -o /tmp/shfmt \
   "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64"
@@ -579,7 +582,7 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           submodules: recursive          # pull in bats helper libraries
 
@@ -591,7 +594,7 @@ jobs:
 
       - name: shfmt (format check)
         env:
-          SHFMT_VERSION: '3.10.0'                       # pinned, not "latest"
+          SHFMT_VERSION: '3.15.0'                       # pinned, not "latest"
           SHFMT_SHA256: '<sha256 from the release checksums>'
         run: |
           curl -fsSL -o /tmp/shfmt \
@@ -602,7 +605,7 @@ jobs:
 
       - name: bats
         run: |
-          git clone --depth 1 https://github.com/bats-core/bats-core.git /tmp/bats
+          git clone --depth 1 --branch v1.14.0 https://github.com/bats-core/bats-core.git /tmp/bats
           /tmp/bats/bin/bats tests/
 ```
 

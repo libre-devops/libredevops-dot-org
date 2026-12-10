@@ -1,15 +1,15 @@
 ---
 title: Ansible Cheatsheet
-description: Ansible installation, inventory, ad-hoc commands, playbooks, roles, variables, templates, vault, collections, and common modules. Assumes Ansible 2.15+ / Python 3.10+.
+description: Ansible installation, inventory, ad-hoc commands, playbooks, roles, variables, templates, vault, collections, and common modules. Assumes ansible-core 2.20+ / Python 3.12+.
 ---
 
 # Ansible Cheat Sheet
 
 A practical reference for Ansible automation - from inventory and ad-hoc commands through playbooks, roles, vault, and collections.
 
-> **Versions:** Ansible 2.15+ · Python 3.10+ · ansible-core 2.15+
+> **Versions:** ansible-core 2.20+ (2.22 is current, shipped in the Ansible 15 community package) · controller Python 3.12+ (3.13+ for ansible-core 2.22) · managed nodes Python 3.9+
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -18,8 +18,9 @@ A practical reference for Ansible automation - from inventory and ad-hoc command
 ### Install via pip (recommended)
 
 ```bash
-pip install ansible          # latest stable
-pip install ansible==8.5.0   # pin a specific version
+pip install ansible          # latest stable (community package: ansible-core + collections)
+pip install ansible==15.1.0  # pin a specific version
+pipx install --include-deps ansible   # or: isolated install of the CLI tools
 
 ansible --version            # confirm install and show config paths
 ansible-config dump --only-changed  # show non-default settings
@@ -31,8 +32,11 @@ ansible-config dump --only-changed  # show non-default settings
 # Ubuntu / Debian
 sudo apt update && sudo apt install ansible
 
-# Fedora / RHEL
+# Fedora
 sudo dnf install ansible
+
+# RHEL 9 / 10 (AppStream ships ansible-core only; add collections with ansible-galaxy)
+sudo dnf install ansible-core
 
 # macOS (Homebrew)
 brew install ansible
@@ -47,9 +51,13 @@ Place at the repo root or `~/.ansible.cfg`. The repo-local file takes precedence
 inventory          = ./inventory
 remote_user        = ubuntu
 private_key_file   = ~/.ssh/id_ed25519
-host_key_checking  = False
+# Keep host key checking on - pre-seed known_hosts rather than disabling it.
+# (Comments go on their own line: ansible.cfg treats an inline "# ..." as part of the value.)
+host_key_checking  = True
 retry_files_enabled = False
-stdout_callback    = yaml
+# YAML task output. Replaces `stdout_callback = yaml`, whose community.general
+# callback was removed in community.general 12 (Ansible 13).
+callback_result_format = yaml
 roles_path         = ./roles:~/.ansible/roles
 
 [privilege_escalation]
@@ -105,10 +113,13 @@ all:
 ### Dynamic inventory (script / plugin)
 
 ```bash
-# Azure Resource Manager plugin
-pip install ansible[azure]
+# Azure Resource Manager plugin - install the collection, then its Python dependencies
+ansible-galaxy collection install azure.azcollection
+pip install -r ~/.ansible/collections/ansible_collections/azure/azcollection/requirements.txt
+```
 
-# inventory/azure_rm.yml
+```yaml
+# inventory/azure_rm.yml  (the file name must end in azure_rm.yml / azure_rm.yaml)
 plugin: azure.azcollection.azure_rm
 auth_source: auto
 include_vm_resource_groups:
@@ -148,9 +159,11 @@ ansible webservers -m service \
   -a "name=nginx state=restarted enabled=yes"   --become
 
 ansible webservers -m user \
-  -a "name=deploy shell=/bin/bash groups=sudo append=yes"
+  -a "name=deploy shell=/bin/bash groups=sudo append=yes" --become
 
-ansible all -m gather_facts --tree /tmp/facts    # collect and save facts
+# Collect and save facts as JSON (--tree is deprecated and goes in ansible-core 2.23)
+ANSIBLE_CACHE_PLUGIN=ansible.builtin.jsonfile ANSIBLE_CACHE_PLUGIN_CONNECTION=/tmp/facts \
+  ansible all -m ansible.builtin.setup
 
 # Run as different user with escalation
 ansible dbservers -m command -a "id" -u ubuntu --become --become-user postgres
@@ -239,7 +252,7 @@ ansible-playbook site.yml -v                     # verbose (-vvv for more)
 
 ## Variables
 
-### Variable precedence (lowest → highest)
+### Variable precedence (simplified, lowest → highest)
 
 | Priority | Source |
 |----------|--------|
@@ -247,12 +260,17 @@ ansible-playbook site.yml -v                     # verbose (-vvv for more)
 | 2 | inventory file / group vars |
 | 3 | `group_vars/all` |
 | 4 | `group_vars/<group>` |
-| 5 | `host_vars/<host>` |
-| 6 | Play vars / `vars:` block |
-| 7 | Task-level `vars:` |
-| 8 | `include_vars` |
-| 9 | Registered variables |
-| 10 | Extra vars (`-e`) - **always wins** |
+| 5 | inventory file host vars, then `host_vars/<host>` |
+| 6 | Host facts |
+| 7 | Play vars / `vars:` block, `vars_files` |
+| 8 | Role vars (`roles/<role>/vars/main.yml`) |
+| 9 | Block and task-level `vars:` |
+| 10 | `include_vars` |
+| 11 | `set_fact` and registered variables |
+| 12 | Role and include params |
+| 13 | Extra vars (`-e`) - **always wins** |
+
+The full 22-level list is in the [variable precedence docs](https://docs.ansible.com/ansible/latest/playbook_guide/playbooks_variables.html#understanding-variable-precedence).
 
 ### group_vars and host_vars
 
@@ -293,7 +311,7 @@ inventory/
 vars:
   names_upper: "{{ ['alice', 'bob'] | map('upper') | list }}"
   unique_envs: "{{ ['dev', 'dev', 'prod'] | unique }}"
-  default_port: "{{ lookup('env', 'APP_PORT') | default('8080') }}"
+  default_port: "{{ lookup('ansible.builtin.env', 'APP_PORT', default='8080') }}"   # env returns '' when unset, so | default() never fires
   secret_key: "{{ lookup('file', '/etc/secret') }}"
   joined: "{{ ['a', 'b', 'c'] | join(', ') }}"
   safe_name: "{{ app_name | regex_replace('[^a-z0-9]', '-') }}"
@@ -306,12 +324,14 @@ vars:
 
 ### `when` conditions
 
+Read facts through `ansible_facts['...']`. The old top-level `ansible_*` fact variables now raise a deprecation warning, and ansible-core 2.24 stops injecting them by default.
+
 ```yaml
 - name: Install on Debian
   ansible.builtin.apt:
     name: curl
     state: present
-  when: ansible_os_family == 'Debian'
+  when: ansible_facts['os_family'] == 'Debian'
 
 - name: Skip in prod
   ansible.builtin.debug:
@@ -322,13 +342,13 @@ vars:
   ansible.builtin.debug:
     msg: "Ubuntu 22"
   when:
-    - ansible_distribution == 'Ubuntu'
-    - ansible_distribution_major_version == '22'
+    - ansible_facts['distribution'] == 'Ubuntu'
+    - ansible_facts['distribution_major_version'] == '22'
 
 - name: Condition with OR
   ansible.builtin.debug:
     msg: "Debian-like"
-  when: ansible_distribution in ['Ubuntu', 'Debian']
+  when: ansible_facts['distribution'] in ['Ubuntu', 'Debian']
 
 - name: Check if file exists
   ansible.builtin.stat:
@@ -382,15 +402,16 @@ vars:
 
 ```yaml
 handlers:
+  # Handlers run in the order they are defined here, not the order notified
+  - name: Reload systemd
+    ansible.builtin.systemd:
+      daemon_reload: true
+    listen: restart web
+
   - name: Restart nginx
     ansible.builtin.service:
       name: nginx
       state: restarted
-    listen: restart web
-
-  - name: Reload systemd
-    ansible.builtin.systemd:
-      daemon_reload: true
     listen: restart web
 
 tasks:
@@ -398,6 +419,7 @@ tasks:
     ansible.builtin.template:
       src: nginx.conf.j2
       dest: /etc/nginx/nginx.conf
+      mode: "0644"
     notify: restart web            # triggers both handlers above
 
   # Force immediate handler execution (instead of waiting for end of play)
@@ -466,7 +488,9 @@ tasks:
 ansible-galaxy role init my_role               # scaffold a new role
 ansible-galaxy install -r requirements.yml     # install from requirements file
 ansible-galaxy install geerlingguy.nginx       # install from Galaxy
+```
 
+```yaml
 # requirements.yml
 roles:
   - name: geerlingguy.nginx
@@ -485,7 +509,7 @@ roles:
 {# nginx.conf.j2 #}
 server {
     listen {{ nginx_port | default(80) }};
-    server_name {{ ansible_fqdn }};
+    server_name {{ ansible_facts['fqdn'] }};
 
     {% if ssl_enabled | default(false) %}
     listen 443 ssl;
@@ -546,6 +570,7 @@ ansible-vault rekey group_vars/prod/vault.yml
 
 # Encrypt a single string (embed inline)
 ansible-vault encrypt_string 'mysecretvalue' --name 'db_password'
+ansible-vault encrypt_string --stdin-name 'db_password'   # prompts, keeps the secret out of shell history
 
 # Run playbook with vault password
 ansible-playbook site.yml --ask-vault-pass
@@ -579,18 +604,20 @@ ansible-galaxy collection install community.general
 # Install from requirements file
 ansible-galaxy collection install -r requirements.yml
 
-# requirements.yml
-collections:
-  - name: azure.azcollection
-    version: ">=1.19.0"
-  - name: community.general
-  - name: community.docker
-
 # List installed collections
 ansible-galaxy collection list
 
-# Show collection info
-ansible-galaxy collection info azure.azcollection
+# Show the installed version and path of a collection
+ansible-galaxy collection list azure.azcollection
+```
+
+```yaml
+# requirements.yml
+collections:
+  - name: azure.azcollection
+    version: ">=4.0.0"
+  - name: community.general
+  - name: community.docker
 ```
 
 ### Using FQCN (Fully Qualified Collection Names)
@@ -636,6 +663,7 @@ ansible.builtin.file:
 ansible.builtin.get_url:
   url: https://releases.example.com/app-1.0.tar.gz
   dest: /tmp/app.tar.gz
+  mode: "0644"
   checksum: sha256:abc123...
 
 # Extract archive
@@ -650,10 +678,11 @@ ansible.builtin.apt:
   state: present
   update_cache: true
 
-# YUM / DNF
+# DNF (ansible.builtin.yum is only an alias now - its YUM backend was removed in ansible-core 2.17;
+# dnf picks the dnf5 backend automatically on Fedora 41+)
 ansible.builtin.dnf:
   name: httpd
-  state: latest
+  state: present           # `latest` makes runs non-repeatable (ansible-lint: package-latest)
 
 # pip
 ansible.builtin.pip:
@@ -684,7 +713,9 @@ ansible.builtin.command:
   creates: /opt/app/.migrated   # skip if this file exists
 
 ansible.builtin.shell:
-  cmd: "ls /tmp/*.log | wc -l"
+  cmd: set -o pipefail && ls /tmp/*.log | wc -l   # pipefail, or a failure mid-pipe is hidden
+  executable: /bin/bash
+changed_when: false        # read-only command
 
 # Manage cron jobs
 ansible.builtin.cron:
@@ -805,7 +836,7 @@ tasks:
 ```yaml
 - name: Compute app URL
   ansible.builtin.set_fact:
-    app_url: "https://{{ ansible_fqdn }}:{{ app_port }}"
+    app_url: "https://{{ ansible_facts['fqdn'] }}:{{ app_port }}"
     cacheable: false
 ```
 

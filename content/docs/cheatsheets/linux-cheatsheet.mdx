@@ -1,15 +1,15 @@
 ---
 title: Linux Cheatsheet
-description: Production Linux reference for platform and DevOps engineers - permissions, users, processes, systemd, journald, packages, networking, firewalls, SSH, storage, performance, security hardening, plus workstation setup. Targets Ubuntu 22.04+ / Fedora 38+ / RHEL 9+.
+description: Production Linux reference for platform and DevOps engineers - permissions, users, processes, systemd, journald, packages, networking, firewalls, SSH, storage, performance, security hardening, plus workstation setup. Targets Ubuntu 22.04+ / Debian 12+ / Fedora 44+ / RHEL 9+.
 ---
 
 # Linux Cheat Sheet
 
 Production Linux reference for platform, DevOps, and SRE engineers. Covers day-to-day operations and incident work: permissions, users and sudo, processes, systemd and journald, packages, networking, firewalls, SSH, storage, performance triage, and security hardening - plus a condensed workstation/WSL2 setup section at the end.
 
-> **Versions:** Ubuntu 22.04+ / Debian 12+ (apt, `systemd`) and Fedora 38+ / RHEL 9+ (dnf, `firewalld`, SELinux). Networking examples use `iproute2` (`ip`, `ss`), not the deprecated `net-tools` (`ifconfig`, `netstat`). For shell scripting idioms (strict mode, traps, arg parsing) see the [Bash cheatsheet](/docs/cheatsheets/bash-cheatsheet); for Docker/Podman see [Containers](/docs/cheatsheets/containers-cheatsheet).
+> **Versions:** Ubuntu 22.04+ / Debian 12+ (apt, `systemd`) and Fedora 44+ / RHEL 9+ (dnf, `firewalld`, SELinux). Ubuntu 25.10+ (including 26.04 LTS) defaults to the Rust rewrites `sudo-rs` and uutils coreutils; most everyday flags match, but test scripts that rely on edge-case GNU behaviour. Networking examples use `iproute2` (`ip`, `ss`), not the deprecated `net-tools` (`ifconfig`, `netstat`). For shell scripting idioms (strict mode, traps, arg parsing) see the [Bash cheatsheet](/docs/cheatsheets/bash-cheatsheet); for Docker/Podman see [Containers](/docs/cheatsheets/containers-cheatsheet).
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -106,6 +106,7 @@ deploy  ALL=(root) NOPASSWD: /usr/bin/systemctl restart myapp, /usr/bin/journalc
 
 > ⚠️ `usermod -G` **without** `-a` replaces all of a user's supplementary groups. Always use `usermod -aG`.
 > ✅ Scope sudo to specific commands in `/etc/sudoers.d/*` rather than granting `ALL`. Validate with `visudo` so a syntax error can't lock you out of root.
+> 🔬 On Ubuntu 25.10+ `sudo` is `sudo-rs`. It reads the same `/etc/sudoers` and `sudoers.d` drop-ins and ships its own `visudo`, but has no I/O logging (`sudoreplay`) or LDAP sudoers, and its password prompt differs (which can break `expect` scripts). The original remains installable as the `sudo.ws` provider.
 
 ---
 
@@ -187,10 +188,12 @@ sudo systemctl daemon-reload && sudo systemctl restart myapp
 ### Timers (the modern cron)
 
 ```ini
-# /etc/systemd/system/backup.timer
+# /etc/systemd/system/backup.timer  (activates backup.service by default)
 [Timer]
 OnCalendar=*-*-* 02:00:00
-Persistent=true                        # run on boot if a scheduled run was missed
+# Run at boot if a scheduled run was missed. Comments must be on their own line -
+# systemd does not strip trailing "# ..." from a value.
+Persistent=true
 [Install]
 WantedBy=timers.target
 ```
@@ -216,7 +219,7 @@ journalctl --disk-usage
 sudo journalctl --vacuum-time=7d        # prune older than 7 days
 
 dmesg -T --level=err,warn               # kernel errors with human timestamps
-tail -F /var/log/syslog /var/log/auth.log    # -F survives logrotate
+tail -F /var/log/syslog /var/log/auth.log    # -F survives logrotate (needs rsyslog - not installed by default on Debian 12+)
 ```
 
 > ✅ Use `tail -F` (capital F) on log files - it re-opens the file across `logrotate`, unlike `-f` which keeps following the now-rotated inode.
@@ -233,7 +236,7 @@ sudo apt install -y nginx
 sudo apt remove --purge nginx          # remove config too
 sudo apt autoremove --purge            # drop orphaned deps
 apt policy nginx                       # installed + candidate versions
-apt-mark hold nginx                    # pin: don't auto-upgrade
+sudo apt-mark hold nginx               # pin: don't auto-upgrade
 dpkg -l | grep nginx ; dpkg -L nginx   # installed packages; files in a package
 dpkg -S /usr/sbin/nginx                # which package owns a file
 ```
@@ -245,7 +248,7 @@ sudo dnf upgrade --refresh -y
 sudo dnf install -y nginx
 sudo dnf remove nginx
 dnf repoquery --installed
-dnf versionlock add nginx              # pin (needs python3-dnf-plugin-versionlock)
+sudo dnf versionlock add nginx         # pin (built into dnf5 on Fedora; RHEL's dnf4 needs python3-dnf-plugin-versionlock)
 rpm -qa | grep nginx ; rpm -ql nginx   # installed; files
 rpm -qf /usr/sbin/nginx                # which package owns a file
 ```
@@ -331,7 +334,9 @@ Host prod-*
 ### Harden sshd
 
 ```text
-# /etc/ssh/sshd_config.d/hardening.conf  (drop-in)
+# /etc/ssh/sshd_config.d/00-hardening.conf  (drop-in)
+# sshd keeps the FIRST value it reads for most keywords and includes drop-ins in
+# lexical order, so sort before e.g. Ubuntu's 50-cloud-init.conf or it can override you.
 PermitRootLogin no
 PasswordAuthentication no
 KbdInteractiveAuthentication no
@@ -339,7 +344,8 @@ PubkeyAuthentication yes
 ```
 
 ```bash
-sudo sshd -t && sudo systemctl reload ssh   # validate config BEFORE reloading
+sudo sshd -t && sudo systemctl reload ssh   # validate config BEFORE reloading (unit is `sshd` on RHEL/Fedora)
+sudo sshd -T | grep -Ei '^(permitrootlogin|passwordauthentication|kbdinteractiveauthentication) '   # effective values
 ```
 
 > ✅ Always `sshd -t` before reloading sshd. A config typo that fails to start the daemon will lock you out of a remote machine.
@@ -465,10 +471,11 @@ Condensed setup snippets for a dev workstation or WSL2. These are convenience he
 ```bash
 # Build deps for pyenv (Ubuntu/Debian)
 sudo apt-get install -y git build-essential libssl-dev zlib1g-dev libbz2-dev \
-    libreadline-dev libsqlite3-dev libncursesw5-dev xz-utils tk-dev libffi-dev \
-    liblzma-dev curl
+    libreadline-dev libsqlite3-dev libncurses-dev xz-utils tk-dev libffi-dev \
+    liblzma-dev libzstd-dev curl
 # Fedora/RHEL: sudo dnf install -y git gcc make zlib-devel bzip2-devel readline-devel \
 #    sqlite-devel openssl-devel tk-devel libffi-devel xz-devel ncurses-devel
+#    (Fedora 42+ defaults to Tcl/Tk 9 - use tk8-devel instead of tk-devel)
 
 git clone https://github.com/pyenv/pyenv.git ~/.pyenv
 cat >> ~/.bashrc <<'EOF'
@@ -480,7 +487,7 @@ EOF
 git clone --depth=1 https://github.com/tfutils/tfenv.git ~/.tfenv
 echo 'export PATH="$HOME/.tfenv/bin:$PATH"' >> ~/.bashrc
 
-git clone https://github.com/syndbg/goenv.git ~/.goenv
+git clone https://github.com/go-nv/goenv.git ~/.goenv
 cat >> ~/.bashrc <<'EOF'
 export GOENV_ROOT="$HOME/.goenv"
 export PATH="$GOENV_ROOT/bin:$PATH"
@@ -488,29 +495,31 @@ eval "$(goenv init -)"
 EOF
 ```
 
-> ✅ Pin versions explicitly (`pyenv install 3.12.6 && pyenv global 3.12.6`, `tfenv install 1.9.8 && tfenv use 1.9.8`). `tfenv install latest` resolves at runtime and silently drifts between machines.
+> ✅ Pin versions explicitly (`pyenv install 3.14.11 && pyenv global 3.14.11`, `tfenv install 1.17.3 && tfenv use 1.17.3`). `tfenv install latest` resolves at runtime and silently drifts between machines.
 
 ### CLI tools (apt repos, keyed correctly)
 
 ```bash
 # GitHub CLI
+sudo mkdir -p -m 755 /etc/apt/keyrings
 curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
-  | sudo dd of=/usr/share/keyrings/githubcli-archive-keyring.gpg
-sudo chmod go+r /usr/share/keyrings/githubcli-archive-keyring.gpg
-echo "deb [arch=$(dpkg --print-architecture) signed-by=/usr/share/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+  | sudo tee /etc/apt/keyrings/githubcli-archive-keyring.gpg >/dev/null
+sudo chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
   | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
 sudo apt update && sudo apt install -y gh
 
 # PowerShell Core
-wget -q "https://packages.microsoft.com/config/ubuntu/$(lsb_release -rs)/packages-microsoft-prod.deb"
-sudo dpkg -i packages-microsoft-prod.deb && sudo apt-get update && sudo apt-get install -y powershell
+wget -q "https://packages.microsoft.com/config/ubuntu/$(. /etc/os-release && echo "$VERSION_ID")/packages-microsoft-prod.deb"
+sudo dpkg -i packages-microsoft-prod.deb && rm packages-microsoft-prod.deb
+sudo apt-get update && sudo apt-get install -y powershell
 
 # Python CLI tools - isolated, not system-wide
 sudo apt-get install -y pipx && pipx ensurepath
 pipx install checkov ; pipx install black ; pipx install pipenv
 ```
 
-> ✅ Install apt repo keys into `/usr/share/keyrings/` and reference them with `signed-by=` in the source list. The legacy `apt-key add` is deprecated and trusts the key for *all* repos.
+> ✅ Install third-party apt repo keys into `/etc/apt/keyrings/` and reference them with `signed-by=` in the source entry. The legacy `apt-key add` trusted a key for *all* repos and is gone entirely from Debian 13 and Ubuntu 26.04 - old install guides that use it now fail.
 
 ### CA certificates (corporate TLS interception)
 
@@ -552,12 +561,12 @@ processors=4
 ```
 
 ```powershell
-# Corporate VPN compatibility (wsl-vpnkit)
-wsl --import wsl-vpnkit "$env:USERPROFILE\wsl-vpnkit" wsl-vpnkit.tar.gz --version 2
-wsl -d wsl-vpnkit --cd /app service wsl-vpnkit start
+# Corporate VPN compatibility (wsl-vpnkit) - try mirrored networking / .wslconfig options first.
+# Download wsl-vpnkit-amd64.wsl from the latest release and open it to import the distro, then:
+wsl.exe -d wsl-vpnkit --cd /app wsl-vpnkit
 ```
 
-> **See also:** [Windows - WSL2](/docs/cheatsheets/windows-cheatsheet) for the Windows-side configuration (`.wslconfig`, networking mode).
+> **See also:** [Windows - WSL2](/docs/cheatsheets/windows-cheatsheet#wsl2) for the Windows-side configuration (`.wslconfig`, networking mode).
 
 ---
 

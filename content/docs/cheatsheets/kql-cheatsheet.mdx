@@ -9,7 +9,7 @@ Kusto Query Language (KQL) is used across Microsoft Sentinel, Defender XDR, Azur
 
 > **Versions:** Microsoft Sentinel (2024+) · Defender XDR · Azure Data Explorer · Azure Monitor Logs
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -224,23 +224,24 @@ DeviceProcessEvents
 ### Percentiles (useful for beaconing / anomaly detection)
 
 ```kql
-DeviceNetworkEvents
+// DeviceNetworkEvents records connections but no byte counts - use firewall/proxy (CEF) logs
+CommonSecurityLog
 | summarize
-    p50 = percentile(BytesSent, 50),
-    p95 = percentile(BytesSent, 95),
-    p99 = percentile(BytesSent, 99)
-  by RemoteIP
+    p50 = percentile(SentBytes, 50),
+    p95 = percentile(SentBytes, 95),
+    p99 = percentile(SentBytes, 99)
+  by DestinationIP
 ```
 
 ### Standard deviation (spot outliers)
 
 ```kql
-DeviceNetworkEvents
+CommonSecurityLog
 | summarize
-    AvgBytes = avg(BytesSent),
-    StdDev   = stdev(BytesSent),
+    AvgBytes = avg(SentBytes),
+    StdDev   = stdev(SentBytes),
     Count    = count()
-  by DeviceName, RemoteIP
+  by SourceIP, DestinationIP
 | where StdDev > 0
 | extend CoV = StdDev / AvgBytes  // coefficient of variation - high = erratic, low = regular
 ```
@@ -297,7 +298,7 @@ let RiskScores = datatable(FileName: string, RiskScore: int)
       "nc.exe",       80 ];
 DeviceProcessEvents
 | lookup RiskScores on FileName
-| where isnotempty(RiskScore)
+| where isnotnull(RiskScore)
 ```
 
 ---
@@ -350,8 +351,8 @@ GetFailedLogons(1d, 20)
 
 | Table | Source | What it contains |
 |---|---|---|
-| `SecurityEvent` | Windows via MMA/AMA | Windows Security Event Log (4624, 4625, 4720, etc.) |
-| `Syslog` | Linux via MMA/AMA | Linux syslog and auth.log entries |
+| `SecurityEvent` | Windows via AMA (MMA is retired) | Windows Security Event Log (4624, 4625, 4720, etc.) |
+| `Syslog` | Linux via AMA (MMA is retired) | Linux syslog and auth.log entries |
 | `SigninLogs` | Entra ID | Interactive user sign-ins |
 | `AADNonInteractiveUserSignInLogs` | Entra ID | Non-interactive sign-ins (OAuth tokens, legacy auth) |
 | `AADServicePrincipalSignInLogs` | Entra ID | Service principal and managed identity sign-ins |
@@ -371,17 +372,21 @@ GetFailedLogons(1d, 20)
 | `EmailAttachmentInfo` | Defender for Office 365 | Attachment metadata for emails |
 | `EmailUrlInfo` | Defender for Office 365 | URLs found in emails |
 | `UrlClickEvents` | Defender for Office 365 | Safe Links clicks and verdicts |
-| `IdentityLogonEvents` | Defender for Identity | AD authentication events |
+| `IdentityLogonEvents` | Defender for Identity / Defender for Cloud Apps | On-prem AD authentication events, plus Entra ID interactive and legacy-protocol sign-ins seen by Defender for Cloud Apps |
 | `IdentityQueryEvents` | Defender for Identity | LDAP/Kerberos/SAMR queries against AD |
 | `IdentityDirectoryEvents` | Defender for Identity | AD object changes (groups, GPOs, accounts) |
 | `BehaviorAnalytics` | Sentinel UEBA | User and entity anomaly scores |
-| `ThreatIntelligenceIndicator` | Threat Intelligence | IOCs (IPs, domains, hashes, URLs) |
+| `ThreatIntelIndicators` | Threat Intelligence | STIX indicators (IPs, domains, hashes, URLs) - replaced `ThreatIntelligenceIndicator`, which stopped receiving data after July 2025 |
 | `CommonSecurityLog` | CEF via AMA | Third-party firewall/IDS/proxy logs in CEF format |
 | `AzureActivity` | Azure Resource Manager | Control-plane audit log - all ARM operations (create, delete, role assignments, policy changes) |
 | `AzureDiagnostics` | Azure resources | Diagnostic logs from Azure services (Key Vault access, NSG flow logs, SQL audit, App Service, etc.) |
 | `AzureMetrics` | Azure Monitor | Resource metrics (CPU, memory, request counts, latency) at configurable granularity |
 | `StorageBlobLogs` | Azure Storage | Blob read/write/delete operations - useful for data-exfiltration hunting |
 
+> **`Timestamp` vs `TimeGenerated`:** Defender XDR tables (`Device*`, `Email*`, `Identity*`, `Alert*`, `CloudAppEvents`) are keyed on `Timestamp`, the time the event happened. Sentinel / Log Analytics tables use `TimeGenerated`, and Defender tables streamed into Sentinel carry both - but `TimeGenerated` is reset to ingestion time when an event arrives more than 48 hours late, so project `Timestamp` when you need the real event time. Most queries below filter on `TimeGenerated` so they run unchanged in Sentinel; if `TimeGenerated` does not resolve in Defender XDR advanced hunting, filter on `Timestamp` instead.
+>
+> **Full list:** [Defender XDR & Sentinel Tables](/docs/documents/defender-xdr-sentinel-tables) covers 160+ tables with how each one is populated, the licence behind it and its Sentinel ingestion cost.
+>
 > **See also:** [Azure - Azure Monitor & Log Analytics](/docs/cheatsheets/azure-cheatsheet) for workspace setup, diagnostic settings, and Log Analytics CLI commands. [PowerShell - Microsoft Sentinel](/docs/cheatsheets/powershell-cheatsheet) for watchlist and automation rule management.
 
 ---
@@ -486,24 +491,25 @@ DeviceNetworkEvents
 | summarize
     ConnectionCount = count(),
     AvgInterval     = avg(Interval),
-    StdDevInterval  = stdev(Interval / 1s)  // stdev of timespan returns real (seconds)
+    StdDevInterval  = stdev(Interval / 1s)  // Interval / 1s turns the timespan into seconds (real)
   by DeviceName, RemoteIP, RemotePort
 | where ConnectionCount > 20
 | where StdDevInterval < 30  // very regular = suspicious (threshold in seconds)
 ```
 
-### DNS over HTTPS / large DNS responses (tunnelling)
+### Large outbound transfers over HTTPS (possible exfiltration)
 
 ```kql
-DeviceNetworkEvents
+// DeviceNetworkEvents has no byte counts, so volume hunting runs on firewall/proxy (CEF) logs
+CommonSecurityLog
 | where TimeGenerated > ago(1d)
-| where RemotePort == 443
-| where RemoteIPType == "Public"
+| where DestinationPort == 443
+| where not(ipv4_is_private(DestinationIP))
 | summarize
     BytesSent     = sum(SentBytes),
     BytesReceived = sum(ReceivedBytes),
     Count         = count()
-  by DeviceName, RemoteIP, InitiatingProcessFileName
+  by SourceIP, DestinationIP, DeviceVendor
 | where BytesSent > 10000000  // >10 MB sent to a single IP
 ```
 
@@ -521,14 +527,18 @@ DeviceNetworkEvents
 ### Connections to TI-matched IPs
 
 ```kql
-ThreatIntelligenceIndicator
-| where TimeGenerated > ago(14d)
-| where isnotempty(NetworkIP)
-| join kind=inner (
-    DeviceNetworkEvents
-    | where TimeGenerated > ago(1d)
-  ) on $left.NetworkIP == $right.RemoteIP
-| project Timestamp, DeviceName, RemoteIP, RemotePort, ThreatType, ConfidenceScore, InitiatingProcessFileName
+// ThreatIntelIndicators (STIX) replaced ThreatIntelligenceIndicator, which stopped
+// receiving data after 31 July 2025
+let TIIps =
+    ThreatIntelIndicators
+    | where TimeGenerated > ago(14d)
+    | where ObservableKey == "ipv4-addr:value"
+    | where IsActive and not(IsDeleted) and not(Revoked) and ValidUntil > now()
+    | summarize Confidence = max(Confidence) by RemoteIP = ObservableValue;
+DeviceNetworkEvents
+| where Timestamp > ago(1d)
+| join kind=inner TIIps on RemoteIP
+| project Timestamp, DeviceName, RemoteIP, RemotePort, Confidence, InitiatingProcessFileName
 ```
 
 ---
@@ -583,7 +593,7 @@ SigninLogs
 SigninLogs
 | where TimeGenerated > ago(1h)
 | where AuthenticationRequirement == "multiFactorAuthentication"
-| where ResultType in ("50074", "50076", "500121")  // MFA denied or timed out
+| where ResultType in ("50074", "50076", "500121")  // 50074/50076 MFA required but not completed; 500121 MFA denied or timed out
 | summarize MFADenials = count() by UserPrincipalName, IPAddress
 | where MFADenials > 10
 ```
@@ -593,7 +603,7 @@ SigninLogs
 ```kql
 SigninLogs
 | where TimeGenerated > ago(7d)
-| where ClientAppUsed in ("Exchange ActiveSync", "IMAP4", "POP3", "SMTP Auth", "Other clients")
+| where ClientAppUsed in ("Exchange ActiveSync", "IMAP4", "POP3", "Authenticated SMTP", "Other clients")
 | summarize Count = count() by UserPrincipalName, ClientAppUsed, IPAddress
 | sort by Count desc
 ```
@@ -708,7 +718,7 @@ AzureActivity
 | where ActivityStatusValue == "Success"
 | extend Props = todynamic(Properties)
 | project TimeGenerated, Caller, CallerIpAddress, ResourceGroup, SubscriptionId,
-          RoleDefinitionId = tostring(Props.requestbody)
+          RequestBody = tostring(Props.requestbody)  // JSON holding RoleDefinitionId, PrincipalId and Scope
 ```
 
 ### Security control changes (policy, NSG, Defender)
@@ -731,7 +741,7 @@ AzureActivity
 ```kql
 AzureActivity
 | where TimeGenerated > ago(1d)
-| where ActivityStatusValue == "Failed"
+| where ActivityStatusValue == "Failure"  // pairs with "Success"; "Failed" was the legacy ActivityStatus value
 | summarize
     FailureCount = count(),
     Operations   = make_set(OperationNameValue, 10)
@@ -833,12 +843,14 @@ SecurityAlert
 ### Entities linked to a specific alert name
 
 ```kql
+// AlertEvidence.AlertId is the Defender XDR alert ID - match it to AlertInfo, not SecurityAlert.SystemAlertId
 AlertEvidence
 | where TimeGenerated > ago(7d)
 | where AlertId in (
-    SecurityAlert
-    | where AlertName contains "Brute Force"
-    | project SystemAlertId
+    AlertInfo
+    | where TimeGenerated > ago(7d)
+    | where Title contains "Brute Force"
+    | project AlertId
   )
 | project Timestamp, AlertId, EntityType, EvidenceRole, RemoteIP, AccountName, DeviceName
 ```
@@ -959,17 +971,20 @@ DeviceProcessEvents
 GetSuspiciousProcesses(7d)
 ```
 
-### `arg()` - query Azure Resource Graph from Log Analytics
+### `arg()` - query Azure Resource Graph from Log Analytics (preview)
 
 ```kql
-// Correlate log data with live resource metadata
-let VMs = arg("").Resources
-    | where type =~ "microsoft.compute/virtualmachines"
-    | project vmId = tolower(id), tags, location, sku = properties.hardwareProfile.vmSize;
+// Correlate log data with live resource metadata. The ARG side returns at most 1,000 rows,
+// and a join needs hint.remote pointing at the Log Analytics side.
 DeviceNetworkEvents
 | where TimeGenerated > ago(1h)
-| extend vmId = tolower(DeviceId)
-| join kind=leftouter VMs on vmId
+// DeviceId is the Defender device ID, not the Azure resource ID - match on the VM name instead
+| extend VmName = tolower(tostring(split(DeviceName, ".")[0]))
+| join kind=leftouter hint.remote=left (
+    arg("").Resources
+    | where type =~ "microsoft.compute/virtualmachines"
+    | project VmName = tolower(name), tags, location, sku = tostring(properties.hardwareProfile.vmSize)
+  ) on VmName
 | project Timestamp, DeviceName, RemoteIP, location, sku
 ```
 
@@ -1098,7 +1113,7 @@ Event
 Syslog
 | where TimeGenerated > ago(1h)
 | where SeverityLevel in ("err", "crit", "alert", "emerg")
-| summarize Count = count(), Sample = any(SyslogMessage) by Computer, ProcessName, SeverityLevel
+| summarize Count = count(), Sample = take_any(SyslogMessage) by Computer, ProcessName, SeverityLevel
 | sort by Count desc
 ```
 
@@ -1232,13 +1247,14 @@ DeviceNetworkEvents
 
 ```kql
 let TIIndicators =
-    ThreatIntelligenceIndicator
+    ThreatIntelIndicators
     | where TimeGenerated > ago(14d)
-    | where isnotempty(NetworkIP)
-    | where ConfidenceScore > 50
-    | summarize by NetworkIP;
+    | where ObservableKey == "ipv4-addr:value"
+    | where IsActive and not(IsDeleted) and not(Revoked) and ValidUntil > now()
+    | where Confidence > 50
+    | summarize by NetworkIP = ObservableValue;
 DeviceNetworkEvents
-| where TimeGenerated > ago(1h)
+| where Timestamp > ago(1h)
 | join kind=inner TIIndicators on $left.RemoteIP == $right.NetworkIP
 | project Timestamp, DeviceName, RemoteIP, RemotePort, InitiatingProcessFileName
 ```

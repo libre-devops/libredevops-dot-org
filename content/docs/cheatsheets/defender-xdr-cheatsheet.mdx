@@ -1,6 +1,6 @@
 ---
 title: Microsoft Defender XDR Cheatsheet
-description: Operational reference for Microsoft Defender XDR - Defender for Cloud (az security), Windows Defender Antivirus, Defender for Endpoint on Linux (mdatp), the Graph Security API, advanced hunting (KQL), Sentinel watchlists and incidents, with handy Azure CLI, PowerShell, Bash, and Python examples throughout.
+description: Reference for Microsoft Defender XDR and Sentinel - licensing (E3, E5, E7, Defender Suite), free and granted data, default tables, retention and the data lake, primary vs secondary workspaces, ISOC, plus operational automation for Defender for Cloud (az security), Windows Defender Antivirus, Defender for Endpoint on Linux (mdatp), the Graph Security API, advanced hunting (KQL), Sentinel watchlists and incidents.
 ---
 
 # Microsoft Defender XDR Cheat Sheet
@@ -11,7 +11,7 @@ Microsoft Defender XDR is not one product but a family of surfaces that share th
 >
 > **Versions:** Microsoft Defender XDR (2024+) · Microsoft Sentinel · Graph Security API `v1.0` · Defender for Endpoint API (`api.securitycenter.microsoft.com`) · `mdatp` 101.x+ · Azure CLI 2.60+
 >
-> **Last reviewed:** June 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -24,7 +24,216 @@ Microsoft Defender XDR is not one product but a family of surfaces that share th
 | **Defender Antivirus** | The on-device AV engine on Windows | Built-in `Defender` PowerShell module (`Get-MpComputerStatus`, etc.) | Local admin on the host |
 | **Defender for Endpoint on Linux** | EDR + AV agent on Linux hosts | `mdatp` CLI | Local root/sudo on the host |
 
-> **See also:** [KQL / Microsoft Defender](/docs/cheatsheets/kql-cheatsheet) for the full advanced-hunting table reference and threat-hunting query library that this sheet links into.
+> **See also:** [Defender XDR & Sentinel Tables](/docs/documents/defender-xdr-sentinel-tables) for a searchable reference of every table, how its data arrives and what it costs, and [KQL / Microsoft Defender](/docs/cheatsheets/kql-cheatsheet) for the threat-hunting query library that this sheet links into.
+
+---
+
+# Licensing and Data
+
+What you license decides which tables exist, how long they are kept, and what they cost in Sentinel. This part covers the licence matrix, Microsoft 365 E7, the free and granted data, default tables and retention, primary versus secondary workspaces, and ISOC. For a per-table view of every table and how its data arrives, see the [Defender XDR & Sentinel Tables](/docs/documents/defender-xdr-sentinel-tables) reference.
+
+> Prices are USD list prices (Microsoft 365 per user per month from 1 July 2026; Sentinel East US, December 2026). UK and other regional prices differ - use the pricing calculator for quotes.
+
+## Which licence gives you what
+
+| | M365 E3 ($39) | Business Premium ($22) | M365 E5 ($60) | Defender Suite add-on ($12, on E3) | Defender Suite for BP ($10) | M365 E7 ($99) |
+|---|---|---|---|---|---|---|
+| Defender for Endpoint | P1 | Defender for Business | P2 | P2 | P2 | P2 |
+| Defender for Office 365 | P1 (added 2026) | P1 | P2 | P2 | P2 | P2 |
+| Defender for Identity | No | No | Yes | Yes | Yes | Yes |
+| Defender for Cloud Apps | No | No | Yes | Yes | Yes | Yes |
+| Entra ID | P1 | P1 | P2 | P2 | P2 | P2 + Entra Suite |
+| Advanced hunting | No | No | Yes | Yes | Yes | Yes |
+| Vulnerability Management premium | Standalone | Core only | Add-on | Add-on | Unconfirmed | Add-on |
+| Security Copilot SCUs included | No | No | Yes | No | No | Yes |
+| Sentinel 5 MB/user/day grant | No | No | Yes | Yes | Not listed | Yes |
+| Insider Risk Management | No | No | Yes | No (Purview Suite) | No | Yes |
+
+- **Renames:** Microsoft 365 E5 Security is now **Microsoft Defender Suite**; E5 Compliance is now **Microsoft Purview Suite**. Both still require Microsoft 365 E3
+- **2026 packaging changes:** E3 gains Defender for Office 365 P1 and Intune Plan 2; E5 gains Security Copilot, Endpoint Privilege Management and Cloud PKI. E3 went from $36 to $39 and E5 from $57 to $60 on 1 July 2026; Defender Suite stayed at $12
+- **Small business:** Defender Suite for Business Premium ($10) and Purview Suite for Business Premium ($10, or $15 for both) are capped at 300 seats
+- **Vulnerability Management premium is still a paid add-on** - it was not folded into Defender for Endpoint P2. Without it, the `DeviceTvm*` premium tables (browser extensions, certificates, hardware and firmware, baselines) stay empty
+
+## What Microsoft 365 E7 adds
+
+**Microsoft 365 E7: The Frontier Suite** went GA on 1 May 2026 at $99 per user per month (with and without Teams). It is:
+
+- Microsoft 365 E5
+- \+ **Microsoft 365 Copilot**
+- \+ **Agent 365** (inventory, identity and controls for AI agents; also a $15 add-on for E5 and Business Premium)
+- \+ **Microsoft Entra Suite** - Private Access, Internet Access, ID Governance, ID Protection and Verified ID premium
+
+**For Defender and Sentinel, E7 adds nothing over E5.** The Sentinel grant is the same 5 MB per user per day, the Security Copilot allocation uses the same formula, and ISOC eligibility is the same. What E7 changes is the *data you can collect*:
+
+| New data from E7 | Tables | Comes from |
+|---|---|---|
+| Global Secure Access traffic and alerts | `NetworkAccessTraffic`, `NetworkAccessConnectionEvents`, `NetworkAccessAlerts`, `NetworkAccessGenerativeAIInsights`, `RemoteNetworkHealthLogs`, `EnrichedMicrosoft365AuditLogs` | Entra Suite (Internet / Private Access), Entra diagnostic settings |
+| Agent identity risk | `AADRiskyAgents`, `AADAgentRiskEvents` (preview) | Agent 365 + ID Protection, Entra diagnostic settings |
+| Agent inventory | `AgentsInfo` (advanced hunting) | Defender XDR |
+| Copilot activity | `CopilotActivity` (lake-only) | Sentinel "Microsoft Copilot" connector |
+
+None of these are on the E5/E7 data grant list - budget for them as billable, and send the high-volume GSA traffic to the lake tier.
+
+## Free and granted data in Sentinel
+
+### Free to ingest
+
+| Data | Table(s) | Caveat |
+|---|---|---|
+| Azure Activity | `AzureActivity` | 90 days retention free |
+| Microsoft 365 audit | `OfficeActivity` (Exchange admin, SharePoint, Teams) | Mailbox audit and other Purview workloads are not listed |
+| Alerts and incidents from Microsoft products | `SecurityAlert`, `SecurityIncident` (Defender XDR, Defender for Cloud, ID Protection, MDE, MDI, MDO, MDCA) | Raw events behind the alerts are **not** free |
+| Sentinel health | `SentinelHealth` | `SentinelAudit` is billable |
+| Log Analytics built-ins | `Usage`, `Operation`, `Heartbeat` | |
+
+Free means free **ingestion** into the analytics tier. Analytics retention beyond 90 days is charged for all data, and whether these sources are also free when sent lake-only is not documented.
+
+### Microsoft 365 E5 / A5 / F5 / G5 / E7 data grant
+
+Up to **5 MB per user per day** of eligible data ingested into Sentinel, no sign-up, on EA, EAS or CSP agreements (including the suites' Security SKUs such as Defender Suite). The eligible tables:
+
+| Source | Tables |
+|---|---|
+| Entra ID | `SigninLogs`, `AuditLogs`, `AADNonInteractiveUserSignInLogs`, `AADServicePrincipalSignInLogs`, `AADManagedIdentitySignInLogs`, `AADProvisioningLogs`, `ADFSSignInLogs` |
+| Defender for Endpoint | `DeviceEvents`, `DeviceFileEvents`, `DeviceImageLoadEvents`, `DeviceInfo`, `DeviceLogonEvents`, `DeviceNetworkEvents`, `DeviceNetworkInfo`, `DeviceProcessEvents`, `DeviceRegistryEvents`, `DeviceFileCertificateInfo`, `DynamicEventCollection` |
+| Defender for Office 365 | `EmailEvents`, `EmailAttachmentInfo`, `EmailPostDeliveryEvents`, `EmailUrlInfo` |
+| Defender for Identity | `IdentityLogonEvents`, `IdentityQueryEvents`, `IdentityDirectoryEvents` |
+| Defender for Cloud Apps | `CloudAppEvents`, `McasShadowItReporting` |
+| Defender XDR | `AlertEvidence` |
+| Information Protection | `InformationProtectionLogs_CL` |
+
+- **Not covered:** `AlertInfo` and `UrlClickEvents` (both in the XDR connector), ID Protection risk tables, `MicrosoftGraphActivityLogs`, everything from E7's Entra Suite
+- **On the bill:** a $0 line "Free Benefit - M365 Defender Analysis" (simplified pricing) or "Free Benefit - M365 Defender Data Ingestion" (classic). Usage above the grant is billed at your normal rate
+- **Not documented:** whether the allowance is pooled across workspaces, and whether lake-tier ingestion counts
+- **Lost if you opt into ISOC** (below)
+
+```kusto
+// How much of the grant was used each day
+Operation
+| where TimeGenerated > ago(31d)
+| where Detail has "Benefit amount used"
+| project TimeGenerated, Detail
+| order by TimeGenerated desc
+
+// What you actually pay for, by table, last 30 days (Quantity is in MB)
+Usage
+| where TimeGenerated > ago(30d)
+| where IsBillable == true
+| summarize BillableGB = round(sum(Quantity) / 1000, 2) by DataType
+| order by BillableGB desc
+```
+
+### Defender for Servers Plan 2 grant
+
+**500 MB per protected machine per day**, calculated across all machines and not enforced per machine, on the workspace they report to. Plan 2 must be enabled, and the data must arrive through the Azure Monitor Agent, the Defender for Endpoint sensor, or agentless file integrity monitoring.
+
+- Eligible tables: `SecurityAlert`, `SecurityBaseline`, `SecurityBaselineSummary`, `SecurityDetection`, `SecurityEvent`, `WindowsFirewall`, `ProtectionStatus`, `Update` / `UpdateSummary` (only when Update Management isn't running), `MDCFileIntegrityMonitoringEvents`, `WindowsEvent` (Security event stream only), `DeviceCustomFileEvents`, `DeviceCustomRegistryEvents`. The Azure Monitor page also lists `LinuxAuditLog`; the Defender for Cloud page does not
+- It applies to Sentinel ingestion on simplified pricing, and to Log Analytics ingestion only on classic pricing
+- In practice this is what pays for `SecurityEvent` from servers - collect the **Common** event set from Defender for Servers P2 machines and most estates stay inside it
+
+## What is there by default
+
+| When | What you get without configuring anything |
+|---|---|
+| Any Defender XDR licence with advanced hunting | All the native advanced hunting tables, **30 days**, in the Defender portal - no Sentinel needed |
+| Any Log Analytics workspace | `Usage`, `Operation`; `Heartbeat` once agents report |
+| Sentinel onboarded to the Defender portal (primary workspace) | Defender XDR connector connected automatically: incidents and alerts sync to `SecurityIncident` / `SecurityAlert` (free). Raw tables are **not** streamed until you tick them under *Connect events*. `IdentityInfo` becomes a native Defender table |
+| Sentinel data lake onboarding | Entra, Microsoft 365 and Azure Resource Graph asset data auto-ingested as system tables (Entra asset data billed at the lake ingestion rate) |
+| New Sentinel customers since 1 July 2025 | Auto-onboarded to the Defender portal for the first workspace (when the user is Owner or User Access Administrator) |
+
+Everything else - Entra diagnostic settings, Azure Activity, Microsoft 365, AMA data collection rules, third-party connectors - is off until you connect it.
+
+**The Defender XDR connector's *Connect events* list (21 tables):** the ten `Device*` tables (`DeviceInfo`, `DeviceNetworkInfo`, `DeviceProcessEvents`, `DeviceNetworkEvents`, `DeviceFileEvents`, `DeviceRegistryEvents`, `DeviceLogonEvents`, `DeviceImageLoadEvents`, `DeviceEvents`, `DeviceFileCertificateInfo`), five email tables (`EmailEvents`, `EmailUrlInfo`, `EmailAttachmentInfo`, `EmailPostDeliveryEvents`, `UrlClickEvents`), three identity tables (`IdentityLogonEvents`, `IdentityQueryEvents`, `IdentityDirectoryEvents`), `CloudAppEvents`, `AlertInfo` and `AlertEvidence`. Other advanced hunting tables can be kept in the workspace by setting their retention above 30 days in Defender portal > Tables; the `DeviceTvm*` tables never leave advanced hunting.
+
+## Retention and tiers
+
+| Where | Default | Extend to | Cost |
+|---|---|---|---|
+| Defender XDR advanced hunting | 30 days | - (stream to Sentinel) | Included in the Defender licence |
+| XDR tables streamed to Sentinel | 30 days in the workspace | 90 days, then up to 2 years analytics / 12 years lake | 31-90 days: ingestion charged, no extra storage; beyond 90 days: storage too |
+| Sentinel analytics tier | 90 days | 2 years | Retention beyond 90 days about $0.10/GB-month |
+| Plain Log Analytics workspace (no Sentinel) | 30 days | 2 years | 31 days included in the ingestion price |
+| Sentinel data lake tier | Same as analytics retention when mirrored | 12 years | Lake storage about $0.026/GB-month, billed on 6:1 compressed size |
+| Lake-only tables | 30 days minimum | 12 years | No free retention |
+| ISOC (preview) | 90 days of Defender data included from 15 Nov 2026 | - | The ISOC overview page still says 30 days during preview |
+
+- **Sentinel data lake** went GA on 30 September 2025. Analytics-tier data is mirrored to the lake at no extra cost
+- **Lake meters (East US):** ingestion $0.05/GB, data processing $0.10/GB, storage $0.026/GB-month, query $0.005/GB scanned, advanced data insights (notebooks) $0.15 per vCore-hour
+- **The lake tier can't run analytics rules**, hunting queries, parsers, watchlists, workbooks or playbooks, and lake-only data is not in advanced hunting. Use **KQL jobs** to promote what you need back to the analytics tier, and **summary rules** to aggregate
+- **Basic logs** are still supported but not being developed; you manage them from the Log Analytics workspace. **Auxiliary logs** tables are folded into the data lake when you onboard
+- **Lake-only ingestion of XDR tables** has been GA since February 2026 - useful for `DeviceNetworkEvents` and `DeviceProcessEvents` when you need history for investigations but not real-time detections
+- Customer-managed keys are not supported for lake data
+
+## Sentinel pricing (East US, December 2026)
+
+| Plan | Price |
+|---|---|
+| Pay-as-you-go (simplified, analytics tier) | $4.30/GB |
+| Free trial | 10 GB/day for 31 days |
+| 50 GB/day tier (promotional) | $161.25/day until 31 Dec 2026, price held to 31 Mar 2027 |
+
+| Commitment tier (GB/day) | 100 | 200 | 300 | 400 | 500 | 1,000 | 2,000 | 5,000 | 10,000 | 25,000 | 50,000 |
+|---|---|---|---|---|---|---|---|---|---|---|---|
+| Per day | $296 | $548 | $800 | $1,037 | $1,265 | $2,480 | $4,800 | $11,550 | $22,240 | $53,450 | $102,600 |
+| Effective $/GB | 2.96 | 2.74 | 2.67 | 2.59 | 2.53 | 2.48 | 2.40 | 2.31 | 2.22 | 2.14 | 2.05 |
+
+- **Simplified pricing** shows as one `sentinel` meter. Workspaces created before July 2023 may still be on **classic** pricing, where Log Analytics ingestion is billed separately
+- You can raise a commitment tier at any time but only lower it every 31 days
+- Prices above are from the Azure Retail Prices API; Microsoft's own pricing page footnotes can lag behind them
+
+## Primary vs secondary workspaces
+
+When Sentinel is onboarded to the Defender portal, **one workspace per tenant is the primary**; you can add any number of secondaries (there is no workspace limit since July 2025).
+
+| | Primary workspace | Secondary workspace |
+|---|---|---|
+| Defender XDR connector | Connected automatically; XDR alerts and incidents sync here only | Not connected - ingest Defender tables from Microsoft Sentinel > Configuration > Tables |
+| Alert correlation | Correlated with Defender XDR data into unified incidents | **Not** correlated with Defender XDR or with other workspaces |
+| Incident queue | Unified queue in the Defender portal | Same unified queue, filterable by workspace |
+| Insider Risk Management alerts | Correlated | Not correlated |
+| Advanced hunting | Queried by default | Select the workspace, or use `workspace()` (results don't show the workspace name) |
+| Custom detections, hunting API queries, Workbooks in the Defender portal | Yes | No - primary only |
+| Roles to onboard | Security Administrator **plus** Owner, or User Access Administrator + Microsoft Sentinel Contributor | Owner, or User Access Administrator + Microsoft Sentinel Contributor |
+
+- **Change the primary:** Defender portal > System > Settings > Microsoft Sentinel > Workspaces > *Set as primary*. The XDR connector moves with it; what happens to existing incidents is not documented - test in a quiet window
+- **Multi-tenant (MTO):** each tenant has its own primary. Querying a secondary in another tenant needs Azure Lighthouse
+- **Design rule:** put everything you want correlated with Defender XDR in the primary. Use secondaries for data that must be separated (sovereignty, subsidiaries, a different retention or RBAC boundary) and accept that their alerts stand alone
+
+## Moving to the Defender portal - what changes
+
+- **The Azure portal Sentinel experience is unsupported after 31 March 2027** (moved from July 2026). Expect a redirect with a two-week opt-out before then
+- Moving is free and needs a single Entra tenant. On onboarding, the standalone Defender for Office 365, Entra ID Protection, Defender for Cloud Apps, Defender for Endpoint and Defender for Identity connectors are disconnected (the XDR connector replaces them)
+- The **Fusion** rule is disabled - Defender XDR correlation replaces it - and Microsoft incident creation rules are deactivated
+- Alert-only analytics rules are not visible; automation rules can run up to 10 minutes later than before
+- `SecurityIncident` loses its **Description** field; incident and alert IDs and URLs change - fix any automation that stores or builds them
+- Manually created and API-created incidents are not synced
+- For XDR tables, filter on `Timestamp`: `TimeGenerated` is overwritten for events that arrive more than 48 hours late
+- Customer-managed-key encryption of alerts and incidents is lost
+
+## ISOC (Integrated Security Operations Center)
+
+ISOC is the Defender-portal-native SIEM billing model, in public preview since 23 September 2026, for Microsoft 365 E5, E7 and Defender Suite customers.
+
+- **Included:** Defender data with up to 90 days retention (from 15 November 2026), threat intelligence ingestion
+- **Everything else:** $2.40/GB pay-as-you-go from 1 October 2026 (from Microsoft's announcement; not yet in the pricing API)
+- **The catch:** opting in is **tenant-wide and permanent**, and it removes commitment tiers, negotiated discounts and the 5 MB/user/day E5/E7 grant
+- **Decide with numbers:** take last month's billable GB from `Usage`, subtract what the grant covered, and compare your effective $/GB with $2.40. Large commitment tiers (2,000 GB/day and up are already at or below $2.40) usually lose out by moving
+
+## Security Copilot and Microsoft Perception
+
+- **Security Copilot** is included with Microsoft 365 E5 and E7: 400 SCUs per month per 1,000 paid user licences (pro-rated, capped at 10,000), no roll-over. Defender Suite alone does not qualify. The SCUs cover Copilot in Sentinel but not Sentinel data lake compute or storage
+- **Microsoft Perception** (GA, November 2026) needs E5 or E7 but is billed pay-as-you-go separately - the SCU allocation does not cover it
+- Details in the [AI cheatsheet](/docs/cheatsheets/ai-cheatsheet#microsoft-azure-ai-services)
+
+## The full works: a reference data set for an E5 / E7 tenant
+
+1. **Onboard Sentinel to the Defender portal** and choose the primary workspace deliberately (it gets correlation)
+2. **XDR connector:** stream the grant-covered tables you detect on (`Device*`, `Email*` except `UrlClickEvents` if budget is tight, `Identity*`, `CloudAppEvents`, `AlertEvidence`). Consider **lake-only** for `DeviceNetworkEvents` / `DeviceFileEvents` if you only need them for investigations
+3. **Entra diagnostic settings:** the seven grant-covered categories, plus `RiskyUsers`, `UserRiskEvents` and the service-principal risk categories (small, billable). Send `MicrosoftGraphActivityLogs` to Basic or the lake
+4. **Free sources:** Azure Activity for every subscription (deploy the setting with Azure Policy), Microsoft 365, Sentinel health
+5. **Servers:** Azure Monitor Agent + "Windows Security Events via AMA" (Common set) on Defender for Servers P2 machines, so the 500 MB grant pays for it
+6. **High-volume network and platform logs** (firewalls via CEF, Azure Firewall, AKS audit, GSA traffic): resource-specific tables, DCR transformations to drop noise, and the lake tier for anything you don't alert on
+7. **Review monthly:** the `Usage` and `Operation` queries above, plus Defender portal > Tables to check each table's tier and retention
 
 ---
 
@@ -167,7 +376,7 @@ jobs:
   posture:
     runs-on: ubuntu-latest
     steps:
-      - uses: azure/login@v2
+      - uses: azure/login@v3
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
@@ -718,7 +927,7 @@ sudo ./mde_support_tool.sh ratelimit -e true
 - 🔬 **Run it before onboarding too** - as a prerequisites checker it catches unsupported distros / OS builds, missing dependencies, and blocked URLs before a rollout.
 - ⚠️ **Treat the output as sensitive** - the result zip contains PII; share it with Microsoft only via Secure File Exchange, and store it like any other host forensic artifact.
 
-> **See also:** the [`mdatp`](#defender-for-endpoint-on-linux-mdatp) commands above for day-to-day Linux agent control, [Windows Defender Antivirus](#windows-defender-antivirus) for the on-device engine cmdlets, and Microsoft's [client analyzer overview](https://learn.microsoft.com/en-us/defender-endpoint/overview-client-analyzer) for the full file-by-file reference.
+> **See also:** the [`mdatp`](#agent-health-one-field-script-friendly) commands above for day-to-day Linux agent control, [Windows Defender Antivirus](#full-engine-and-protection-status) for the on-device engine cmdlets, and Microsoft's [client analyzer overview](https://learn.microsoft.com/en-us/defender-endpoint/overview-client-analyzer) for the full file-by-file reference.
 
 ---
 
@@ -738,7 +947,7 @@ The unified `https://graph.microsoft.com/v1.0/security` surface returns alerts, 
 
 ## Get a token
 
-The examples below use `$TOKEN` for a Microsoft Graph token and `$MDE_TOKEN` for a Defender for Endpoint token - acquire each per the [Authentication](#authentication) section (they are different audiences). The quickest form once you have an Azure CLI session:
+The examples below use `$TOKEN` for a Microsoft Graph token and `$MDE_TOKEN` for a Defender for Endpoint token - acquire each per the [Authentication](#token-audiences) section (they are different audiences). The quickest form once you have an Azure CLI session:
 
 ```bash
 TOKEN=$(az account get-access-token --resource https://graph.microsoft.com --query accessToken -o tsv)
@@ -963,7 +1172,7 @@ if response.status == LogsQueryStatus.SUCCESS:
             print(dict(zip(table.columns, row)))
 ```
 
-> 🔬 Device tables (`DeviceProcessEvents`, etc.) are queryable through Log Analytics only when the workspace receives Defender XDR data via the connector. With raw Defender data only, hunt through Graph `runHuntingQuery` instead - the [PowerShell](#or-with-the-microsoft-graph-powershell-sdk) and [Python](#python-reference-implementation) clients above both do this.
+> 🔬 Device tables (`DeviceProcessEvents`, etc.) are queryable through Log Analytics only when the workspace receives Defender XDR data via the connector. With raw Defender data only, hunt through Graph `runHuntingQuery` instead - the [PowerShell](#or-with-the-microsoft-graph-powershell-sdk) and [Python](#authenticated-client-with-retry-and-retry-after-handling) clients above both do this.
 
 > **See also:** [KQL - Operational Monitoring](/docs/cheatsheets/kql-cheatsheet) for host-health, downtime, and request queries you can run the same way.
 
@@ -1380,18 +1589,27 @@ Invoke-LdoGraphRequest -Method Post `
 - 🔬 **Polling alerts instead of streaming** - hammering `alerts_v2` on a tight loop wastes throttling budget. Stream alerts and incidents to Sentinel or an event hub and react to them, rather than polling the API.
 - 🔬 **Hunting queries with no time bound** - `runHuntingQuery` over an unscoped table is slow and can time out. Always lead with `| where Timestamp > ago(...)` exactly as you would in the portal.
 - ⚠️ **Ignoring `Retry-After`** - the Graph and Defender APIs throttle aggressively (HTTP 429). Honour the `Retry-After` header and back off; a fixed-interval retry just prolongs the throttling.
+- ⚠️ **Streaming every XDR table "because E5 pays for it"** - the grant is 5 MB per user per day, not unlimited. `DeviceNetworkEvents` and `DeviceProcessEvents` alone can blow through it on busy estates. Check `Usage` and `Operation` monthly and send investigation-only data to the lake.
+- ⚠️ **Assuming free means free forever** - free sources are free to *ingest*; analytics retention beyond 90 days is still charged, and opting into ISOC removes the E5/E7 grant for the whole tenant, permanently.
+- ⚠️ **Putting correlated data in a secondary workspace** - only the primary workspace's alerts are correlated with Defender XDR incidents. Choose the primary deliberately before you build detections on it.
+- 🔬 **Hunting `ThreatIntelligenceIndicator`** - it stopped receiving data in July 2025. Queries still run and silently return stale rows; move them to `ThreatIntelIndicators`.
+- 🔬 **Building automation on incident IDs or URLs before moving to the Defender portal** - both change on onboarding, and `SecurityIncident.Description` stops being populated.
 
 ---
 
 ## See Also
 
-- [KQL / Microsoft Defender Cheatsheet](/docs/cheatsheets/kql-cheatsheet) - full advanced-hunting table reference and threat-hunting query library
+- [Defender XDR & Sentinel Tables](/docs/documents/defender-xdr-sentinel-tables) - every table, how its data arrives, licence and Sentinel cost
+- [KQL / Microsoft Defender Cheatsheet](/docs/cheatsheets/kql-cheatsheet) - advanced-hunting tables and threat-hunting query library
+- [Libre DevOps CLI & PowerShell Helpers](/docs/cheatsheets/ldo-cheatsheet) - `ldo xdr` for devices, incidents and detection-as-code from the terminal
 - [Security Cheatsheet](/docs/cheatsheets/security-cheatsheet) - host-level offensive and defensive tooling for investigation
 - [PowerShell Cheatsheet](/docs/cheatsheets/powershell-cheatsheet) - Sentinel watchlist and automation helpers
 - [Azure Cheatsheet](/docs/cheatsheets/azure-cheatsheet) - workspace, RBAC, and Az CLI context
 - [AI Cheatsheet](/docs/cheatsheets/ai-cheatsheet) - Security Copilot for natural-language incident triage
 - [Logging Standards](/docs/documents/logging-standards) - structured JSON logging and trace correlation for these integrations
 - [Microsoft Defender XDR docs](https://learn.microsoft.com/en-us/defender-xdr/) - official product documentation
+- [Sentinel billing](https://learn.microsoft.com/en-us/azure/sentinel/billing) - free data sources, meters and the E5/E7 benefit
+- [Defender portal onboarding](https://learn.microsoft.com/en-us/azure/sentinel/microsoft-sentinel-defender-portal) - primary and secondary workspaces, what changes
 - [Graph Security API](https://learn.microsoft.com/en-us/graph/api/resources/security-api-overview) - alerts, incidents, and hunting reference
 - [Defender for Endpoint API](https://learn.microsoft.com/en-us/defender-endpoint/management-apis) - device response action reference
 - [`mdatp` command reference](https://learn.microsoft.com/en-us/defender-endpoint/linux-resources) - Defender for Endpoint on Linux

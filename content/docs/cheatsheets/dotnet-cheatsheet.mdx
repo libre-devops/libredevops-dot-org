@@ -1,15 +1,17 @@
 ---
 title: .NET Cheatsheet
-description: .NET CLI, C# patterns, records, LINQ, async, Azure SDK, Kusto SDK, and dependency injection. Assumes .NET 10 / C# 14 / Azure SDK 1.13+.
+description: .NET CLI, C# patterns, records, LINQ, async, Azure SDK, Kusto SDK, and dependency injection. Assumes .NET 10 LTS / C# 14 / Azure.Identity 1.21+.
 ---
 
 # .NET Cheat Sheet
 
-.NET CLI, C# language patterns, and Azure SDK integration. Targets .NET 10 and C# 14.
+.NET CLI, C# language patterns, and Azure SDK integration. Targets .NET 10 (LTS) and C# 14.
 
-> **Versions:** .NET 10 · C# 14 · Azure.Identity 1.13+ · xUnit 2.x · Moq 4.x
+> **Versions:** .NET 10 LTS · C# 14 · Azure.Identity 1.21+ · xUnit v3 · Moq 4.x
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
+
+> **Support status (December 2026):** .NET 11 (STS, released November 2026, with C# 15 - union types, closed hierarchies, extension indexers, labelled `break`/`continue`) is the newest release. .NET 10 is the LTS and is supported until November 2028. **.NET 8 and .NET 9 both reached end of support on 10 November 2026** - move anything still on them to .NET 10 or 11.
 
 ---
 
@@ -32,8 +34,9 @@ dotnet new console   -n MyApp    -o ./src/MyApp
 dotnet new classlib  -n MyLib    -o ./src/MyLib
 dotnet new webapi    -n MyApi    -o ./src/MyApi    --use-controllers
 dotnet new worker    -n MyWorker -o ./src/MyWorker
-dotnet new xunit     -n MyApp.Tests -o ./tests/MyApp.Tests
-dotnet new sln       -n MySolution
+dotnet new install xunit.v3.templates                          # once - the built-in 'xunit' template is still xUnit v2
+dotnet new xunit3    -n MyApp.Tests -o ./tests/MyApp.Tests
+dotnet new sln       -n MySolution                             # .NET 10 SDK writes MySolution.slnx (use --format sln for the old format)
 
 # Add projects to solution
 dotnet sln add ./src/MyApp/MyApp.csproj
@@ -42,6 +45,8 @@ dotnet sln add ./tests/MyApp.Tests/MyApp.Tests.csproj
 
 # Add project reference
 dotnet add ./src/MyApp/MyApp.csproj reference ./src/MyLib/MyLib.csproj
+
+# .NET 10 SDK also accepts noun-first forms: dotnet reference add|list|remove, dotnet package add|list|remove
 ```
 
 ### Build, run, test
@@ -79,10 +84,11 @@ dotnet watch test  --project ./tests/MyApp.Tests
 # Add packages
 dotnet add package Azure.Identity
 dotnet add package Azure.Security.KeyVault.Secrets
-dotnet add package Azure.Monitor.Query
+dotnet add package Azure.Monitor.Query.Logs     # replaces Azure.Monitor.Query (obsolete since Oct 2025)
 dotnet add package Microsoft.Extensions.DependencyInjection
 dotnet add package Microsoft.Extensions.Hosting
 dotnet add package Microsoft.Extensions.Http
+dotnet add package Microsoft.Extensions.Http.Resilience   # AddStandardResilienceHandler()
 dotnet add package Serilog.AspNetCore
 
 # Remove package
@@ -97,7 +103,7 @@ dotnet-outdated --upgrade
 
 # Global tools
 dotnet tool install -g dotnet-ef
-dotnet tool install -g dotnet-format
+dotnet format                     # built into the SDK - the old dotnet-format global tool is deprecated
 dotnet tool list   -g
 dotnet tool update -g dotnet-ef
 ```
@@ -122,9 +128,9 @@ dotnet tool update -g dotnet-ef
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Azure.Identity"              Version="1.13.*" />
-    <PackageReference Include="Azure.Security.KeyVault.Secrets" Version="4.7.*" />
-    <PackageReference Include="Azure.Monitor.Query"         Version="1.4.*" />
+    <PackageReference Include="Azure.Identity"              Version="1.21.*" />
+    <PackageReference Include="Azure.Security.KeyVault.Secrets" Version="4.12.*" />
+    <PackageReference Include="Azure.Monitor.Query.Logs"    Version="1.0.*" />
   </ItemGroup>
 </Project>
 ```
@@ -448,7 +454,7 @@ var tasks = ids.Select(async id =>
     await semaphore.WaitAsync(ct);
     try   { return await GetUserSafeAsync(id, ct); }
     finally { semaphore.Release(); }
-});
+}).ToList();   // materialise once - re-enumerating a lazy Select starts every task again
 var results = await Task.WhenAll(tasks);
 
 // Task.WhenEach (.NET 9+) - process results as each task completes
@@ -517,7 +523,7 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddAzureClients(clients =>
 {
     clients.AddSecretClient(new Uri($"https://{builder.Configuration["KeyVaultName"]}.vault.azure.net/"));
-    clients.AddLogsQueryClient();
+    clients.AddLogsQueryClient();          // Azure.Monitor.Query.Logs
     clients.UseCredential(new DefaultAzureCredential());
 });
 
@@ -552,7 +558,7 @@ public class DatabaseOptions
 {
     public const string Section = "Database";
 
-    [Required, Url]
+    [Required]   // not [Url] - "Server=...;Database=..." strings would fail ValidateOnStart
     public string ConnectionString { get; init; } = "";
 
     [Range(1, 100)]
@@ -754,9 +760,10 @@ builder.Services.AddScoped<IOrderService, OrderService>();
 builder.Services.Decorate<IOrderService, LoggingOrderService>();
 // Resolution order: consumers receive LoggingOrderService → wraps OrderService.
 
-// Stack multiple decorators - innermost registered first.
-builder.Services.Decorate<IOrderService, CachingOrderService>();   // outermost
-builder.Services.Decorate<IOrderService, LoggingOrderService>();   // middle, wraps Caching
+// Or stack several (instead of the single Decorate above) - each Decorate wraps everything
+// registered before it, so the LAST call is the outermost.
+builder.Services.Decorate<IOrderService, CachingOrderService>();   // inner, wraps OrderService
+builder.Services.Decorate<IOrderService, LoggingOrderService>();   // outermost, wraps Caching
 // Final chain: Logging → Caching → OrderService
 ```
 
@@ -799,15 +806,17 @@ Avoid decorators when:
 using Azure.Identity;
 using Azure.Core;
 
-// ✅ DefaultAzureCredential - tries: env vars → workload identity → managed identity → CLI → VS
-// Best choice for code that must run in both CI and locally (as of 2026)
+// ✅ DefaultAzureCredential - tries: env vars → workload identity → managed identity → Visual Studio
+//    → VS Code → Azure CLI → Azure PowerShell → azd. Set AZURE_TOKEN_CREDENTIALS=prod (or dev, or a
+//    single credential name) to trim the chain. Best choice for code that must run in both CI and locally (as of 2026)
 var credential = new DefaultAzureCredential();
 
 // ✅ Managed identity (system-assigned) - preferred auth for Azure-hosted workloads (as of 2026)
-var credential = new ManagedIdentityCredential();
+// (the parameterless and string clientId constructors are obsolete in current Azure.Identity)
+var credential = new ManagedIdentityCredential(ManagedIdentityId.SystemAssigned);
 
 // Managed identity (user-assigned)
-var credential = new ManagedIdentityCredential(clientId: "YOUR-UAMI-CLIENT-ID");
+var credential = new ManagedIdentityCredential(ManagedIdentityId.FromUserAssignedClientId("YOUR-UAMI-CLIENT-ID"));
 
 // ⚠️ Service principal (client secret) - legacy, avoid in new projects; use federated credentials
 var credential = new ClientSecretCredential(
@@ -876,11 +885,12 @@ await blobClient.UploadAsync(stream, new BlobUploadOptions
 var download = await blobClient.DownloadContentAsync();
 string content = download.Value.Content.ToString();
 
-// List blobs with prefix
-await foreach (var blob in containerClient.GetBlobsAsync(prefix: "data/2026/"))
+// List blobs with prefix (current Azure.Storage.Blobs takes a GetBlobsOptions)
+await foreach (var blob in containerClient.GetBlobsAsync(new GetBlobsOptions { Prefix = "data/2026/" }))
     Console.WriteLine($"{blob.Name}  {blob.Properties.ContentLength} bytes");
 
-// Generate SAS (requires StorageSharedKeyCredential - not managed identity)
+// Generate SAS - sign with the account key (StorageSharedKeyCredential) for a service SAS, or with
+// Entra ID / managed identity via a user delegation key (GetUserDelegationKeyAsync) - preferred
 var sasBuilder = new BlobSasBuilder
 {
     BlobContainerName = "my-container",
@@ -1007,8 +1017,8 @@ public static async Task<List<T>> QueryAsync<T>(
 The `Kusto.Language` package provides an offline KQL parser - no cluster connection required. Use it in CI pipelines, editors, or pre-flight checks before sending queries to ADX/Sentinel.
 
 ```bash
-# Offline KQL parser - separate from the query/ingest packages
-dotnet add package Kusto.Language
+# Offline KQL parser - separate from the query/ingest packages (namespace: Kusto.Language)
+dotnet add package Microsoft.Azure.Kusto.Language
 ```
 
 ```csharp
@@ -1065,20 +1075,23 @@ foreach (var q in queries)
 
 // ── 4. Build GlobalState from a live cluster schema ─────────────────────────
 // Run once per deployment; cache the GlobalState for offline validation.
-// .show database schema as json  →  returns JSON describing all tables/columns.
-const string schemaCmd = ".show database schema as json";
-using var schemaReader = await queryClient.ExecuteControlCommandAsync(
+// .show database <name> schema as json  →  returns JSON describing all tables/columns.
+// Management (dot) commands go through the admin provider, not the query provider.
+using var adminClient = KustoClientFactory.CreateCslAdminProvider(connectionStringBuilder);
+string schemaCmd = $".show database {databaseName} schema as json";
+using var schemaReader = await adminClient.ExecuteControlCommandAsync(
     databaseName, schemaCmd, new ClientRequestProperties());
 
 // The first column of the first row is the JSON blob
 string schemaJson = schemaReader.Read() ? schemaReader.GetString(0) : "{}";
 
 // Parse the JSON into ColumnSymbol/TableSymbol collections
-// (structure: { "Tables": { "TableName": { "OrderedColumns": [...] } } })
+// (structure: { "Databases": { "<db>": { "Tables": { "TableName": { "OrderedColumns": [...] } } } } })
 using var doc = JsonDocument.Parse(schemaJson);
 var tables = new List<TableSymbol>();
 
-foreach (var tableEntry in doc.RootElement.GetProperty("Tables").EnumerateObject())
+var tablesJson = doc.RootElement.GetProperty("Databases").GetProperty(databaseName).GetProperty("Tables");
+foreach (var tableEntry in tablesJson.EnumerateObject())
 {
     var columns = tableEntry.Value
         .GetProperty("OrderedColumns")
@@ -1115,7 +1128,7 @@ Console.WriteLine(check.GetDiagnostics().Count == 0 ? "Valid" : "Invalid");
 ```csharp
 // ── 5. Server-side dry run via set noexec (requires cluster) ────────────────
 // Compiles the query against the real schema but skips execution entirely.
-// No RU cost, no results returned - useful when you don't have the schema locally.
+// No scan cost, no results returned - useful when you don't have the schema locally.
 string noExecKql = $"set noexec;\n{kql}";
 try
 {
@@ -1132,8 +1145,9 @@ catch (Exception ex) when (ex.GetType().Name.Contains("KustoService"))
 ### Log Analytics (Azure Monitor) via SDK
 
 ```csharp
-using Azure.Monitor.Query;
-using Azure.Monitor.Query.Models;
+// Package: Azure.Monitor.Query.Logs (Azure.Monitor.Query is obsolete; metrics moved to Azure.Monitor.Query.Metrics)
+using Azure.Monitor.Query.Logs;
+using Azure.Monitor.Query.Logs.Models;
 
 var logsClient    = new LogsQueryClient(new DefaultAzureCredential());
 var workspaceId   = "00000000-0000-0000-0000-000000000000";
@@ -1208,6 +1222,8 @@ await ingestClient.IngestFromStorageAsync(
 
 > **🛠️ Deeper reference** - this section covers xUnit patterns with Moq, FluentAssertions, Theory/InlineData, NullLogger, and coverage reporting.
 
+> **Licensing and versions:** FluentAssertions 8+ needs a paid Xceed licence for commercial use; 7.x stays Apache-2.0 (pin `7.*`), and AwesomeAssertions is an Apache-2.0 community fork with the same API under `using AwesomeAssertions;`. The `xunit` 2.x package now gets security fixes only - use xUnit v3 (`xunit.v3`). Current v3 runs on Microsoft.Testing.Platform (MTP), so on the .NET 10+ SDK opt `dotnet test` into MTP mode with a `global.json` containing `{ "test": { "runner": "Microsoft.Testing.Platform" } }`. In MTP mode, coverage comes from extensions (`--coverage` with Microsoft.Testing.Extensions.CodeCoverage, or `--coverlet` with coverlet.MTP) rather than VSTest's `--collect`.
+
 ```csharp
 // MyApp.Tests/UserServiceTests.cs
 using Xunit;
@@ -1262,8 +1278,10 @@ public class UserServiceTests
 ```
 
 ```bash
-# Run tests with coverage
+# Run tests with coverage (VSTest mode + coverlet.collector)
 dotnet test --collect:"XPlat Code Coverage"
+# MTP mode + Microsoft.Testing.Extensions.CodeCoverage
+dotnet test -- --coverage --coverage-output-format cobertura
 dotnet tool install -g dotnet-reportgenerator-globaltool
 reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:"coverage" -reporttypes:Html
 ```
@@ -1275,21 +1293,23 @@ reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:"coverage" -repo
 ### System.Threading.Lock (.NET 9+)
 
 ```csharp
-// Prefer Lock over lock(object) - lower overhead, no boxing, non-reentrant
+// Prefer a dedicated Lock over lock(object) - lower overhead. Like Monitor, it is reentrant
+// on the owning thread (each Enter needs a matching Exit).
 private readonly Lock _gate = new();
 
 public void UpdateCache(string key, string value)
 {
-    using (_gate.EnterScope())
+    lock (_gate)                 // C# 13+ compiles this to _gate.EnterScope() for a Lock
     {
         _cache[key] = value;
     }
 }
 
-// TryEnter for non-blocking attempt
+// TryEnter for a non-blocking attempt - it acquires the lock, so release it with Exit
 if (_gate.TryEnter())
 {
-    using (_gate.EnterScope()) { /* already entered */ }
+    try     { /* got the lock */ }
+    finally { _gate.Exit(); }
 }
 ```
 
@@ -1341,10 +1361,20 @@ public static class StringExtensions
 
 public static class EnumerableExtensions
 {
+    // Illustration only - .NET 6+ ships Enumerable.Chunk(size), used in the LINQ section above
     public static IEnumerable<IReadOnlyList<T>> Chunk<T>(this IEnumerable<T> source, int size) =>
         source.Select((x, i) => (x, i))
               .GroupBy(t => t.i / size)
               .Select(g => (IReadOnlyList<T>)g.Select(t => t.x).ToList());
+}
+
+// C# 14 extension members - extension properties (and static members) as well as methods
+public static class StringExtensionMembers
+{
+    extension([NotNullWhen(false)] string? s)
+    {
+        public bool IsBlank => string.IsNullOrWhiteSpace(s);   // usage: if (name.IsBlank) ...
+    }
 }
 ```
 

@@ -83,6 +83,10 @@ dev = [
     "mypy>=1.10",
 ]
 
+[build-system]   # required for the src layout - without it uv doesn't install my_service, so tests can't import it
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [tool.ruff]
 line-length = 100
 target-version = "py312"
@@ -105,6 +109,7 @@ disallow_any_explicit = false   # tighten over time
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
 addopts = "--strict-markers --cov=my_service --cov-report=term-missing"
 ```
 
@@ -257,15 +262,19 @@ with timed("deploy"):
 ```python
 import asyncio
 
-try:
-    async with asyncio.TaskGroup() as tg:
-        for url in urls:
-            tg.create_task(fetch(url))
-except* TimeoutError as eg:
-    log.warning("%d requests timed out", len(eg.exceptions))
-except* httpx.HTTPStatusError as eg:
-    for exc in eg.exceptions:
-        log.error("HTTP error: %s", exc)
+import httpx
+
+
+async def fetch_all(urls: list[str]) -> None:
+    try:
+        async with asyncio.TaskGroup() as tg:
+            for url in urls:
+                tg.create_task(fetch(url))
+    except* TimeoutError as eg:
+        log.warning("%d requests timed out", len(eg.exceptions))
+    except* httpx.HTTPStatusError as eg:
+        for exc in eg.exceptions:
+            log.error("HTTP error: %s", exc)
 ```
 
 ---
@@ -279,9 +288,11 @@ Use the standard library `logging` module. Configure it once, at the application
 ```python
 import logging
 import sys
+import time
 
 
 def configure_logging(level: str = "INFO") -> None:
+    logging.Formatter.converter = time.gmtime   # asctime in UTC, so the trailing "Z" is true
     logging.basicConfig(
         level=getattr(logging, level.upper()),
         format="%(asctime)s %(levelname)-8s %(name)s %(message)s",
@@ -394,10 +405,13 @@ OpenTelemetry is the standard for traces, metrics, and logs. Python has mature s
 The fastest path - no code changes. Auto-instrumentation wraps common libraries (requests, httpx, FastAPI, psycopg, etc.).
 
 ```bash
-uv run opentelemetry-bootstrap -a install     # install instrumentation for detected libs
+uv add opentelemetry-distro opentelemetry-exporter-otlp
+# Add instrumentation for the libraries detected in the venv. (`-a install` shells out to pip,
+# which uv-created venvs don't include.)
+uv run opentelemetry-bootstrap -a requirements | xargs uv add
 OTEL_SERVICE_NAME=my-service \
 OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4317 \
-OTEL_RESOURCE_ATTRIBUTES=deployment.environment=prd,service.namespace=platform \
+OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production,service.namespace=platform \
   uv run opentelemetry-instrument python -m my_service
 ```
 
@@ -461,7 +475,7 @@ def deploy(target: DeployTarget) -> None:
 
 ## Azure Monitor Telemetry Sync
 
-For Azure-hosted services, the [`azure-monitor-opentelemetry`](https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-enable?tabs=python) distro is the supported, batteries-included path. One call wires OpenTelemetry traces, metrics, and logs to Application Insights and turns on auto-instrumentation. (The older `opencensus-ext-azure` library is deprecated - do not use it for new code.)
+For Azure-hosted services, the [`azure-monitor-opentelemetry`](https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-enable?tabs=python) distro is the supported, batteries-included path. One call wires OpenTelemetry traces, metrics, and logs to Application Insights and turns on auto-instrumentation. (The older OpenCensus SDK and `opencensus-ext-azure` exporter were retired on 30 September 2024 - do not use them.)
 
 ```python
 from azure.monitor.opentelemetry import configure_azure_monitor
@@ -488,7 +502,7 @@ with tracer.start_as_current_span("startup"):
 
 ### Custom logs via the Logs Ingestion API
 
-For arbitrary structured records into a Log Analytics custom table (not application telemetry), use the `azure-monitor-ingestion` client with a Data Collection Endpoint (DCE) and Data Collection Rule (DCR). This is the supported replacement for the deprecated HTTP Data Collector API.
+For arbitrary structured records into a Log Analytics custom table (not application telemetry), use the `azure-monitor-ingestion` client with a Data Collection Rule (DCR), sending to the DCR's own logs ingestion endpoint or to a Data Collection Endpoint (DCE) - a DCE is only needed for private link or for older DCRs created without one. This replaced the HTTP Data Collector API, which stopped working on 14 September 2026.
 
 ```python
 from azure.identity import DefaultAzureCredential
@@ -496,7 +510,7 @@ from azure.monitor.ingestion import LogsIngestionClient
 from datetime import datetime, timezone
 
 client = LogsIngestionClient(
-    endpoint="https://dce-ldo-uks-prd.uksouth-1.ingest.monitor.azure.com",
+    endpoint="https://dce-ldo-uks-prd.uksouth-1.ingest.monitor.azure.com",   # DCE or DCR logs ingestion endpoint
     credential=DefaultAzureCredential(),
 )
 
@@ -565,7 +579,12 @@ request = DeployRequest.model_validate(payload)
 ```bash
 uv lock                  # commit uv.lock - exact, hash-pinned versions for every dependency
 uv sync --locked         # CI installs only what the lock allows; fails on any drift
-uvx pip-audit            # fail the build on known CVEs anywhere in the dependency tree
+
+# Fail the build on known CVEs anywhere in the locked dependency tree. Audit an export of the
+# lockfile - a bare `uvx pip-audit` audits pip-audit's own throwaway environment, not your project.
+# (`uv audit` does this natively but is still experimental as of uv 0.13.)
+uv export --format requirements.txt --no-emit-project -o requirements.lock.txt
+uvx pip-audit --disable-pip -r requirements.lock.txt
 ```
 
 > **Rule:** Commit the lockfile and install with `--locked` (hash-pinned) so builds are reproducible and tamper-evident. Run `pip-audit` in CI and treat a known-vulnerable dependency as a build failure. Resolve internal packages from a private index, and pin third-party GitHub Actions to a full commit SHA.
@@ -639,12 +658,15 @@ import pytest
 
 @pytest.mark.asyncio
 async def test_fetch_all(mocker) -> None:
-    mock_get = mocker.patch("httpx.AsyncClient.get")
-    mock_get.return_value.json.return_value = {"id": "1"}
+    # patch() makes an async method an AsyncMock, and its return_value would be async too.
+    # httpx.Response is synchronous, so return a plain Mock from the awaited call.
+    response = mocker.Mock()
+    response.json.return_value = {"id": "1"}
+    mocker.patch("httpx.AsyncClient.get", return_value=response)
 
     from my_service.http import fetch_all
     results = await fetch_all(["https://api.example.com/a"])
-    assert len(results) == 1
+    assert results == [{"id": "1"}]
 
 
 def test_config_from_env(monkeypatch) -> None:
@@ -714,13 +736,13 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: astral-sh/setup-uv@v3
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951   # v10.4.2 - third-party, pinned to a SHA
         with:
           enable-cache: true
 
       - name: Install
-        run: uv sync --extra dev
+        run: uv sync --locked --extra dev
 
       - name: Lint
         run: uv run ruff check --output-format=github .
@@ -751,7 +773,7 @@ jobs:
 - ⚠️ **Configuring logging inside library modules** - libraries call `getLogger(__name__)` and nothing else; the application owns handlers and levels. A library that calls `basicConfig()` hijacks the host's logging.
 - ⚠️ **Catching an exception only to `log.error(str(e))` and continue** - loses the traceback and swallows a failure that should propagate. Use `log.exception(...)` and re-raise, or do not catch it.
 - 🔬 **Logging secrets** - tokens, connection strings, and PII must be masked at the call site, even via structured fields. The telemetry backend is not a secret store.
-- 🔬 **`opencensus-ext-azure` for new telemetry** - deprecated. Use the `azure-monitor-opentelemetry` distro.
+- 🔬 **`opencensus-ext-azure` for new telemetry** - retired in September 2024 and unsupported. Use the `azure-monitor-opentelemetry` distro.
 - 🔬 **Flushing telemetry only at process exit in long-running jobs** - a crash loses the buffer. Use `BatchSpanProcessor`/`PeriodicExportingMetricReader` (background export) and ensure clean shutdown so the final batch flushes.
 
 ---

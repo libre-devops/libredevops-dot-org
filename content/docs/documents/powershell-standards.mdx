@@ -1,13 +1,13 @@
 ---
 title: PowerShell Standards
-description: Production standards for authoring, structuring, testing, and operating PowerShell - coding style and naming, strict mode and error handling, structured logging, logging libraries, OpenTelemetry tracing, Azure telemetry sync, secrets handling and supply-chain security, Pester testing, modules, and CI/CD. Targets PowerShell 7.4+.
+description: Production standards for authoring, structuring, testing, and operating PowerShell - coding style and naming, strict mode and error handling, structured logging, logging libraries, OpenTelemetry tracing, Azure telemetry sync, secrets handling and supply-chain security, Pester testing, modules, and CI/CD. Targets PowerShell 7.6 LTS.
 ---
 
 # PowerShell Standards
 
 An opinionated, production-grade set of standards for writing PowerShell that is consistent, safe, observable, secure, and testable. It covers coding style, naming, strict mode, structured error handling, logging (native streams and logging libraries), OpenTelemetry tracing, shipping telemetry into Azure Monitor, secrets handling and supply-chain security, Pester testing, module publishing, and CI/CD.
 
-> **Scope:** PowerShell 7.4+ (cross-platform `pwsh`), authored as advanced functions and modules. Windows PowerShell 5.1 is legacy - new code targets 7.x. Examples assume `Az` 12+, `Pester` 5.6+, and `PSScriptAnalyzer` 1.22+.
+> **Scope:** PowerShell 7.6 LTS (cross-platform `pwsh`), authored as advanced functions and modules. PowerShell 7.4 LTS and 7.5 reached end of support on 10 November 2026; 7.6 is supported until 14 November 2028. Windows PowerShell 5.1 is legacy - new code targets 7.x. Examples assume `Az` 14+ (where `Get-AzAccessToken` returns a `SecureString`), `Pester` 5.6+ (the examples also pass on Pester 6), and `PSScriptAnalyzer` 1.22+.
 >
 > **Grounding:** [PowerShell strongly encouraged development guidelines](https://learn.microsoft.com/en-us/powershell/scripting/developer/cmdlet/strongly-encouraged-development-guidelines) · [Approved verbs](https://learn.microsoft.com/en-us/powershell/scripting/developer/cmdlet/approved-verbs-for-windows-powershell-commands) · [PSScriptAnalyzer rules](https://learn.microsoft.com/en-us/powershell/utility-modules/psscriptanalyzer/rules/readme).
 
@@ -29,19 +29,19 @@ PowerShell is forgiving by default - it tolerates unset variables, swallows non-
 
 | Tool | Purpose | Minimum |
 |:--|:--|:--|
-| `pwsh` (PowerShell 7) | Cross-platform runtime | 7.4 LTS |
+| `pwsh` (PowerShell 7) | Cross-platform runtime | 7.6 LTS |
 | `PSScriptAnalyzer` | Static analysis and formatting | 1.22 |
-| `Pester` | Unit and integration testing | 5.6 |
-| `platyPS` | Generate external help from comment-based help | 2.x |
+| `Pester` | Unit and integration testing | 5.6 (6.x also supported) |
+| `Microsoft.PowerShell.PlatyPS` | Generate Markdown and external help from command help (successor to `platyPS` 0.14) | 1.x |
 | `PSResourceGet` | Modern package manager (replaces `PowerShellGet` v2) | 1.x |
-| `Az` | Azure SDK | 12+ |
+| `Az` | Azure SDK | 14+ |
 
 > **Rule:** Pin tool versions in CI and on developer machines. Install with `Install-PSResource` (PSResourceGet), not the legacy `Install-Module`. Use `-Version` (a specific version or NuGet range), never the non-existent `-RequiredVersion` on `Install-PSResource`.
 
 ```powershell
 # Bootstrap a developer machine or CI agent
-Install-PSResource -Name PSScriptAnalyzer -Version '1.22.0' -Scope CurrentUser -TrustRepository -Repository PSGallery
-Install-PSResource -Name Pester          -Version '5.6.1'  -Scope CurrentUser -TrustRepository -Repository PSGallery
+Install-PSResource -Name PSScriptAnalyzer -Version '1.25.0' -Scope CurrentUser -TrustRepository -Repository PSGallery
+Install-PSResource -Name Pester          -Version '5.9.2'  -Scope CurrentUser -TrustRepository -Repository PSGallery
 ```
 
 ### Repository layout
@@ -102,7 +102,7 @@ Prefix nouns in a shared module to avoid collisions: `Get-LdoStorageAccount`, no
 
 - **Full cmdlet and parameter names, never aliases.** Write `Where-Object`, not `?` or `where`; `ForEach-Object`, not `%`. Aliases are for the interactive prompt, not scripts. (`PSAvoidUsingCmdletAliases`)
 - **Splat long calls.** More than three parameters becomes a splat hashtable for readability and clean diffs.
-- **One True Brace Style (OTBS):** opening brace on the same line, `else`/`catch` on a new line.
+- **Stroustrup brace style:** opening brace on the same line, `else`/`catch`/`finally` on a new line (PSScriptAnalyzer's `CodeFormattingStroustrup` preset; OTBS would keep `} else {` on one line).
 - **Four-space indentation, no tabs.** Enforced by PSScriptAnalyzer formatting.
 - **Comment-based help on every public function** - `.SYNOPSIS`, `.DESCRIPTION`, `.PARAMETER`, `.EXAMPLE`, `.OUTPUTS`.
 
@@ -168,8 +168,8 @@ Every script and module starts with strict mode and explicit error preference. T
 
 ```powershell
 #!/usr/bin/env pwsh
-#Requires -Version 7.4
-#Requires -Modules @{ ModuleName = 'Az.Accounts'; ModuleVersion = '3.0.0' }
+#Requires -Version 7.6
+#Requires -Modules @{ ModuleName = 'Az.Accounts'; ModuleVersion = '5.0.0' }
 
 Set-StrictMode -Version Latest   # Treat unset variables, bad property access, and bad indexing as errors
 $ErrorActionPreference = 'Stop'  # Make non-terminating errors terminating by default
@@ -212,7 +212,8 @@ function Get-DeployStatus {
 
     process {
         foreach ($name in $ResourceGroupName) {
-            $resources = Get-AzResource -ResourceGroupName $name -ErrorAction Stop
+            # @() so .Count works under strict mode when the group is empty ($null.Count throws)
+            $resources = @(Get-AzResource -ResourceGroupName $name -ErrorAction Stop)
             [pscustomobject]@{
                 ResourceGroup = $name
                 ResourceCount = $resources.Count
@@ -492,22 +493,24 @@ function Invoke-Deploy {
     param([Parameter(Mandatory)][string]$Environment)
 
     # StartActivity returns $null unless a listener (the OTel SDK) is registered.
+    # ${activity}?. needs the braces: '?' is a legal variable-name character, so
+    # $activity?.SetTag() would read an unset variable named 'activity?'.
     $activity = $script:ActivitySource.StartActivity('Invoke-Deploy')
     try {
-        $activity?.SetTag('deploy.environment', $Environment)
-        $activity?.SetTag('deploy.region', 'uksouth')
+        ${activity}?.SetTag('deploy.environment', $Environment) | Out-Null
+        ${activity}?.SetTag('deploy.region', 'uksouth') | Out-Null
 
         # ... do the work; nested functions start child activities automatically ...
 
-        $activity?.SetStatus([System.Diagnostics.ActivityStatusCode]::Ok)
+        ${activity}?.SetStatus([System.Diagnostics.ActivityStatusCode]::Ok) | Out-Null
     }
     catch {
-        $activity?.SetStatus([System.Diagnostics.ActivityStatusCode]::Error, $_.Exception.Message)
-        $activity?.AddTag('exception.type', $_.Exception.GetType().FullName)
+        ${activity}?.SetStatus([System.Diagnostics.ActivityStatusCode]::Error, $_.Exception.Message) | Out-Null
+        ${activity}?.AddTag('exception.type', $_.Exception.GetType().FullName) | Out-Null
         throw
     }
     finally {
-        $activity?.Dispose()   # ends the span and records duration
+        ${activity}?.Dispose() | Out-Null   # ends the span and records duration (Out-Null: a null activity would emit $null)
     }
 }
 ```
@@ -518,19 +521,24 @@ Because `Activity.Current` flows automatically, the `Write-LogJson` helper above
 
 When you control the host, register a `TracerProvider` that listens to your `ActivitySource` and exports OTLP. Load the SDK assemblies (restored via `dotnet` or vendored alongside the module).
 
+Two PowerShell-specific traps:
+
+- **No extension-method syntax.** `AddService`, `SetResourceBuilder`, `AddOtlpExporter`, and `Build` are C# extension methods. PowerShell cannot call them with the fluent `.Method()` syntax used in C# samples, so call them as static methods on their extension classes.
+- **Match the .NET runtime.** Pick SDK package versions whose `System.Diagnostics.DiagnosticSource` dependency is no newer than the .NET version `pwsh` runs on (.NET 10 for PowerShell 7.6). A newer one fails to load with an assembly-version mismatch.
+
 ```powershell
 # Assemblies restored from NuGet: OpenTelemetry, OpenTelemetry.Exporter.OpenTelemetryProtocol
 Add-Type -Path './lib/OpenTelemetry.dll'
 Add-Type -Path './lib/OpenTelemetry.Exporter.OpenTelemetryProtocol.dll'
 
-$resource = [OpenTelemetry.Resources.ResourceBuilder]::CreateDefault().
-    AddService('ldo-deploy', $null, '1.0.0')
+$resource = [OpenTelemetry.Resources.ResourceBuilderExtensions]::AddService(
+    [OpenTelemetry.Resources.ResourceBuilder]::CreateDefault(), 'ldo-deploy', $null, '1.0.0')
 
-$tracerProvider = [OpenTelemetry.Sdk]::CreateTracerProviderBuilder().
-    SetResourceBuilder($resource).
-    AddSource('Ldo.Deploy').                      # must match the ActivitySource name
-    AddOtlpExporter().                            # reads OTEL_EXPORTER_OTLP_ENDPOINT
-    Build()
+$builder = [OpenTelemetry.Sdk]::CreateTracerProviderBuilder()
+$builder = [OpenTelemetry.Trace.TracerProviderBuilderExtensions]::SetResourceBuilder($builder, $resource)
+$builder = $builder.AddSource('Ldo.Deploy')                                         # must match the ActivitySource name
+$builder = [OpenTelemetry.Trace.OtlpTraceExporterHelperExtensions]::AddOtlpExporter($builder)   # reads OTEL_EXPORTER_OTLP_ENDPOINT
+$tracerProvider = [OpenTelemetry.Trace.TracerProviderBuilderExtensions]::Build($builder)
 
 try   { Invoke-Deploy -Environment prd }
 finally { $tracerProvider.Dispose() }             # flush spans on exit
@@ -541,7 +549,7 @@ Configure the exporter with standard OpenTelemetry environment variables so the 
 ```bash
 export OTEL_SERVICE_NAME="ldo-deploy"
 export OTEL_EXPORTER_OTLP_ENDPOINT="http://otel-collector:4317"
-export OTEL_RESOURCE_ATTRIBUTES="deployment.environment=prd,service.namespace=platform"
+export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,service.namespace=platform"
 ```
 
 ---
@@ -568,7 +576,9 @@ function Send-LogAnalyticsRecord {
         [Parameter(Mandatory)][object[]]$Records
     )
 
-    # Token for the Monitor ingestion audience - works with managed identity, workload identity, or az login.
+    # Token for the Monitor ingestion audience - works with a managed identity, workload identity,
+    # or interactive Connect-AzAccount session. Az.Accounts 5+ (Az 14+) returns .Token as a SecureString,
+    # so pass it to -Token rather than interpolating it into a header (that would send "System.Security.SecureString").
     $token = (Get-AzAccessToken -ResourceUrl 'https://monitor.azure.com').Token
 
     $uri = "$DceEndpoint/dataCollectionRules/$DcrImmutableId/streams/$StreamName" +
@@ -576,9 +586,15 @@ function Send-LogAnalyticsRecord {
 
     $body = $Records | ConvertTo-Json -Depth 10 -AsArray   # the API always expects a JSON array
 
-    Invoke-RestMethod -Method Post -Uri $uri -Body $body -ContentType 'application/json' -Headers @{
-        Authorization = "Bearer $token"
-    } -ErrorAction Stop
+    $request = @{
+        Method         = 'Post'
+        Uri            = $uri
+        Body           = $body
+        ContentType    = 'application/json'
+        Authentication = 'Bearer'
+        Token          = $token
+    }
+    Invoke-RestMethod @request -ErrorAction Stop
 }
 
 # Usage - one call ships a batch
@@ -595,21 +611,27 @@ Send-LogAnalyticsRecord `
 
 ### Application Insights for traces via the Azure Monitor exporter
 
-Application Insights does **not** accept raw OTLP over a public endpoint, so there is no `OTEL_EXPORTER_OTLP_ENDPOINT` you can point at it directly. There are two supported routes:
+Azure Monitor ingests OTLP natively (generally available since June 2026), but its ingestion endpoints require Microsoft Entra authentication, which the SDK's plain OTLP exporter does not provide. So you still can't simply point `OTEL_EXPORTER_OTLP_ENDPOINT` at Application Insights from a script. There are two supported routes:
 
-1. **Azure Monitor exporter assembly (preferred from PowerShell).** You already load .NET assemblies for the OpenTelemetry SDK, so add the `Azure.Monitor.OpenTelemetry.Exporter` assembly and call `.AddAzureMonitorTraceExporter($connectionString)` on the builder instead of `AddOtlpExporter()`. It speaks the Application Insights ingestion protocol, supports the Azure Monitor data model, sampling, and live metrics, and authenticates with a connection string or `DefaultAzureCredential`.
+1. **Azure Monitor exporter assembly (simplest from PowerShell).** You already load .NET assemblies for the OpenTelemetry SDK, so add the `Azure.Monitor.OpenTelemetry.Exporter` assembly and call `AddAzureMonitorTraceExporter` on the builder instead of `AddOtlpExporter`. Call it as a static method, like the other builder extensions. It speaks the Application Insights ingestion protocol, supports the Azure Monitor data model and sampling, and authenticates with a connection string or a `TokenCredential` such as `DefaultAzureCredential`.
 
 ```powershell
+Add-Type -Path './lib/Azure.Core.dll'
 Add-Type -Path './lib/Azure.Monitor.OpenTelemetry.Exporter.dll'
 
-$tracerProvider = [OpenTelemetry.Sdk]::CreateTracerProviderBuilder().
-    SetResourceBuilder($resource).
-    AddSource('Ldo.Deploy').
-    AddAzureMonitorTraceExporter({ param($o) $o.ConnectionString = $env:APPLICATIONINSIGHTS_CONNECTION_STRING }).
-    Build()
+$configure = [Action[Azure.Monitor.OpenTelemetry.Exporter.AzureMonitorExporterOptions]] {
+    param($o) $o.ConnectionString = $env:APPLICATIONINSIGHTS_CONNECTION_STRING
+}
+
+$builder = [OpenTelemetry.Sdk]::CreateTracerProviderBuilder()
+$builder = [OpenTelemetry.Trace.TracerProviderBuilderExtensions]::SetResourceBuilder($builder, $resource)
+$builder = $builder.AddSource('Ldo.Deploy')
+$builder = [Azure.Monitor.OpenTelemetry.Exporter.AzureMonitorExporterExtensions]::AddAzureMonitorTraceExporter(
+    $builder, $configure, $null, $null)          # configure, credential, name
+$tracerProvider = [OpenTelemetry.Trace.TracerProviderBuilderExtensions]::Build($builder)
 ```
 
-2. **OpenTelemetry Collector bridge.** Keep `AddOtlpExporter()` in the script, export OTLP to a Collector, and configure the Collector's `azuremonitor` exporter to forward to Application Insights. Use this when many services already emit OTLP to a shared Collector.
+2. **OpenTelemetry Collector bridge.** Keep `AddOtlpExporter` in the script and export OTLP to a Collector. Then send it on to Azure Monitor's native OTLP endpoints with the `otlphttp` exporter and the `azure_auth` extension, or with the contrib `azuremonitor` exporter. Use this when many services already emit OTLP to a shared Collector.
 
 > **Rule:** Set `APPLICATIONINSIGHTS_CONNECTION_STRING` from configuration and prefer `DefaultAzureCredential` over the connection string's instrumentation key where the exporter supports it. Never paste an instrumentation key into source.
 
@@ -660,7 +682,7 @@ function Set-Environment {
 
 ```powershell
 # ✅ Pin exact module versions; install from a vetted (ideally private) repository
-Install-PSResource -Name Az -Version '12.1.0' -Repository PSGallery -TrustRepository -Scope CurrentUser
+Install-PSResource -Name Az -Version '17.1.0' -Repository PSGallery -TrustRepository -Scope CurrentUser
 
 # ✅ Verify a published script is Authenticode-signed before running it in production
 $sig = Get-AuthenticodeSignature ./build.ps1
@@ -774,12 +796,12 @@ Invoke-Pester -Configuration $config
     ModuleVersion     = '1.4.0'                       # SemVer - bump per change type
     GUID              = '00000000-0000-0000-0000-000000000000'
     Author            = 'Platform Team'
-    PowerShellVersion = '7.4'
+    PowerShellVersion = '7.6'
     FunctionsToExport = @('Get-DeployStatus', 'Invoke-Deploy')   # explicit - never '*'
     CmdletsToExport   = @()
     VariablesToExport = @()
     AliasesToExport   = @()
-    RequiredModules   = @(@{ ModuleName = 'Az.Accounts'; ModuleVersion = '3.0.0' })
+    RequiredModules   = @(@{ ModuleName = 'Az.Accounts'; ModuleVersion = '5.0.0' })
     PrivateData       = @{ PSData = @{ Tags = @('Azure', 'DevOps'); ProjectUri = 'https://github.com/libre-devops/my-module' } }
 }
 ```
@@ -834,14 +856,14 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Install tooling
         shell: pwsh
         run: |
           Set-PSResourceRepository PSGallery -Trusted
-          Install-PSResource -Name PSScriptAnalyzer -Version 1.22.0 -Scope CurrentUser
-          Install-PSResource -Name Pester          -Version 5.6.1  -Scope CurrentUser
+          Install-PSResource -Name PSScriptAnalyzer -Version 1.25.0 -Scope CurrentUser
+          Install-PSResource -Name Pester          -Version 5.9.2  -Scope CurrentUser
 
       - name: Lint
         shell: pwsh
@@ -891,7 +913,8 @@ jobs:
 - [Pester documentation](https://pester.dev/docs/quick-start)
 - [PSFramework - logging and configuration](https://psframework.org/)
 - [.NET `ActivitySource` and OpenTelemetry tracing](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/distributed-tracing-instrumentation-walkthroughs)
-- [OpenTelemetry .NET](https://opentelemetry.io/docs/languages/net/)
+- [OpenTelemetry .NET](https://opentelemetry.io/docs/languages/dotnet/)
+- [Azure Monitor native OTLP ingestion](https://learn.microsoft.com/en-us/azure/azure-monitor/containers/opentelemetry-protocol-ingestion)
 - [Azure Monitor Logs Ingestion API](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-ingestion-api-overview)
 - [Azure Monitor OpenTelemetry exporter](https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-enable)
 - [PowerShell Cheatsheet](/docs/cheatsheets/powershell-cheatsheet) - quick-reference patterns
