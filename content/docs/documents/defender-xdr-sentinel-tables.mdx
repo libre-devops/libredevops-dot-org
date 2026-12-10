@@ -1,6 +1,6 @@
 ---
 title: Defender XDR & Sentinel Tables
-description: A searchable reference of Microsoft Defender XDR advanced hunting and Microsoft Sentinel / Log Analytics tables - what each table holds, how the data gets there (connector, diagnostic setting category, agent), which licence produces it, and whether ingestion is free, covered by a Microsoft data grant, or billable.
+description: A searchable reference of every Microsoft Defender XDR advanced hunting table and every Microsoft Sentinel / Log Analytics security table - what each holds, how the data gets there (connector, diagnostic setting category, agent), which licence produces it, whether ingestion is free, granted or billable, what ISOC changes, and the default retention.
 ---
 
 import { SecurityTablesTable } from '@/components/security-tables'
@@ -8,7 +8,9 @@ import { securityTables } from '@/components/security-tables-data'
 
 # Defender XDR & Sentinel Tables
 
-A single reference for the tables you query in **Defender XDR advanced hunting** and in a **Microsoft Sentinel** (Log Analytics) workspace: what each one is, how data gets into it, which licence produces it, and what it costs to keep in Sentinel.
+A single reference for the tables you query in **Defender XDR advanced hunting** and in a **Microsoft Sentinel** (Log Analytics) workspace: what each one is, how data gets into it, which licence produces it, what it costs to keep in Sentinel, what changes under **ISOC**, and how long it is kept by default.
+
+**What is covered (301 tables):** all 66 Defender XDR advanced hunting tables, all 239 tables in Azure Monitor's *Security* category, and the security-relevant audit tables from other Azure services (Key Vault, Application Gateway, Arc Kubernetes, Cloud HSM and so on). Custom `_CL` tables created by connectors are not listed - there is no fixed set of them.
 
 > **Last reviewed:** December 2026. Microsoft renames tables, moves them between preview and GA, and changes the free-data lists several times a year. The [Defender XDR cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet#which-licence-gives-you-what) covers licensing, workspaces and retention in more depth.
 
@@ -24,6 +26,8 @@ A single reference for the tables you query in **Defender XDR advanced hunting**
 | **Licence / product** | What you need to own for the data to exist |
 | **Home** | **Defender XDR** - native to advanced hunting, kept 30 days there at no extra cost; to keep it longer or join it with other data in Sentinel you stream it to the workspace. **Log Analytics** - a workspace table; also queryable from advanced hunting once Sentinel is onboarded to the Defender portal. **Both** - written in both places |
 | **Sentinel cost** | What ingestion into a Sentinel workspace costs (see below) |
+| **Under ISOC** | What happens to the table if the tenant uses ISOC, the Defender-portal SIEM billing model (see below) |
+| **Default retention** | How long the data is kept before you change anything (see below) |
 | **Table plans** | Which workspace table plans the table supports: **Analytics** (full features), **Basic** (cheaper, limited queries, managed from the Log Analytics workspace) and **Lake** (Sentinel data lake tier, 30 days to 12 years, no analytics rules). Blank means not stated for that table |
 
 ### What "Sentinel cost" means
@@ -36,6 +40,29 @@ A single reference for the tables you query in **Defender XDR advanced hunting**
 | **Billable** | Charged at your Sentinel pay-as-you-go or commitment-tier rate (or the lake rate for lake-only tables) |
 | **Not exportable** | Lives only in advanced hunting - Sentinel cannot ingest it. Query it in the Defender portal or pull it through the API |
 
+### What "Under ISOC" means
+
+ISOC (Integrated Security Operations Center) is in preview for Microsoft 365 E5, E7 and Defender Suite tenants. Existing Sentinel customers are not moved to it automatically. The [Defender XDR cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet#isoc-integrated-security-operations-center) covers pricing and whether to opt in.
+
+| Value | Meaning |
+|:--|:--|
+| **90 days included** | On Microsoft's list of included Defender data (38 tables): no ingestion charge, and up to **90 days** of retention included from 15 November 2026. Defender for Cloud tables reach a full 90 days of history by 3 January 2027 |
+| **30 days in Defender** | Native Defender data that is not on that list - for example `DeviceInfo`, the `DeviceTvm*` and exposure graph tables. Still in advanced hunting for 30 days. `AgentsInfo` and `IdentityAccountInfo` are named as staying at 30 days |
+| **Free (threat intel)** | Threat intelligence ingestion is free under ISOC through every method: TAXII, the upload and STIX APIs, and vendor connectors |
+| **Billed** | Ingested into the ISOC workspace and charged. Microsoft's announcement says opting in removes the 5 MB per user per day E5/E7 grant, so this includes `SigninLogs` and the other grant tables |
+| **Not stated** | Free or covered by the Defender for Servers P2 grant today. Microsoft's ISOC pages don't say whether that still applies in an ISOC workspace |
+
+### Default retention
+
+| Value | Meaning |
+|:--|:--|
+| **30 days (advanced hunting)** | Native Defender XDR data. Advanced hunting always keeps 30 days at no extra cost. A copy streamed to Sentinel also defaults to 30 days; keeping it 31-90 days costs ingestion but no storage |
+| **30 days; 90 under ISOC** | As above, and on the ISOC list: up to 90 days included. Streaming these tables under ISOC starts their retention at 180 days, charged, and only for new data |
+| **30 days; up to 90 free with Sentinel** | Log Analytics keeps 30 days by default. In a Sentinel workspace, retention up to 90 days is free. Analytics retention goes to 2 years and total (lake) retention to 12 years. Basic-plan tables keep 30 days in total by default |
+| **90 days (free)** | `AzureActivity` and `Usage` keep 90 days at no charge in any workspace |
+
+Microsoft's own pages disagree on the Sentinel default: one says Sentinel keeps analytics data 30 days by default, the tier comparison on the same page says 90. Check *Defender portal > Microsoft Sentinel > Configuration > Tables* for what your workspace actually has.
+
 ### Things that catch people out
 
 - **The Defender XDR connector only streams to the primary workspace.** Secondary workspaces can ingest Defender tables from Microsoft Sentinel > Configuration > Tables, but their alerts are not correlated with Defender XDR incidents
@@ -45,12 +72,15 @@ A single reference for the tables you query in **Defender XDR advanced hunting**
 - **A plain Azure Monitor DCR sends the Windows Security log to `Event`**, not `SecurityEvent`. Use the Sentinel "Windows Security Events via AMA" connector
 - **Key Vault and NSG logs still land in `AzureDiagnostics`** even though resource-specific tables are documented for some of them
 - **Use `Timestamp`, not `TimeGenerated`, for XDR tables in Sentinel** - `TimeGenerated` is overwritten when events arrive more than 48 hours late
+- **ISOC covers Entra sign-ins through the Defender tables, not the workspace tables.** `EntraIdSignInEvents`, `EntraIdSpnSignInEvents` and `GraphAPIAuditEvents` are included; `SigninLogs`, `AuditLogs` and the other diagnostic-setting tables are not on the list and lose the E5/E7 grant
+- **Not every Defender table gets ISOC's 90 days.** The list covers the event tables; `DeviceInfo`, `DeviceNetworkInfo`, `DeviceFileCertificateInfo`, the vulnerability management and exposure graph tables are not on it
+- **The ISOC overview page still says 30 days included** "during this phase of the preview". The ISOC data and retention page, updated the same day, says 90 days from 15 November 2026. This page follows the more specific one
 
 ---
 
 ## Table reference
 
-Filter by text (table, source, licence or notes), by source family, by where the table lives, or by Sentinel cost. The table scrolls inside its frame; the header stays visible.
+Filter by text (table, source, licence or notes), by source family, by where the table lives, by Sentinel cost, or by what happens under ISOC. The table scrolls inside its frame; the header stays visible.
 
 <SecurityTablesTable rows={securityTables} />
 

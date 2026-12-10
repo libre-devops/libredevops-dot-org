@@ -319,7 +319,7 @@ export const DOCUMENTS: CatalogItem[] = [
     {
         title: 'Defender XDR & Sentinel Tables',
         href: '/docs/documents/defender-xdr-sentinel-tables',
-        description: 'Every Defender XDR and Sentinel table: what it holds, where the data comes from, the licence behind it, and whether Sentinel ingestion is free, granted or billable.',
+        description: 'All 301 Defender XDR and Sentinel security tables: what each holds, where the data comes from, the licence behind it, Sentinel cost, what ISOC changes and default retention.',
         tags: ['Sentinel', 'KQL', 'Licensing'],
         icon: 'defender',
         category: 'Reference',
@@ -430,7 +430,7 @@ export const RECENT_UPDATES: RecentUpdate[] = [
     {
         title: 'Defender XDR & Sentinel Tables',
         href: '/docs/documents/defender-xdr-sentinel-tables',
-        summary: 'Every table, where its data comes from, and what it costs in Sentinel.',
+        summary: 'All 301 tables, now with what ISOC changes and default retention.',
         icon: 'defender',
         badge: 'New',
     },

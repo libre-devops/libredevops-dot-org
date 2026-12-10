@@ -13,6 +13,14 @@ export type TableCost =
     | 'Billable'
     | 'Not exportable';
 
+/** What happens to the table under ISOC (Integrated Security Operations Center, preview). */
+export type IsocTreatment =
+    | '90 days included'
+    | '30 days in Defender'
+    | 'Free (threat intel)'
+    | 'Billed'
+    | 'Not stated';
+
 export interface SecurityTable {
     /** Table name exactly as it appears in KQL. */
     table: string;
@@ -32,6 +40,10 @@ export interface SecurityTable {
     plans?: string;
     notes?: string;
     status?: 'Preview' | 'Deprecated' | 'Legacy';
+    /** Derived in security-tables-data.ts from Microsoft's ISOC table list. */
+    isoc?: IsocTreatment;
+    /** Default retention, derived from where the table lives. */
+    retention?: string;
 }
 
 const COST_STYLE: Record<TableCost, { bg: string; fg: string }> = {
@@ -41,6 +53,16 @@ const COST_STYLE: Record<TableCost, { bg: string; fg: string }> = {
     'Billable':         { bg: 'rgba(210, 153, 34, 0.15)', fg: '#d29922' },
     'Not exportable':   { bg: 'rgba(125, 133, 144, 0.15)', fg: 'var(--text-tertiary, #7d8590)' },
 };
+
+const ISOC_STYLE: Record<IsocTreatment, { bg: string; fg: string }> = {
+    '90 days included':    { bg: 'rgba(46, 160, 67, 0.15)',  fg: '#3fb950' },
+    '30 days in Defender': { bg: 'rgba(56, 139, 253, 0.15)', fg: '#58a6ff' },
+    'Free (threat intel)': { bg: 'rgba(46, 160, 67, 0.15)',  fg: '#3fb950' },
+    'Billed':              { bg: 'rgba(210, 153, 34, 0.15)', fg: '#d29922' },
+    'Not stated':          { bg: 'rgba(125, 133, 144, 0.15)', fg: 'var(--text-tertiary, #7d8590)' },
+};
+
+const ISOC_ORDER: IsocTreatment[] = ['90 days included', '30 days in Defender', 'Free (threat intel)', 'Billed', 'Not stated'];
 
 const th: CSSProperties = {
     textAlign: 'left',
@@ -70,7 +92,8 @@ function Badge({ text, bg, fg }: { text: string; bg: string; fg: string }) {
 }
 
 function matches(row: SecurityTable, q: string): boolean {
-    return [row.table, row.group, row.description, row.source, row.licence, row.notes ?? '', row.plans ?? '']
+    return [row.table, row.group, row.description, row.source, row.licence, row.notes ?? '', row.plans ?? '',
+        row.isoc ?? '', row.retention ?? '']
         .some(v => v.toLowerCase().includes(q));
 }
 
@@ -80,6 +103,7 @@ export function SecurityTablesTable({ rows }: { rows: SecurityTable[] }) {
     const [home, setHome] = useState('');
     const [cost, setCost] = useState('');
     const [hideRetired, setHideRetired] = useState(false);
+    const [isoc, setIsoc] = useState('');
     const [prefilled, setPrefilled] = useState<string | null>(null);
 
     // Arriving from the docs search (or a ?q= link): start filtered on that term,
@@ -105,11 +129,14 @@ export function SecurityTablesTable({ rows }: { rows: SecurityTable[] }) {
             (!group || r.group === group) &&
             (!home || r.home === home) &&
             (!cost || r.cost === cost) &&
+            (!isoc || r.isoc === isoc) &&
             (!hideRetired || (r.status !== 'Deprecated' && r.status !== 'Legacy')),
         );
-    }, [rows, query, group, home, cost, hideRetired]);
+    }, [rows, query, group, home, cost, isoc, hideRetired]);
 
-    const reset = () => { setQuery(''); setGroup(''); setHome(''); setCost(''); setHideRetired(false); setPrefilled(null); };
+    const reset = () => {
+        setQuery(''); setGroup(''); setHome(''); setCost(''); setIsoc(''); setHideRetired(false); setPrefilled(null);
+    };
 
     return (
         <div>
@@ -153,6 +180,13 @@ export function SecurityTablesTable({ rows }: { rows: SecurityTable[] }) {
                         {costs.map(c => <option key={c} value={c}>{c}</option>)}
                     </select>
                 </label>
+                <label>
+                    <span>Under ISOC</span>
+                    <select value={isoc} onChange={e => setIsoc(e.target.value)}>
+                        <option value="">Any</option>
+                        {ISOC_ORDER.map(i => <option key={i} value={i}>{i}</option>)}
+                    </select>
+                </label>
                 <label className="security-tables-check">
                     <input type="checkbox" checked={hideRetired} onChange={e => setHideRetired(e.target.checked)} />
                     <span>Hide deprecated and legacy</span>
@@ -180,6 +214,8 @@ export function SecurityTablesTable({ rows }: { rows: SecurityTable[] }) {
                             <th style={th}>Licence / product</th>
                             <th style={th}>Home</th>
                             <th style={th}>Sentinel cost</th>
+                            <th style={th}>Under ISOC</th>
+                            <th style={th}>Default retention</th>
                             <th style={th}>Table plans</th>
                             <th style={th}>Notes</th>
                         </tr>
@@ -187,6 +223,7 @@ export function SecurityTablesTable({ rows }: { rows: SecurityTable[] }) {
                     <tbody>
                         {filtered.map(r => {
                             const c = COST_STYLE[r.cost];
+                            const i = r.isoc ? ISOC_STYLE[r.isoc] : null;
                             return (
                                 <tr key={r.table} style={{ borderBottom: '1px solid var(--border-color, #222)' }}>
                                     <td style={{ ...td, whiteSpace: 'nowrap' }}>
@@ -207,6 +244,10 @@ export function SecurityTablesTable({ rows }: { rows: SecurityTable[] }) {
                                     <td style={{ ...td, minWidth: 160 }}>{r.licence}</td>
                                     <td style={{ ...td, whiteSpace: 'nowrap' }}>{r.home}</td>
                                     <td style={td}><Badge text={r.cost} bg={c.bg} fg={c.fg} /></td>
+                                    <td style={td}>
+                                        {r.isoc && i ? <Badge text={r.isoc} bg={i.bg} fg={i.fg} /> : <span style={muted}>-</span>}
+                                    </td>
+                                    <td style={{ ...td, minWidth: 150 }}>{r.retention || <span style={muted}>-</span>}</td>
                                     <td style={{ ...td, whiteSpace: 'nowrap' }}>{r.plans || <span style={muted}>-</span>}</td>
                                     <td style={{ ...td, minWidth: 220, fontSize: '0.75rem' }}>{r.notes}</td>
                                 </tr>
