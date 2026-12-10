@@ -45,6 +45,8 @@ export interface SecurityTable {
     isoc?: IsocTreatment;
     /** Default retention, derived from where the table lives. */
     retention?: string;
+    /** Only present once a connector for a non-Microsoft product is installed (derived from the group). */
+    addOn?: boolean;
 }
 
 const COST_STYLE: Record<TableCost, { bg: string; fg: string }> = {
@@ -104,13 +106,15 @@ interface Filters {
     home: string;
     cost: string;
     isoc: string;
+    /** '' includes add-on connector tables, 'exclude' hides them, 'only' shows nothing else. */
+    addOns: string;
     hideRetired: boolean;
 }
 
-const NO_FILTERS: Filters = { q: '', group: '', home: '', cost: '', isoc: '', hideRetired: false };
+const NO_FILTERS: Filters = { q: '', group: '', home: '', cost: '', isoc: '', addOns: '', hideRetired: false };
 
 /** URL parameter for each text filter; hideRetired is `hide=1`. */
-const PARAMS = { q: 'q', group: 'source', home: 'home', cost: 'cost', isoc: 'isoc' } as const;
+const PARAMS = { q: 'q', group: 'source', home: 'home', cost: 'cost', isoc: 'isoc', addOns: 'connectors' } as const;
 
 const ROW_ID_PREFIX = 'table-';
 
@@ -122,6 +126,7 @@ function applyFilters(rows: SecurityTable[], f: Filters): SecurityTable[] {
         (!f.home || r.home === f.home) &&
         (!f.cost || r.cost === f.cost) &&
         (!f.isoc || r.isoc === f.isoc) &&
+        (!f.addOns || (f.addOns === 'exclude' ? !r.addOn : f.addOns === 'only' ? Boolean(r.addOn) : true)) &&
         (!f.hideRetired || (r.status !== 'Deprecated' && r.status !== 'Legacy')),
     );
 }
@@ -305,6 +310,14 @@ export function SecurityTablesTable({ rows }: { rows: SecurityTable[] }) {
                     <select value={f.cost} onChange={e => set('cost', e.target.value)}>
                         <option value="">Any cost</option>
                         {costs.map(c => <option key={c} value={c}>{c}</option>)}
+                    </select>
+                </label>
+                <label>
+                    <span>Connectors</span>
+                    <select value={f.addOns} onChange={e => set('addOns', e.target.value)}>
+                        <option value="">Include add-on connectors</option>
+                        <option value="exclude">Exclude add-on connectors</option>
+                        <option value="only">Only add-on connectors</option>
                     </select>
                 </label>
                 <label>
