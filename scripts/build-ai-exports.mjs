@@ -83,9 +83,11 @@ async function write(path, text) {
 async function moduleList() {
     const file = join(ROOT, 'lib', 'generated', 'terraform-modules.json');
     const { modules } = JSON.parse(await readFile(file, 'utf8'));
+    // Escape backslashes before pipes, so a description cannot end a table cell early.
+    const cell = (text) => (text || '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
     const rows = modules
         .filter((m) => !m.archived)
-        .map((m) => `| \`${m.name}\` | ${m.version ?? 'GitHub only'} | ${m.source ? `\`${m.source}\`` : m.repoUrl} | ${(m.description || '').replace(/\|/g, '\\|')} |`);
+        .map((m) => `| \`${m.name}\` | ${m.version ?? 'GitHub only'} | ${m.source ? `\`${m.source}\`` : m.repoUrl} | ${cell(m.description)} |`);
     return ['| Module | Latest | Source | Description |', '|:--|:--|:--|:--|', ...rows].join('\n') + '\n';
 }
 
