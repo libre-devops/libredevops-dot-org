@@ -2233,6 +2233,46 @@ html:not(.light) .brand-icon--invert {
   margin-top: 0.2rem;
 }
 
+.isoc-est-prices {
+  margin-top: 1.1rem;
+  padding-top: 1rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.isoc-est-prices-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem 0.9rem;
+  margin-bottom: 0.75rem;
+}
+
+.isoc-est-prices-head h4 {
+  margin: 0 !important;
+  font-size: 0.9rem !important;
+}
+
+.isoc-est-prices-head .security-tables-reset {
+  padding: 0.25rem 0.7rem;
+  font-size: 0.78rem;
+}
+
+.isoc-est-tiers {
+  margin-top: 0.9rem;
+}
+
+.isoc-est-tiers summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 0.75rem;
+}
+
+.isoc-est-tiers summary:hover {
+  color: var(--brand-accent);
+}
+
 .isoc-est-cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));

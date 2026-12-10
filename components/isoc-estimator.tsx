@@ -142,8 +142,8 @@ interface PlanResult {
     perDay: number;
 }
 
-function planCost(gb: number, choice: PlanChoice, tiers: CommitmentTier[]): PlanResult {
-    const payg = { label: 'pay-as-you-go', perDay: gb * PAYG_PER_GB };
+function planCost(gb: number, choice: PlanChoice, tiers: CommitmentTier[], paygPerGb: number): PlanResult {
+    const payg = { label: 'pay-as-you-go', perDay: gb * paygPerGb };
     const tierResults = tiers.map((t) => ({
         label: `${t.gbPerDay.toLocaleString('en-GB')} GB/day commitment tier${t.promo ? ' (promotional)' : ''}`,
         perDay: tierCost(t, gb),
@@ -176,9 +176,23 @@ interface Settings {
     plan: PlanChoice;
     promo: boolean;
     discount: number;
+    /** Unit prices, defaulting to Microsoft's; editable for regional or negotiated prices. */
+    paygPrice: number;
+    tierPrices: Record<number, number>;
     isocPrice: number;
     dropDefenderNative: boolean;
 }
+
+const MICROSOFT_TIER_PRICES: Record<number, number> = Object.fromEntries(COMMITMENT_TIERS.map((t) => [t.gbPerDay, t.perDay]));
+
+const pricesEdited = (s: Settings) =>
+    s.paygPrice !== PAYG_PER_GB ||
+    s.isocPrice !== ISOC_PER_GB ||
+    COMMITMENT_TIERS.some((t) => s.tierPrices[t.gbPerDay] !== t.perDay);
+
+/** Commitment tiers on offer, at the prices in the settings. */
+const tiersFor = (s: Settings): CommitmentTier[] =>
+    COMMITMENT_TIERS.filter((t) => s.promo || !t.promo).map((t) => ({ ...t, perDay: s.tierPrices[t.gbPerDay] ?? t.perDay }));
 
 function estimate(rows: UsageRow[], s: Settings) {
     const todayOf = (r: UsageRow): TodayTreatment => {
@@ -205,9 +219,9 @@ function estimate(rows: UsageRow[], s: Settings) {
         return r.billableGb;
     };
     const totalBilledToday = rows.reduce((a, r) => a + billedToday(r), 0);
-    const tiers = COMMITMENT_TIERS.filter((t) => s.promo || !t.promo);
-    const plan = planCost(totalBilledToday, s.plan, tiers);
-    const cheapest = planCost(totalBilledToday, 'auto', tiers);
+    const tiers = tiersFor(s);
+    const plan = planCost(totalBilledToday, s.plan, tiers, s.paygPrice);
+    const cheapest = planCost(totalBilledToday, 'auto', tiers, s.paygPrice);
     const discount = 1 - Math.min(100, Math.max(0, s.discount)) / 100;
     const todayPerDay = totalBilledToday > 0 ? plan.perDay * discount : 0;
     const effectiveRate = totalBilledToday > 0 ? todayPerDay / totalBilledToday : 0;
@@ -307,10 +321,17 @@ export function IsocEstimator() {
         plan: 'auto',
         promo: true,
         discount: 0,
+        paygPrice: PAYG_PER_GB,
+        tierPrices: MICROSOFT_TIER_PRICES,
         isocPrice: ISOC_PER_GB,
         dropDefenderNative: false,
     });
     const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS((p) => ({ ...p, [k]: v }));
+    const setTierPrice = (gb: number, price: number) => setS((p) => ({ ...p, tierPrices: { ...p.tierPrices, [gb]: price } }));
+    const resetPrices = () => setS((p) => ({ ...p, paygPrice: PAYG_PER_GB, tierPrices: MICROSOFT_TIER_PRICES, isocPrice: ISOC_PER_GB }));
+    const edited = pricesEdited(s);
+    const msHint = (microsoft: string, current: number, base: number) =>
+        current === base ? `Microsoft: ${microsoft}` : `Edited - Microsoft: ${microsoft}`;
 
     const parsed = useMemo(() => parseUsage(text), [text]);
     const est = useMemo(() => (parsed.rows.length ? estimate(parsed.rows, s) : null), [parsed, s]);
@@ -370,8 +391,8 @@ export function IsocEstimator() {
                         <span>Sentinel plan today</span>
                         <select value={s.plan} onChange={(e) => set('plan', e.target.value as PlanChoice)}>
                             <option value="auto">Cheapest for this volume</option>
-                            <option value="payg">Pay-as-you-go (${PAYG_PER_GB.toFixed(2)}/GB)</option>
-                            {COMMITMENT_TIERS.filter((t) => s.promo || !t.promo).map((t) => (
+                            <option value="payg">Pay-as-you-go (${s.paygPrice.toFixed(2)}/GB)</option>
+                            {tiersFor(s).map((t) => (
                                 <option key={t.gbPerDay} value={`tier-${t.gbPerDay}`}>
                                     {t.gbPerDay.toLocaleString('en-GB')} GB/day tier (${t.perDay.toLocaleString('en-US')}/day){t.promo ? ' promo' : ''}
                                 </option>
@@ -379,9 +400,43 @@ export function IsocEstimator() {
                         </select>
                     </label>
                     <NumberField label="Discount on Sentinel (%)" value={s.discount} max={100} onChange={(n) => set('discount', n)}
-                        hint="EA or negotiated; ISOC removes it" />
-                    <NumberField label="ISOC price ($/GB)" value={s.isocPrice} step={0.05} onChange={(n) => set('isocPrice', n)}
-                        hint="Announced price" />
+                        hint="EA or negotiated, on top of the prices below; ISOC removes it" />
+                </div>
+
+                <div className="isoc-est-prices">
+                    <div className="isoc-est-prices-head">
+                        <h4>Unit prices</h4>
+                        <span className="tool-hint">
+                            Microsoft&apos;s list prices ({PRICING_REGION}, {PRICING_CHECKED}). Change them for your region, currency or agreement.
+                        </span>
+                        {edited && (
+                            <button type="button" className="security-tables-reset" onClick={resetPrices}>Reset to Microsoft prices</button>
+                        )}
+                    </div>
+                    <div className="tool-grid tool-grid--wide">
+                        <NumberField label="Sentinel pay-as-you-go ($/GB)" value={s.paygPrice} step={0.01} onChange={(n) => set('paygPrice', n)}
+                            hint={msHint(`$${PAYG_PER_GB.toFixed(2)}`, s.paygPrice, PAYG_PER_GB)} />
+                        <NumberField label="ISOC ($/GB)" value={s.isocPrice} step={0.01} onChange={(n) => set('isocPrice', n)}
+                            hint={msHint(`$${ISOC_PER_GB.toFixed(2)}, as announced`, s.isocPrice, ISOC_PER_GB)} />
+                    </div>
+                    <details className="isoc-est-tiers">
+                        <summary>Commitment tier prices ($ per day)</summary>
+                        <div className="tool-grid">
+                            {COMMITMENT_TIERS.map((t) => {
+                                const price = s.tierPrices[t.gbPerDay] ?? t.perDay;
+                                return (
+                                    <NumberField
+                                        key={t.gbPerDay}
+                                        label={`${t.gbPerDay.toLocaleString('en-GB')} GB/day${t.promo ? ' (promo)' : ''}`}
+                                        value={price}
+                                        step={1}
+                                        onChange={(n) => setTierPrice(t.gbPerDay, n)}
+                                        hint={`$${(price / t.gbPerDay).toFixed(2)}/GB${price === t.perDay ? '' : ` - Microsoft: $${t.perDay.toLocaleString('en-US')}`}`}
+                                    />
+                                );
+                            })}
+                        </div>
+                    </details>
                 </div>
                 <div className="isoc-est-checks">
                     <label className="tool-inline">
@@ -466,7 +521,7 @@ export function IsocEstimator() {
                         </table>
                     </div>
                     <p className="tool-hint isoc-est-footnote">
-                        Prices: {PRICING_REGION}, checked {PRICING_CHECKED}. Today&apos;s per-table cost spreads the plan&apos;s cost
+                        {edited ? 'Prices: your edited unit prices.' : `Prices: Microsoft's list prices, ${PRICING_REGION}, checked ${PRICING_CHECKED}.`} Today&apos;s per-table cost spreads the plan&apos;s cost
                         over the billed GB, so it shows each table&apos;s share rather than a price Microsoft would quote.
                     </p>
                 </section>
