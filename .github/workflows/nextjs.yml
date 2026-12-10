@@ -80,6 +80,9 @@ jobs:
         run: npm run build
         env:
           NEXT_TELEMETRY_DISABLED: 1
+          # Lets scripts/fetch-terraform-modules.mjs list the org's repos without
+          # hitting GitHub's anonymous rate limit. Read-only.
+          GITHUB_TOKEN: ${{ github.token }}
 
       - name: Publish build summary
         run: |

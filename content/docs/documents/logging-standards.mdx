@@ -3,6 +3,8 @@ title: Logging Standards
 description: Enterprise, language-agnostic standards for application logging - structured JSON over stdout, canonical log levels and severity mapping, ISO-8601 UTC timestamps, trace correlation, secret and PII hygiene, and exporting to OpenTelemetry, Azure Monitor / Application Insights, and AWS CloudWatch. With reference implementations in PowerShell, Bash, Python, C#, Go, and TypeScript.
 ---
 
+import { AiExport } from '@/components/ai-export'
+
 # Logging Standards
 
 An opinionated, production-grade standard for **application logging**: what a log record must contain, how it is serialised, how it is emitted, and how it reaches an observability backend. It is deliberately language-agnostic - the rules apply equally to PowerShell, C#, Python, Go, TypeScript/Node, Bash, and Java - and grounded in the OpenTelemetry logs data model so that the same records ship to OpenTelemetry, Azure Monitor / Application Insights, or AWS CloudWatch without rework.
@@ -12,6 +14,8 @@ An opinionated, production-grade standard for **application logging**: what a lo
 > **Grounding:** [OpenTelemetry logs data model](https://opentelemetry.io/docs/specs/otel/logs/data-model/) · [OTel semantic conventions](https://opentelemetry.io/docs/specs/semconv/) · [RFC 5424 syslog severities](https://www.rfc-editor.org/rfc/rfc5424) · [Azure Monitor Logs Ingestion API](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-ingestion-api-overview).
 
 ---
+
+<AiExport topic="logging" />
 
 ## Why a logging standard?
 

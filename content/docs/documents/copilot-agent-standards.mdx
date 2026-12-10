@@ -3,6 +3,8 @@ title: Copilot Agent Standards
 description: Standards for building Microsoft Copilot agents - the platform-independent rules plus per-platform sections for Microsoft 365 Copilot declarative agents, Copilot Studio, Security Copilot and GitHub Copilot. Instructions versus knowledge, grounding and prompt injection handling, capability scoping, the autonomy ladder, identity and lifecycle governance, testing, and shipping agent definitions as reviewed code.
 ---
 
+import { AiExport } from '@/components/ai-export'
+
 # Copilot Agent Standards
 
 An opinionated standard for building agents on Microsoft's Copilot surfaces: what belongs in an agent's instructions, what belongs in its knowledge, what data it may touch, how far it is allowed to act, how it is tested, and how its definition gets version controlled and shipped. "Copilot" names at least five unrelated products, so this document names them first, then separates the rules that hold everywhere from the per-platform detail that does not.
@@ -16,6 +18,8 @@ An opinionated standard for building agents on Microsoft's Copilot surfaces: wha
 > **Reference implementation:** [libre-devops/copilot-agents](https://github.com/libre-devops/copilot-agents) applies this standard to Microsoft 365 Copilot declarative agents: instruction fragments composed and budget checked at build time, manifests validated against the published schema, branding as a swappable profile, and a drift gate in CI.
 
 ---
+
+<AiExport topic="copilot-agent" />
 
 ## Why standards?
 

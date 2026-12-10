@@ -3,6 +3,8 @@ title: Terraform Standards
 description: Opinionated standards for authoring, structuring, testing, and publishing Terraform modules and workspace configurations. Every opinion is grounded in HashiCorp's official style guide and recommended practices, with explicit callouts to the source docs.
 ---
 
+import { AiExport } from '@/components/ai-export'
+
 # Terraform Standards
 
 An opinionated set of standards for authoring, structuring, testing, and publishing Terraform modules and workspace configurations. Every opinion here is grounded in [HashiCorp's official style guide](https://developer.hashicorp.com/terraform/language/style) and [recommended practices](https://developer.hashicorp.com/terraform/cloud-docs/recommended-practices/part1). Where this document goes further than the official guidance, it is marked explicitly.
@@ -16,6 +18,8 @@ An opinionated set of standards for authoring, structuring, testing, and publish
 > **CI portability:** The pipeline examples use **GitHub Actions**, but the model (fmt and validate and lint and scan, then plan, then a gated apply of the reviewed plan) is identical on **Azure DevOps**, **GitLab CI**, and any other runner. Only the YAML syntax and the OIDC wiring differ.
 
 ---
+
+<AiExport topic="terraform" />
 
 ## Why standards?
 

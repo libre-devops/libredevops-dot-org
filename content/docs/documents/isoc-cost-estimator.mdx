@@ -1,0 +1,59 @@
+---
+title: ISOC Cost Estimator
+description: Compare what your Sentinel data costs today with what it would cost under ISOC. Paste a month of Usage data, add your E5/E7 users and Defender for Servers machines, and see the difference table by table.
+---
+
+import { IsocEstimator } from '@/components/isoc-estimator'
+
+# ISOC Cost Estimator
+
+**ISOC** (Integrated Security Operations Center) is the Defender-portal billing model for Microsoft 365 E5, E7 and Defender Suite tenants, in public preview. It includes 38 Defender tables at no charge with 90 days retention, makes threat intelligence free, and bills everything else at a flat price per GB. In return it drops commitment tiers, negotiated discounts and the 5 MB per user per day E5/E7 data grant. According to Microsoft's announcement, opting in is **tenant-wide and permanent**, so price it with your own numbers first.
+
+> **Last reviewed:** December 2026. Prices are East US list prices in USD. ISOC is in preview: its $2.40/GB comes from Microsoft's announcement and is not yet in the pricing API, so check both before you decide. Everything runs in your browser; nothing you paste is sent anywhere.
+
+<IsocEstimator />
+
+---
+
+## How the estimate works
+
+**Sentinel today.** Each table is matched against the [Defender XDR & Sentinel tables reference](/docs/documents/defender-xdr-sentinel-tables):
+
+| Table is | Cost today |
+|:--|:--|
+| Free in Sentinel, or `IsBillable` is false in `Usage` | Nothing |
+| On the E5/E7 grant list | Shares a pool of 5 MB per E5/E7 user per day; only the overflow is billed |
+| On the Defender for Servers P2 grant list | Shares a pool of 500 MB per protected machine per day; only the overflow is billed |
+| Anything else, including custom `_CL` tables | Billed |
+
+The billed total is then priced on your plan: $4.30/GB pay-as-you-go, or a commitment tier where anything above the tier is charged at the tier's effective rate per GB. "Cheapest for this volume" picks whichever plan costs least. Your discount is taken off the result.
+
+**Under ISOC:**
+
+| Table is | Cost under ISOC |
+|:--|:--|
+| One of the 38 included Defender tables | Nothing |
+| Threat intelligence (`ThreatIntelIndicators`, `ThreatIntelObjects`) | Nothing |
+| A Defender table that ISOC does not include, such as `DeviceInfo` | Billed if you keep streaming it to the workspace. Tick the box to stop streaming and use its 30 days in advanced hunting instead |
+| Free in Sentinel today, or on the Servers P2 grant list | **Not stated by Microsoft.** Shown as a range: free at the low end, billed at the high end |
+| Anything else | Billed at the ISOC price |
+
+Months are 365 / 12 days. The per-table cost today spreads your plan's cost over the billed GB, so it shows each table's share rather than a figure from your invoice.
+
+## What it leaves out
+
+- **Retention** beyond the free period. Both models charge for it, and streaming included Defender data under ISOC starts its retention at 180 days, charged
+- **Basic and data lake tables.** `Usage` reports their volume, but they are priced lower than analytics data. Leave them out of the paste, or expect both totals to be overstated
+- **Licences.** ISOC needs Microsoft 365 E5, E7 or Defender Suite, which this assumes you already have. Security Copilot, Perception and other add-ons are not included
+- **Classic pricing.** Workspaces created before July 2023 may still pay for Log Analytics and Sentinel separately; this estimator uses the single simplified price
+- **Partial months.** The query divides by 30 days. If the workspace is newer than that, change `/ 30` to the number of days it has existed
+
+## Before you opt in
+
+- **It cannot be undone**, according to the announcement, and it applies to the whole tenant, not one workspace
+- **Existing Sentinel customers are not moved automatically.** Nothing changes until you opt in
+- **Large commitment tiers rarely gain.** From 2,000 GB/day the effective rate is already $2.40/GB or less, before any discount
+- **Commitment tiers can only be lowered every 31 days**, so plan the timing if you are on one
+- **Check what you stream.** The largest savings come from the Defender tables ISOC includes; the largest risk is tables that are free or granted today and whose treatment under ISOC is not yet stated
+
+Sources: [ISOC data, billing and retention](https://learn.microsoft.com/en-us/defender-xdr/integrated-security-operations-data-billing-retention) and [Microsoft Sentinel billing](https://learn.microsoft.com/en-us/azure/sentinel/billing) on Microsoft Learn, the Azure Retail Prices API, and the [Defender XDR cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet#isoc-integrated-security-operations-center).

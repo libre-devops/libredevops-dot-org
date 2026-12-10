@@ -1,9 +1,9 @@
 import Link from 'next/link';
-import { ArrowRight, ArrowUpRight, BookOpen, Boxes, FileText, Newspaper, type LucideIcon } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, BookOpen, Boxes, FileText, Layers, Newspaper, type LucideIcon } from 'lucide-react';
 
 import { BrandIcon } from '@/components/brand-icon';
 import { BadgePill, GroupedCatalog } from '@/components/catalog-card';
-import { COUNTS, DOCUMENT_GROUPS, DOCUMENTS, LAST_FULL_REVIEW, RECENT_UPDATES } from '@/lib/catalog';
+import { ACTIVE_MODULES, COUNTS, DOCUMENT_GROUPS, DOCUMENTS, LAST_FULL_REVIEW, RECENT_UPDATES } from '@/lib/catalog';
 import { siteConfig } from '@/lib/site';
 
 interface Tile {
@@ -34,8 +34,15 @@ const TILES: Tile[] = [
         href: '/projects',
         title: 'Projects',
         stat: String(COUNTS.projects),
-        blurb: 'The ldo CLI, the PowerShell module, 120+ Terraform modules and more.',
+        blurb: `The ldo CLI, the PowerShell module, ${ACTIVE_MODULES} Terraform modules and more.`,
         Icon: Boxes,
+    },
+    {
+        href: '/docs/terraform-modules',
+        title: 'Terraform modules',
+        stat: String(ACTIVE_MODULES),
+        blurb: 'Every azurerm module with its latest version and a module block to copy.',
+        Icon: Layers,
     },
     {
         href: siteConfig.securityNews,
@@ -108,7 +115,7 @@ export function DocumentGrid() {
 export function DocsHub() {
     return (
         <div className="docs-hub">
-            <SectionTiles only={['Cheatsheets', 'Standards & references']} />
+            <SectionTiles only={['Cheatsheets', 'Standards & references', 'Terraform modules']} />
             <p className="docs-hub-search">
                 Looking for something specific? Press <kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>⌘</kbd> <kbd>K</kbd>) to
                 search every page, including every table in the Defender XDR &amp; Sentinel reference.

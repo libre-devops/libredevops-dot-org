@@ -3,6 +3,8 @@ title: CI/CD Standards
 description: Enterprise CI/CD and secure SDLC standards - pipeline stages, trunk-based branching and PR gates, OIDC identity, secret scanning and git-leak prevention, SAST and dependency scanning, supply-chain hardening, build-once artifacts, and gated multi-environment deployment. Language-agnostic, with GitHub Actions as the worked example.
 ---
 
+import { AiExport } from '@/components/ai-export'
+
 # CI/CD Standards
 
 An opinionated, production-grade standard for how code moves from a developer's machine to production: the pipeline shape, the security gates that run on every change, the identity model, and the deployment controls. It is deliberately language-agnostic - the same flow governs Terraform, Python, TypeScript, .NET, and container builds. Only the build and test steps differ per language.
@@ -16,6 +18,8 @@ An opinionated, production-grade standard for how code moves from a developer's 
 > **Language portability:** The stages below are the same for **Terraform**, **Python**, **TypeScript/Node**, **.NET**, and containers. Substitute the language-specific build, test, and package commands; every other gate (secret scan, SAST, dependency scan, review, deploy) is unchanged.
 
 ---
+
+<AiExport topic="cicd" />
 
 ## Why standards?
 
