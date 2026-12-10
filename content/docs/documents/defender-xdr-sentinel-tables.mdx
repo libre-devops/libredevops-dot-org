@@ -10,7 +10,7 @@ import { securityTables } from '@/components/security-tables-data'
 
 A single reference for the tables you query in **Defender XDR advanced hunting** and in a **Microsoft Sentinel** (Log Analytics) workspace: what each one is, how data gets into it, which licence produces it, what it costs to keep in Sentinel, what changes under **ISOC**, and how long it is kept by default.
 
-**What is covered (301 tables):** all 66 Defender XDR advanced hunting tables, all 239 tables in Azure Monitor's *Security* category, and the security-relevant audit tables from other Azure services (Key Vault, Application Gateway, Arc Kubernetes, Cloud HSM and so on). Custom `_CL` tables created by connectors are not listed - there is no fixed set of them.
+**What is covered (371 tables):** all 66 Defender XDR advanced hunting tables, all 239 tables in Azure Monitor's *Security* category, the security-relevant audit tables from other Azure services (Key Vault, Application Gateway, Arc Kubernetes, Cloud HSM and so on), and 70 of the most common **custom tables** (`_CL`) that Content hub connectors create. The custom tables are a selection, not the full set - see [Custom tables](#custom-tables).
 
 > **Last reviewed:** December 2026. Microsoft renames tables, moves them between preview and GA, and changes the free-data lists several times a year. The [Defender XDR cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet#which-licence-gives-you-what) covers licensing, workspaces and retention in more depth.
 
@@ -63,6 +63,17 @@ ISOC (Integrated Security Operations Center) is in preview for Microsoft 365 E5,
 
 Microsoft's own pages disagree on the Sentinel default: one says Sentinel keeps analytics data 30 days by default, the tier comparison on the same page says 90. Check *Defender portal > Microsoft Sentinel > Configuration > Tables* for what your workspace actually has.
 
+### Custom tables
+
+Connectors for non-Microsoft products usually write to **custom tables**, whose names end in `_CL`. The *Custom tables (_CL)* group lists the most common ones from the Content hub: CrowdStrike, Okta, Cisco Umbrella and Duo, Proofpoint, Mimecast, Qualys, Tenable, Netskope, Cloudflare, SentinelOne, Sophos, Trend Vision One, Salesforce, Atlassian, GitHub, Snowflake and others. Related tables from the same connector are named in the row's notes, so searching for them still finds the row.
+
+**This is not every custom table.** Any solution can add its own, and anything you ingest yourself (Logs ingestion API, Logic Apps, custom logs through AMA) creates a table with a name you choose. *Settings > Tables* in the workspace shows what you actually have.
+
+- **Two generations of connector.** Older connectors run an Azure Functions app that posts to the HTTP Data Collector API. Microsoft ended support for that API on 14 September 2026, although ingestion still works. Their Codeless Connector Framework replacements usually write a new table, often with a `V2` or `V3` suffix, and both can run side by side while you migrate - expect duplicate data and different schemas. Retired connectors are marked *Deprecated*
+- **Classic tables have fewer options.** Tables created through the HTTP Data Collector API or the old Log Analytics agent show as *Custom table (classic)* and support only the Analytics plan. DCR-based custom tables support every plan; migrating a classic table to DCR-based lifts the limit
+- **Splunk has no fixed table.** There is no Content hub connector for Splunk. Microsoft's archived *Microsoft Sentinel Add-On for Splunk* and its 2025 Logic App sample both write to a custom table you name; the two Splunk rows use the names from Microsoft's examples
+- **Custom tables are always billable** in Sentinel. None is on the E5/E7 grant list or on ISOC's included list
+
 ### Things that catch people out
 
 - **The Defender XDR connector only streams to the primary workspace.** Secondary workspaces can ingest Defender tables from Microsoft Sentinel > Configuration > Tables, but their alerts are not correlated with Defender XDR incidents
@@ -81,7 +92,7 @@ Microsoft's own pages disagree on the Sentinel default: one says Sentinel keeps 
 
 ## Table reference
 
-Filter by text (table, source, licence or notes), by source family, by where the table lives, by Sentinel cost, or by what happens under ISOC. The filters are kept in the address bar, so **Copy link to this view** shares exactly what you are looking at. Each row has a **Link** to that table and, for anything that can land in a workspace, a **Cost query**: KQL for the `Usage` table that shows the table's billable GB per day over the last 30 days. The table scrolls inside its frame; the header stays visible.
+Filter by text (table, source, licence or notes), by source family, by where the table lives, by Sentinel cost, by connector, or by what happens under ISOC. **Connectors** can exclude, or show only, tables that appear once you install a connector for a non-Microsoft product: other clouds (AWS, GCP, Alibaba), third-party connectors, SAP and the custom tables. The filters are kept in the address bar, so **Copy link to this view** shares exactly what you are looking at. Each row has a **Link** to that table and, for anything that can land in a workspace, a **Cost query**: KQL for the `Usage` table that shows the table's billable GB per day over the last 30 days. The table scrolls inside its frame; the header stays visible.
 
 <SecurityTablesTable rows={securityTables} />
 
