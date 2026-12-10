@@ -1,6 +1,8 @@
 import { Metadata } from 'next';
 import Image from 'next/image';
 
+import { SectionTiles } from '@/components/site-sections';
+
 export const metadata: Metadata = {
     title: 'About',
     description: 'About Libre DevOps - platform engineering, DevOps, and security engineering in the open.',
@@ -8,6 +10,7 @@ export const metadata: Metadata = {
 
 interface Contributor {
     login: string;
+    type?: string;
     avatar_url: string;
     html_url: string;
     contributions: number;
@@ -44,6 +47,9 @@ async function getContributors(): Promise<Contributor[]> {
             (c) =>
                 typeof c.login === 'string' &&
                 typeof c.contributions === 'number' &&
+                // Leave out automation accounts such as dependabot[bot].
+                c.type !== 'Bot' &&
+                !c.login.endsWith('[bot]') &&
                 isSafeGitHubUrl(c.avatar_url) &&
                 isSafeGitHubUrl(c.html_url)
         );
@@ -79,7 +85,8 @@ export default async function AboutPage() {
 
                         <p>
                             The work here spans Terraform modules, Azure platform patterns, CI/CD
-                            automation, container builds, and security tooling - most of it
+                            automation, Defender XDR and Sentinel engineering, AI tooling, and
+                            security tooling - most of it
                             published under open-source licenses and available on{' '}
                             <a
                                 href="https://github.com/libre-devops"
@@ -100,36 +107,17 @@ export default async function AboutPage() {
                         </p>
 
                         <h2 className="content-heading">What you&apos;ll find here</h2>
+                    </div>
 
-                        <ul className="content-list">
-                            <li>
-                                <strong>Docs &amp; cheatsheets</strong> - reference material for
-                                Terraform, Azure, Linux, PowerShell, containers, and more.
-                            </li>
-                            <li>
-                                <strong>Projects</strong> - open-source tools and modules built
-                                for real-world platform and infrastructure use cases.
-                            </li>
-                            <li>
-                                <strong>Security news</strong> - a separate feed at{' '}
-                                <a
-                                    href="https://security.libredevops.org"
-                                    target="_blank"
-                                    rel="noopener noreferrer"
-                                    className="content-link"
-                                >
-                                    security.libredevops.org
-                                </a>{' '}
-                                aggregating curated security and threat intelligence content.
-                            </li>
-                        </ul>
+                    <SectionTiles />
 
+                    <div className="content-body">
                         <h2 className="content-heading">Stack</h2>
 
                         <p>
-                            The site is built with Next.js and Nextra, hosted as a static export
-                            on GitHub Pages, and deployed via GitHub Actions on every push to
-                            main. Source is public at{' '}
+                            The site is built with Next.js and Nextra, searched with Pagefind,
+                            hosted as a static export on GitHub Pages, and deployed via GitHub
+                            Actions on every push to main. Source is public at{' '}
                             <a
                                 href="https://github.com/libre-devops/libredevops-dot-org"
                                 target="_blank"
@@ -146,7 +134,7 @@ export default async function AboutPage() {
                         <div className="contributors-section">
                             <h2 className="content-heading">Contributors</h2>
                             <p className="contributors-note">
-                                Everyone who has committed to this repository.
+                                Everyone who has committed to this repository (automation accounts left out).
                             </p>
                             <div className="contributors-grid">
                                 {contributors.map((c) => (

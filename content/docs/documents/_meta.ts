@@ -1,4 +1,5 @@
 const documents = {
+    index: { theme: { layout: 'full', toc: false } },
     'azure-logic-app-standards': 'Azure Logic App Standards',
     'azure-naming-convention':   'Azure Naming Convention',
     'bash-standards':            'Bash Standards',

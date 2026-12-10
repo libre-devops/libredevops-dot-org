@@ -4,33 +4,37 @@ import { HeroLogo } from '@/components/hero-logo';
 import { Terminal } from '@/components/terminal';
 import { StandardsBand } from '@/components/standards-band';
 import { RotatingTitle } from '@/components/rotating-title';
+import { RecentUpdates, SectionTiles } from '@/components/site-sections';
 
 export default function HomePage() {
     return (
         <main>
             <section className="hero">
-                <div className="hero-content">
-                    <div className="hero-logo">
-                        <HeroLogo />
+                <div className="hero-content hero-grid">
+                    <div className="hero-copy">
+                        <div className="hero-logo">
+                            <HeroLogo />
+                        </div>
+                        <RotatingTitle />
+                        <p className="hero-subtitle">
+                            Libre DevOps publishes open-source tooling, cheatsheets, and production
+                            standards for DevOps, platform engineering, and security.
+                        </p>
+                        <div className="hero-actions">
+                            <Link href="/docs/cheatsheets" className="btn-primary">Browse Cheatsheets</Link>
+                            <Link href="/docs/documents" className="btn-secondary">Read the Standards</Link>
+                        </div>
                     </div>
-                    <RotatingTitle />
-                    <p className="hero-subtitle">
-                        Libre DevOps publishes open-source tooling, cheatsheets, and guides
-                        covering DevOps, platform engineering, and security.
-                    </p>
-                    <div className="hero-actions">
-                        <Link href="/docs/cheatsheets" className="btn-primary">Browse Cheatsheets</Link>
-                        <a
-                            href="https://security.libredevops.org"
-                            className="btn-secondary"
-                            target="_blank"
-                            rel="noopener noreferrer"
-                        >
-                            Security News
-                        </a>
+                    <div className="hero-visual">
+                        <Terminal />
                     </div>
+                </div>
+            </section>
+            <section className="home-sections">
+                <div className="home-sections-inner">
+                    <SectionTiles />
                     <StandardsBand />
-                    <Terminal />
+                    <RecentUpdates />
                 </div>
             </section>
         </main>

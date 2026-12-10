@@ -83,12 +83,14 @@ export function StandardsBand() {
             </div>
         </div>
         <p className="standards-band-seealso">
-            See also the{' '}
-            <Link
-                href="/docs/documents/azure-naming-convention"
-                className="standards-band-seealso-link"
-            >
+            Reference:{' '}
+            <Link href="/docs/documents/azure-naming-convention" className="standards-band-seealso-link">
                 Azure Naming Convention
+                <ArrowRight size={14} />
+            </Link>
+            <span className="standards-band-seealso-sep" aria-hidden="true">·</span>
+            <Link href="/docs/documents/defender-xdr-sentinel-tables" className="standards-band-seealso-link">
+                Defender XDR &amp; Sentinel Tables
                 <ArrowRight size={14} />
             </Link>
         </p>

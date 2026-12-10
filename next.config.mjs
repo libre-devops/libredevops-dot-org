@@ -14,11 +14,8 @@ export default withNextra({
   trailingSlash: true,
   images: {
     // Static export cannot run the optimizer, so images pass through as-is.
-    unoptimized: true,
-    remotePatterns: [
-      // devicon logos used by the cheatsheet grid
-      { protocol: 'https', hostname: 'cdn.jsdelivr.net', pathname: '/gh/devicons/devicon@latest/**' }
-    ]
+    // Card logos are self-hosted under public/assets/icons, so no remote hosts are allowed.
+    unoptimized: true
   },
   reactStrictMode: true,
   poweredByHeader: false

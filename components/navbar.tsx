@@ -1,8 +1,10 @@
 import Image from 'next/image';
 import Link from 'next/link';
 
-import { SocialLinks } from './social-links';
+import { MoreMenu } from './more-menu';
+import { iconMap } from './social-links';
 import { ThemeToggle } from './theme-toggle';
+import { siteConfig } from '@/lib/site';
 
 export function Navbar() {
     return (
@@ -24,7 +26,16 @@ export function Navbar() {
                         <Link href="/docs" className="nav-link">Docs</Link>
                         <Link href="/projects" className="nav-link">Projects</Link>
                         <Link href="/about" className="nav-link">About</Link>
-                        <SocialLinks />
+                        <a
+                            href={siteConfig.github}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            aria-label="GitHub"
+                            className="social-link nav-github"
+                        >
+                            {iconMap.github}
+                        </a>
+                        <MoreMenu />
                         <ThemeToggle />
                     </div>
                 </div>
