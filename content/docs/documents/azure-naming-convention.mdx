@@ -5,6 +5,7 @@ description: A reference guide for an opinionated Azure naming convention based 
 
 import { AzureResourceTable, OtherResourceTable } from '@/components/azure-naming-table'
 import { azurermData, azureAdData, azureDevOpsData } from '@/components/azure-naming-data'
+import { AzureNameGenerator } from '@/components/azure-name-generator'
 
 # Azure Naming Convention
 
@@ -67,6 +68,14 @@ Names follow a structured pattern. Prefer alphanumeric characters and hyphens on
 | VM OS type codes | `lnx`, `win`, `rh8`, `deb`, `ubu`, `sus` | `lnxldouksprd001` |
 | Environment stages | `poc`, `mvp`, `dev`, `tst`, `stg`, `uat`, `ppd`, `prd` | `prd` |
 | Management outfix | `mgt` - resource belongs to tenant or platform admins | `rg-crg-ukw-ppd-mgt` |
+
+---
+
+## Name generator
+
+Pick a resource type and fill in your values to get a name that follows this convention, checked against the length limit for that resource. Tick the box underneath to see the whole set of names at once - useful when planning a landing zone.
+
+<AzureNameGenerator />
 
 ---
 

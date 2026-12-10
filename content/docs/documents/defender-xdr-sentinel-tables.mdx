@@ -74,13 +74,14 @@ Microsoft's own pages disagree on the Sentinel default: one says Sentinel keeps 
 - **Use `Timestamp`, not `TimeGenerated`, for XDR tables in Sentinel** - `TimeGenerated` is overwritten when events arrive more than 48 hours late
 - **ISOC covers Entra sign-ins through the Defender tables, not the workspace tables.** `EntraIdSignInEvents`, `EntraIdSpnSignInEvents` and `GraphAPIAuditEvents` are included; `SigninLogs`, `AuditLogs` and the other diagnostic-setting tables are not on the list and lose the E5/E7 grant
 - **Not every Defender table gets ISOC's 90 days.** The list covers the event tables; `DeviceInfo`, `DeviceNetworkInfo`, `DeviceFileCertificateInfo`, the vulnerability management and exposure graph tables are not on it
+- **To price a move to ISOC,** paste your `Usage` data into the [ISOC cost estimator](/docs/documents/isoc-cost-estimator); it uses this page's classifications
 - **The ISOC overview page still says 30 days included** "during this phase of the preview". The ISOC data and retention page, updated the same day, says 90 days from 15 November 2026. This page follows the more specific one
 
 ---
 
 ## Table reference
 
-Filter by text (table, source, licence or notes), by source family, by where the table lives, by Sentinel cost, or by what happens under ISOC. The table scrolls inside its frame; the header stays visible.
+Filter by text (table, source, licence or notes), by source family, by where the table lives, by Sentinel cost, or by what happens under ISOC. The filters are kept in the address bar, so **Copy link to this view** shares exactly what you are looking at. Each row has a **Link** to that table and, for anything that can land in a workspace, a **Cost query**: KQL for the `Usage` table that shows the table's billable GB per day over the last 30 days. The table scrolls inside its frame; the header stays visible.
 
 <SecurityTablesTable rows={securityTables} />
 

@@ -64,6 +64,8 @@ app/                        # Next.js App Router pages
   page.tsx                  # Homepage / hero
 
 components/                 # Shared React components
+  ai-export.tsx             # "Use this standard with your AI assistant" download panel
+  azure-name-generator.tsx  # Name generator on the naming convention page (client component)
   azure-naming-data.ts      # Azure naming convention data
   azure-naming-table.tsx    # Filterable Azure naming convention table
   brand-icon.tsx            # Self-hosted tool logos and lucide glyphs used on cards
@@ -74,6 +76,8 @@ components/                 # Shared React components
   docs-change-button.tsx    # "Request a change" button in docs footer
   docs-logo.tsx             # Nextra navbar logo (unused - logo removed from navbar)
   hero-logo.tsx             # Theme-aware hero logo (swaps light/dark SVG)
+  isoc-estimator.tsx        # ISOC vs Sentinel cost estimator (client component)
+  module-catalog.tsx        # Searchable Terraform module catalogue (client component)
   navbar-toggle.tsx         # Toggle to hide/show site header in docs reading mode
   more-menu.tsx             # Header "More" menu holding the social and contact links
   navbar.tsx                # Site header: Docs, Projects, About, GitHub, More, theme
@@ -95,19 +99,32 @@ content/docs/               # MDX content rendered by Nextra
                             # KQL, Libre DevOps (ldo), Linux, Nginx, PowerShell, Python,
                             # Security, Terraform, TypeScript, Windows
   documents/                # Reference docs: Azure naming convention, Defender XDR &
-                            # Sentinel tables, plus the Libre DevOps standards
-                            # (Terraform, CI/CD, PowerShell, Bash, Python, Logging,
-                            # Azure Logic Apps, Copilot agents)
+                            # Sentinel tables, ISOC cost estimator, plus the Libre
+                            # DevOps standards (Terraform, CI/CD, PowerShell, Bash,
+                            # Python, Logging, Azure Logic Apps, Copilot agents)
+  terraform-modules.mdx     # Terraform module catalogue
 
 lib/
   catalog.ts                # Cheatsheets, documents, projects, badges and recent updates
                             # (single source for the index pages and homepage)
+  generated/
+    terraform-modules.json  # Module snapshot from the Registry and GitHub (committed;
+                            # refreshed by scripts/fetch-terraform-modules.mjs)
   search-memory.ts          # sessionStorage memo of the last docs search
+  sentinel-pricing.ts       # Sentinel and ISOC prices used by the cost estimator
   site.ts                   # Site config and social links definition
 
 architecture/               # Diagram-as-code (Python, uv-managed)
   pyproject.toml            # uv project; depends on `diagrams` (Graphviz icons)
   *.py                      # one script per diagram; renders SVG to public/assets/diagrams/
+
+scripts/                    # Run by `npm run build` before `next build`
+  fetch-terraform-modules.mjs
+                            # Refreshes lib/generated/terraform-modules.json; keeps the
+                            # committed snapshot if the Registry or GitHub is unreachable
+  build-ai-exports.mjs      # Writes public/md/ (every page as Markdown), public/ai/
+                            # (Copilot instructions + AGENTS.md per standard) and
+                            # public/llms.txt - generated, gitignored
 
 patches/                    # patch-package patches applied after npm install
   nextra-theme-docs+4.6.1.patch
@@ -143,6 +160,8 @@ npx tsc --noEmit       # type check
 ```
 
 > The Pagefind search index is built as part of `npm run build`. Running `npm run dev` alone will not have a working search index.
+
+`npm run build` also refreshes the Terraform module list and regenerates the AI downloads; `npm run dev` regenerates the AI downloads only. Run `npm run modules` to refresh the module list on its own. Locally the snapshot is only rewritten when a module is added, removed, archived or released, so download counts don't leave a diff after every build. CI passes `GITHUB_TOKEN` to avoid GitHub's anonymous rate limit.
 
 ### Architecture diagrams
 

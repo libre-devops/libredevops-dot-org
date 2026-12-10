@@ -6,6 +6,7 @@ const documents = {
     'cicd-standards':            'CI/CD Standards',
     'copilot-agent-standards':   'Copilot Agent Standards',
     'defender-xdr-sentinel-tables': 'Defender XDR & Sentinel Tables',
+    'isoc-cost-estimator':       'ISOC Cost Estimator',
     'logging-standards':         'Logging Standards',
     'powershell-standards':      'PowerShell Standards',
     'python-standards':          'Python Standards',

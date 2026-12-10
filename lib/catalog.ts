@@ -4,6 +4,11 @@
 
 import type { IconName } from '@/components/brand-icon';
 
+import terraformModules from '@/lib/generated/terraform-modules.json';
+
+/** Non-archived terraform-azurerm modules, from the snapshot refreshed on each build. */
+export const ACTIVE_MODULES = terraformModules.modules.filter((m) => !m.archived).length;
+
 export type Badge = 'New' | 'Updated' | 'Experimental';
 
 export interface CatalogItem {
@@ -323,6 +328,15 @@ export const DOCUMENTS: CatalogItem[] = [
         tags: ['Sentinel', 'KQL', 'Licensing'],
         icon: 'defender',
         category: 'Reference',
+        badge: 'Updated',
+    },
+    {
+        title: 'ISOC Cost Estimator',
+        href: '/docs/documents/isoc-cost-estimator',
+        description: 'Paste a month of Usage data and compare what Sentinel costs you today, grants and commitment tier included, with what the same data would cost under ISOC.',
+        tags: ['Sentinel', 'ISOC', 'Cost'],
+        icon: 'defender',
+        category: 'Reference',
         badge: 'New',
     },
 ];
@@ -365,11 +379,12 @@ export const PROJECTS: Project[] = [
     },
     {
         title: 'Terraform modules for Azure',
-        description: 'More than 120 opinionated azurerm modules for compute, networking, identity, storage, monitoring and more, built to the Libre DevOps standards and naming convention.',
+        description: `${ACTIVE_MODULES} opinionated azurerm modules for compute, networking, identity, storage, monitoring and more, built to the Libre DevOps standards and naming convention.`,
         icon: 'terraform',
         language: 'HCL',
         repo: 'https://github.com/orgs/libre-devops/repositories?q=terraform-azurerm',
         links: [
+            { label: 'Browse modules', href: '/docs/terraform-modules' },
             { label: 'Registry', href: 'https://registry.terraform.io/namespaces/libre-devops' },
             { label: 'Standards', href: '/docs/documents/terraform-standards' },
         ],
@@ -428,32 +443,32 @@ export interface RecentUpdate {
 /** Shown on the homepage and the docs hub. Newest first; keep it to four. */
 export const RECENT_UPDATES: RecentUpdate[] = [
     {
-        title: 'Defender XDR & Sentinel Tables',
-        href: '/docs/documents/defender-xdr-sentinel-tables',
-        summary: 'All 301 tables, now with what ISOC changes and default retention.',
+        title: 'ISOC Cost Estimator',
+        href: '/docs/documents/isoc-cost-estimator',
+        summary: 'Paste your Usage data and compare Sentinel today with ISOC.',
         icon: 'defender',
         badge: 'New',
     },
     {
-        title: 'Libre DevOps (ldo)',
-        href: '/docs/cheatsheets/ldo-cheatsheet',
-        summary: 'The ldo CLI and LibreDevOpsHelpers, with worked recipes.',
-        icon: 'ldo',
+        title: 'Terraform Modules',
+        href: '/docs/terraform-modules',
+        summary: 'Every azurerm module, its latest version and a module block to copy.',
+        icon: 'terraform',
         badge: 'New',
     },
     {
-        title: 'AI',
-        href: '/docs/cheatsheets/ai-cheatsheet',
-        summary: 'Gemini 4 Neon, open-weight models and sovereign AI in the UK and Scotland.',
+        title: 'Azure Naming Convention',
+        href: '/docs/documents/azure-naming-convention',
+        summary: 'A name generator that builds and checks names for 360+ resource types.',
+        icon: 'azure',
+        badge: 'Updated',
+    },
+    {
+        title: 'Standards for AI assistants',
+        href: '/docs/documents',
+        summary: 'Every standard as a Copilot instructions file or AGENTS.md to download.',
         icon: 'ai',
-        badge: 'Updated',
-    },
-    {
-        title: 'Defender XDR',
-        href: '/docs/cheatsheets/defender-xdr-cheatsheet',
-        summary: 'Licensing and data: E5 and E7, free tables, primary vs secondary workspaces.',
-        icon: 'defender',
-        badge: 'Updated',
+        badge: 'New',
     },
 ];
 

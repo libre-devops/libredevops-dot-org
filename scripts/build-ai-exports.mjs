@@ -1,0 +1,139 @@
+#!/usr/bin/env node
+// Generates AI-friendly copies of the docs into public/ before `next build`:
+//   public/md/<route>.md                      every docs page as plain Markdown
+//   public/ai/<topic>/<topic>.instructions.md each standard as a GitHub Copilot path-specific instructions file
+//   public/ai/<topic>/AGENTS.md               each standard as an AGENTS.md
+//   public/llms.txt                           an index of the site for language models (llmstxt.org)
+// These are build outputs (gitignored), regenerated on every build.
+
+import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { dirname, join, relative } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const CONTENT = join(ROOT, 'content', 'docs');
+const PUBLIC = join(ROOT, 'public');
+const SITE = 'https://libredevops.org';
+
+// Which files each standard applies to, as GitHub Copilot `applyTo` globs (comma-separated).
+const APPLY_TO = {
+    'azure-logic-app': '**/workflow.json,**/connections.json,**/templates/*.json.tftpl',
+    bash: '**/*.sh,**/*.bash',
+    cicd: '.github/workflows/**,**/azure-pipelines*.yml,**/.gitlab-ci.yml',
+    'copilot-agent': '.github/**/*.md,**/AGENTS.md,**/declarativeAgent*.json',
+    logging: '**',
+    powershell: '**/*.ps1,**/*.psm1,**/*.psd1',
+    python: '**/*.py,**/pyproject.toml',
+    terraform: '**/*.tf,**/*.tfvars,**/*.tftest.hcl',
+};
+
+async function walk(dir) {
+    const out = [];
+    for (const e of await readdir(dir, { withFileTypes: true })) {
+        const p = join(dir, e.name);
+        if (e.isDirectory()) out.push(...(await walk(p)));
+        else if (e.name.endsWith('.mdx')) out.push(p);
+    }
+    return out;
+}
+
+function parse(src) {
+    const m = src.match(/^---\n([\s\S]*?)\n---\n/);
+    const fm = {};
+    if (m) {
+        for (const line of m[1].split('\n')) {
+            const kv = line.match(/^(\w+):\s*(.*)$/);
+            if (kv) fm[kv[1]] = kv[2].replace(/^['"]|['"]$/g, '');
+        }
+    }
+    return { fm, body: m ? src.slice(m[0].length) : src };
+}
+
+/** Drops MDX-only lines (imports, interactive components) outside code fences. */
+function toMarkdown(body, url) {
+    const out = [];
+    let fence = null;
+    for (const line of body.split('\n')) {
+        const f = line.match(/^\s*(```|~~~)/);
+        if (f) fence = fence === null ? f[1] : fence === f[1] ? null : fence;
+        if (fence === null && !f) {
+            if (/^import\s.+\sfrom\s['"]/.test(line)) continue;
+            if (/^\s*<AiExport\b/.test(line)) continue;
+            if (/^\s*<[A-Z][A-Za-z]*\b[^>]*\/>\s*$/.test(line)) {
+                out.push(`_(Interactive on the website: ${url})_`);
+                continue;
+            }
+        }
+        out.push(fence === null && !f ? line.replace(/\]\(\//g, `](${SITE}/`) : line);
+    }
+    return out.join('\n').replace(/\n{3,}/g, '\n\n').trim() + '\n';
+}
+
+function routeOf(file) {
+    const rel = relative(CONTENT, file).replace(/\\/g, '/').replace(/\.mdx$/, '');
+    return '/docs/' + rel.replace(/(^|\/)index$/, '').replace(/\/$/, '');
+}
+
+async function write(path, text) {
+    await mkdir(dirname(path), { recursive: true });
+    await writeFile(path, text);
+}
+
+/** The module catalogue is interactive on the site; in Markdown it becomes a plain list. */
+async function moduleList() {
+    const file = join(ROOT, 'lib', 'generated', 'terraform-modules.json');
+    const { modules } = JSON.parse(await readFile(file, 'utf8'));
+    // Escape backslashes before pipes, so a description cannot end a table cell early.
+    const cell = (text) => (text || '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
+    const rows = modules
+        .filter((m) => !m.archived)
+        .map((m) => `| \`${m.name}\` | ${m.version ?? 'GitHub only'} | ${m.source ? `\`${m.source}\`` : m.repoUrl} | ${cell(m.description)} |`);
+    return ['| Module | Latest | Source | Description |', '|:--|:--|:--|:--|', ...rows].join('\n') + '\n';
+}
+
+async function main() {
+    await Promise.all(['md', 'ai'].map((d) => rm(join(PUBLIC, d), { recursive: true, force: true })));
+    const pages = [];
+    for (const file of (await walk(CONTENT)).sort()) {
+        const { fm, body } = parse(await readFile(file, 'utf8'));
+        const route = routeOf(file).replace(/\/$/, '') || '/docs';
+        const url = `${SITE}${route}/`;
+        let md = toMarkdown(body, url);
+        if (route === '/docs/terraform-modules') md = md.replace(/_\(Interactive on the website: [^)]*\)_\n?/, await moduleList());
+        const header = `<!-- Source: ${url} - Libre DevOps. Markdown copy generated from the site. -->\n\n`;
+        await write(join(PUBLIC, 'md', `${route.slice(1)}.md`), header + md);
+        pages.push({ route, url, title: fm.title ?? route, description: fm.description ?? '', file });
+
+        const topic = file.match(/documents\/(.+)-standards\.mdx$/)?.[1];
+        if (topic) {
+            const applyTo = APPLY_TO[topic] ?? '**';
+            const intro = `<!-- ${fm.title} from Libre DevOps (${url}). Keep, cut or adapt sections to suit your repository. -->\n\n`;
+            await write(
+                join(PUBLIC, 'ai', topic, `${topic}.instructions.md`),
+                `---\napplyTo: "${applyTo}"\n---\n\n${intro}${md}`,
+            );
+            await write(join(PUBLIC, 'ai', topic, 'AGENTS.md'), intro + md);
+        }
+    }
+
+    const section = (name, filter) => {
+        const items = pages.filter(filter);
+        if (!items.length) return '';
+        return `## ${name}\n\n` + items.map((p) => `- [${p.title}](${SITE}/md${p.route}.md): ${p.description}`).join('\n') + '\n\n';
+    };
+    const llms =
+        '# Libre DevOps\n\n' +
+        '> Cheatsheets, production standards and reference pages for DevOps, platform engineering and security on Azure, Microsoft Defender XDR and Sentinel, from Libre DevOps.\n\n' +
+        'Every page below is plain Markdown. Each standard is also available as a GitHub Copilot instructions file and an AGENTS.md, linked from the standard\'s page.\n\n' +
+        section('Standards', (p) => /-standards$/.test(p.route)) +
+        section('Reference', (p) => p.route.startsWith('/docs/documents/') && !/-standards$/.test(p.route)) +
+        section('Cheatsheets', (p) => p.route.startsWith('/docs/cheatsheets/')) +
+        section('Optional', (p) => !p.route.startsWith('/docs/cheatsheets/') && !p.route.startsWith('/docs/documents/'));
+    await writeFile(join(PUBLIC, 'llms.txt'), llms.trimEnd() + '\n');
+    console.log(`ai exports: ${pages.length} pages as Markdown, ${Object.keys(APPLY_TO).length} standards as instructions -> public/md, public/ai, public/llms.txt`);
+}
+
+main().catch((err) => {
+    console.error(err);
+    process.exit(1);
+});

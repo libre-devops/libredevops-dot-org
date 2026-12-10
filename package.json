@@ -6,8 +6,10 @@
     "node": ">=22"
   },
   "scripts": {
+    "predev": "node scripts/build-ai-exports.mjs",
     "dev": "NODE_OPTIONS=--max-old-space-size=8192 next dev",
-    "build": "next build && npx pagefind --site out --output-subdir _pagefind",
+    "build": "node scripts/fetch-terraform-modules.mjs && node scripts/build-ai-exports.mjs && next build && npx pagefind --site out --output-subdir _pagefind",
+    "modules": "node scripts/fetch-terraform-modules.mjs",
     "serve": "npx serve out",
     "lint": "eslint .",
     "postinstall": "patch-package"
