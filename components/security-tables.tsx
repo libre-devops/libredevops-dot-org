@@ -1,6 +1,8 @@
 'use client';
 
-import { useMemo, useState, type CSSProperties } from 'react';
+import { useEffect, useMemo, useState, type CSSProperties } from 'react';
+
+import { takeIncomingSearch } from '@/lib/search-memory';
 
 export type TableHome = 'Defender XDR' | 'Log Analytics' | 'Both';
 
@@ -78,6 +80,20 @@ export function SecurityTablesTable({ rows }: { rows: SecurityTable[] }) {
     const [home, setHome] = useState('');
     const [cost, setCost] = useState('');
     const [hideRetired, setHideRetired] = useState(false);
+    const [prefilled, setPrefilled] = useState<string | null>(null);
+
+    // Arriving from the docs search (or a ?q= link): start filtered on that term,
+    // but only when it actually matches a table, so unrelated searches don't
+    // open an empty table.
+    useEffect(() => {
+        const incoming = takeIncomingSearch();
+        if (!incoming) return;
+        const q = incoming.toLowerCase();
+        if (!rows.some((r) => matches(r, q))) return;
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- one-off read of browser-only state after mount
+        setQuery(incoming);
+        setPrefilled(incoming);
+    }, [rows]);
 
     const groups = useMemo(() => Array.from(new Set(rows.map(r => r.group))), [rows]);
     const costs = useMemo(() => Array.from(new Set(rows.map(r => r.cost))), [rows]);
@@ -93,7 +109,7 @@ export function SecurityTablesTable({ rows }: { rows: SecurityTable[] }) {
         );
     }, [rows, query, group, home, cost, hideRetired]);
 
-    const reset = () => { setQuery(''); setGroup(''); setHome(''); setCost(''); setHideRetired(false); };
+    const reset = () => { setQuery(''); setGroup(''); setHome(''); setCost(''); setHideRetired(false); setPrefilled(null); };
 
     return (
         <div>
@@ -146,6 +162,11 @@ export function SecurityTablesTable({ rows }: { rows: SecurityTable[] }) {
 
             <p style={{ ...muted, margin: '0.75rem 0 0' }} aria-live="polite">
                 Showing {filtered.length} of {rows.length} tables
+                {prefilled && query === prefilled && (
+                    <> matching your search for &ldquo;{prefilled}&rdquo; -{' '}
+                        <button type="button" className="security-tables-inline-clear" onClick={reset}>show all</button>
+                    </>
+                )}
             </p>
 
             <div style={{ overflowX: 'auto', maxHeight: '75vh', overflowY: 'auto', marginTop: '0.5rem',

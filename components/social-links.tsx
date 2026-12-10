@@ -1,7 +1,6 @@
 import { Key, Mail, Shield } from 'lucide-react';
 import type { ReactNode } from 'react';
 
-import { socialLinks } from '@/lib/site';
 
 function GithubIcon() {
     return (
@@ -58,7 +57,7 @@ function TerraformIcon() {
     );
 }
 
-const iconMap: Record<string, ReactNode> = {
+export const iconMap: Record<string, ReactNode> = {
     github: <GithubIcon />,
     linkedin: <LinkedinIcon />,
     terraform: <TerraformIcon />,
@@ -66,25 +65,3 @@ const iconMap: Record<string, ReactNode> = {
     mail: <Mail size={16} />,
     shield: <Shield size={16} />,
 };
-
-export function SocialLinks() {
-    return (
-        <div className="social-links">
-            {socialLinks.map((link) => {
-                const icon = iconMap[link.icon];
-                if (!icon) return null;
-                return (
-                    <a
-                        key={link.label}
-                        href={link.mailto ? `mailto:${link.href}` : link.href}
-                        {...(!link.mailto && { target: '_blank', rel: 'noopener noreferrer' })}
-                        aria-label={link.label}
-                        className="social-link"
-                    >
-                        {icon}
-                    </a>
-                );
-            })}
-        </div>
-    );
-}

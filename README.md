@@ -66,18 +66,24 @@ app/                        # Next.js App Router pages
 components/                 # Shared React components
   azure-naming-data.ts      # Azure naming convention data
   azure-naming-table.tsx    # Filterable Azure naming convention table
-  cheatsheet-grid.tsx       # Filterable cheatsheet index grid (client component)
+  brand-icon.tsx            # Self-hosted tool logos and lucide glyphs used on cards
+  catalog-card.tsx          # Card, badge pill and grouped grid shared by the index pages
+  catalog-grid.tsx          # Searchable, category-chip catalog grid (client component)
+  cheatsheet-grid.tsx       # Cheatsheet index: CatalogGrid over lib/catalog.ts
   code-block.tsx            # Syntax-highlighted code block with copy button
   docs-change-button.tsx    # "Request a change" button in docs footer
   docs-logo.tsx             # Nextra navbar logo (unused - logo removed from navbar)
   hero-logo.tsx             # Theme-aware hero logo (swaps light/dark SVG)
   navbar-toggle.tsx         # Toggle to hide/show site header in docs reading mode
-  navbar.tsx                # Site header with nav links and social icons
+  more-menu.tsx             # Header "More" menu holding the social and contact links
+  navbar.tsx                # Site header: Docs, Projects, About, GitHub, More, theme
   print-button.tsx          # Print/export-to-PDF button for cheatsheets
   security-tables.tsx       # Searchable Defender XDR / Sentinel table reference (client component)
   security-tables-data.ts   # Table data for the Defender XDR / Sentinel reference
   scroll-nav.tsx            # Floating scroll-to-top/section helper on long pages
-  social-links.tsx          # Social icon strip (config-driven)
+  search-memory.tsx         # Remembers the docs search term so table pages can pre-filter
+  site-sections.tsx         # Section tiles, Recently updated, document grid, docs hub
+  social-links.tsx          # Icon map for the social links in lib/site.ts
   standards-band.tsx        # Homepage band; auto-discovers *-standards docs
   terminal.tsx              # Animated terminal component used on the homepage
   theme-toggle.tsx          # Dark/light toggle button
@@ -94,6 +100,9 @@ content/docs/               # MDX content rendered by Nextra
                             # Azure Logic Apps, Copilot agents)
 
 lib/
+  catalog.ts                # Cheatsheets, documents, projects, badges and recent updates
+                            # (single source for the index pages and homepage)
+  search-memory.ts          # sessionStorage memo of the last docs search
   site.ts                   # Site config and social links definition
 
 architecture/               # Diagram-as-code (Python, uv-managed)
@@ -105,7 +114,7 @@ patches/                    # patch-package patches applied after npm install
                             # 1. Makes Layout children prop optional (Zod schema fix)
                             # 2. Shows search bar on mobile (removes x:max-md:hidden)
 
-public/assets/              # Logos, favicon
+public/assets/              # Logos, favicon; icons/ holds self-hosted devicon SVGs (MIT)
   diagrams/                 # Generated architecture SVGs (committed; rebuilt in CI)
 
 Justfile                    # Task runner (`just` to list recipes)
@@ -147,17 +156,17 @@ The generated SVGs are committed (so docs render anywhere) and also regenerated 
 
 ## Adding content
 
-**New cheatsheet** - add an `.mdx` file under `content/docs/cheatsheets/`, update `content/docs/cheatsheets/_meta.ts` for sidebar ordering, and add an entry to the `CHEATSHEETS` array in `components/cheatsheet-grid.tsx` so it appears on the index page.
+**New cheatsheet** - add an `.mdx` file under `content/docs/cheatsheets/`, update `content/docs/cheatsheets/_meta.ts` for sidebar ordering, and add an entry to the `CHEATSHEETS` array in `lib/catalog.ts` (title, description, tags, icon, category) so it appears on the index page. Logos live in `public/assets/icons/` (devicon, MIT) and are mapped in `components/brand-icon.tsx`.
 
 **New doc page** - add an `.mdx` file under `content/docs/`. Update the relevant `_meta.ts` to control sidebar ordering and labels.
 
 **New diagram** - add a script under `architecture/` (one `Diagram(...)` per file, writing SVG to `public/assets/diagrams/`), run `just diagrams`, and embed it in any `.mdx` with `![alt](/assets/diagrams/<name>.svg)`. CI regenerates all diagrams on build.
 
-**New standard** - add an `.mdx` file named `<topic>-standards.mdx` under `content/docs/documents/` with a `title` frontmatter (e.g. `title: Ansible Standards`). The homepage Standards band (`components/standards-band.tsx`) discovers `*-standards.mdx` files at build time, derives the pill label from the title, and renders them in alphabetical order - no code change needed. Add a matching card to the `projects` array in `app/projects/page.tsx` so it also appears on the Projects page.
+**New standard** - add an `.mdx` file named `<topic>-standards.mdx` under `content/docs/documents/` with a `title` frontmatter (e.g. `title: Ansible Standards`). The homepage Standards band (`components/standards-band.tsx`) discovers `*-standards.mdx` files at build time, derives the pill label from the title, and renders them in alphabetical order - no code change needed. Add a matching card to the `DOCUMENTS` array in `lib/catalog.ts` so it appears on the Documents index, and bump `RECENT_UPDATES` there if it is worth calling out on the homepage.
 
 **New social link** - add an entry to the `socialLinks` array in `lib/site.ts` and map its icon key in `components/social-links.tsx`.
 
-**New project** - add an entry to the `projects` array in `app/projects/page.tsx`.
+**New project** - add an entry to the `PROJECTS` array in `lib/catalog.ts`.
 
 ## Nextra patches
 

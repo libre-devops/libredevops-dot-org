@@ -3,6 +3,7 @@ import type { Metadata } from 'next';
 import { ThemeProvider } from 'next-themes';
 
 import { Navbar } from '@/components/navbar';
+import { SearchMemory } from '@/components/search-memory';
 
 const SITE_DESCRIPTION =
     'Open-source platform engineering standards, cheatsheets, and tooling for DevOps, Azure, Terraform, and security.';
@@ -78,6 +79,7 @@ export default function RootLayout({
             enableSystem={false}
         >
             <Navbar />
+            <SearchMemory />
             {children}
         </ThemeProvider>
         </body>
