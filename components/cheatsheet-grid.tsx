@@ -44,6 +44,16 @@ const BicepIcon = (
     />
 );
 
+const LdoIcon = (
+    <Image
+        src="/assets/libre-devops-favicon.png"
+        alt="Libre DevOps"
+        width={28}
+        height={28}
+        style={{ flexShrink: 0, opacity: 0.85 }}
+    />
+);
+
 const DefenderIcon = (
     <Image
         src="/assets/defender-logo.svg"
@@ -80,8 +90,8 @@ const CHEATSHEETS: Cheatsheet[] = [
     {
         title: 'AI',
         href: '/docs/cheatsheets/ai-cheatsheet',
-        description: 'AI models (Claude, GPT, Codex), Azure OpenAI, Copilot, Security Copilot custom agents, MDASH, Bedrock, FastAPI, MCP, grounding strategies, and responsible AI policy setup.',
-        tags: ['AI', 'LLM', 'Azure', 'Security'],
+        description: 'AI models (Claude, GPT, Gemini, open-weight), Azure OpenAI and Microsoft Foundry, Copilot, Security Copilot agents, Microsoft Perception and MDASH, MCP, grounding and fallbacks, sovereign AI in the UK and Scotland, and responsible AI policy setup.',
+        tags: ['AI', 'LLM', 'Azure', 'Security', 'Sovereign AI'],
         icon: AiIcon,
     },
     {
@@ -143,8 +153,8 @@ const CHEATSHEETS: Cheatsheet[] = [
     {
         title: 'Defender XDR',
         href: '/docs/cheatsheets/defender-xdr-cheatsheet',
-        description: 'Microsoft Defender XDR automation - Defender for Cloud (az security), Windows Defender Antivirus, Defender for Endpoint on Linux (mdatp), the Graph Security API, advanced hunting KQL, Sentinel and Graph watchlists, plus PowerShell and Python reference clients.',
-        tags: ['Defender', 'XDR', 'Sentinel', 'Security'],
+        description: 'Defender XDR and Sentinel licensing (E5, E7, Defender Suite), free and granted data, default tables, retention and the data lake, primary vs secondary workspaces, ISOC, plus automation for Defender for Cloud, mdatp, the Graph Security API, advanced hunting and watchlists.',
+        tags: ['Defender', 'XDR', 'Sentinel', 'Security', 'Licensing'],
         icon: DefenderIcon,
     },
     {
@@ -195,6 +205,13 @@ const CHEATSHEETS: Cheatsheet[] = [
         description: 'KQL fundamentals, time filtering, string ops, aggregations, joins, and threat hunting queries across Defender and Sentinel tables - processes, network, identity, email, alerts, and incidents.',
         tags: ['KQL', 'Sentinel', 'Defender', 'ADX'],
         icon: KqlIcon,
+    },
+    {
+        title: 'Libre DevOps (ldo)',
+        href: '/docs/cheatsheets/ldo-cheatsheet',
+        description: 'The ldo CLI and the LibreDevOpsHelpers PowerShell module: sign-in and profiles, change-day device checks, SOC triage, detection-as-code testing in the Kusto emulator, Sentinel ingestion health, PIM reviews, Terraform pipelines and temporary firewall rules.',
+        tags: ['ldo', 'PowerShell', 'Python', 'Defender', 'Terraform'],
+        icon: LdoIcon,
     },
     {
         title: 'Linux',

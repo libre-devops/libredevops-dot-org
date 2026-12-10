@@ -9,9 +9,9 @@ An opinionated standard for building agents on Microsoft's Copilot surfaces: wha
 
 > **Status: first edition, dated 24 August 2026. It needs updating.** Every surface described here changed materially in the year before that date and several are still prerelease. The **rules** are meant to outlive the platforms. The **limits, field names and portal paths** are a snapshot and will rot. Re-verify anything you are about to depend on against the linked reference and record the date you checked it, exactly as you would a provider version. See [Document status](#document-status) for the re-verification list.
 
-> **Scope:** Any agent built on a Microsoft Copilot surface - Microsoft 365 Copilot declarative agents, Copilot Studio, SharePoint agents, Security Copilot agents - plus GitHub Copilot's repository instruction files, which are the same discipline applied to a different product. Custom engine agents and Microsoft Foundry agents are out of scope for this edition and are named where they change an answer.
+> **Scope:** Any agent built on a Microsoft Copilot surface - Microsoft 365 Copilot declarative agents, Copilot Studio, SharePoint agents, Security Copilot agents - plus GitHub Copilot's repository instruction files and custom agent profiles, which are the same discipline applied to a different product. Custom engine agents and Microsoft Foundry agents are out of scope for this edition and are named where they change an answer.
 >
-> **Grounding:** [Best practices for declarative agents](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/declarative-agent-best-practices) · [Write effective instructions](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/declarative-agent-instructions) · [Choose the right tool](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/declarative-agent-tool-comparison) · [Security Copilot agent development](https://learn.microsoft.com/en-us/copilot/security/developer/custom-agent-overview) · [Governing agent identities](https://learn.microsoft.com/en-us/entra/id-governance/agent-id-governance-overview) · [GitHub Copilot repository custom instructions](https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions).
+> **Grounding:** [Best practices for declarative agents](https://learn.microsoft.com/en-us/plugins/declarative-agent-best-practices) · [Write effective instructions](https://learn.microsoft.com/en-us/plugins/declarative-agent-instructions) · [Choose development tools](https://learn.microsoft.com/en-us/plugins/choose-plugin-development-tools) · [Security Copilot agent development](https://learn.microsoft.com/en-us/copilot/security/developer/custom-agent-overview) · [Governing agent identities](https://learn.microsoft.com/en-us/entra/id-governance/agent-id-governance-overview) · [GitHub Copilot repository custom instructions](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions).
 
 > **Reference implementation:** [libre-devops/copilot-agents](https://github.com/libre-devops/copilot-agents) applies this standard to Microsoft 365 Copilot declarative agents: instruction fragments composed and budget checked at build time, manifests validated against the published schema, branding as a swappable profile, and a drift gate in CI.
 
@@ -42,7 +42,7 @@ Get this wrong and the entire deliverable is wrong: the manifest format, the lim
 | **Copilot Studio agent** | a low-code graph of topics, actions and connectors | Copilot, Teams, web, messaging channels | Copilot Studio publish, Power Platform ALM |
 | **SharePoint agent** | scoped sites, libraries and files, no code | SharePoint, Teams, Copilot | the site it belongs to |
 | **Security Copilot agent** | a YAML manifest of `Descriptor`, `AgentDefinitions` and `SkillGroups` | the Security Copilot portal and its embedded experiences | portal upload, or the Security Store for partners |
-| **GitHub Copilot** | `AGENTS.md` and `.github/instructions/*.instructions.md` in the repo | the IDE, github.com, the CLI, the coding agent | the repository itself |
+| **GitHub Copilot** | `.github/copilot-instructions.md`, `.github/instructions/*.instructions.md`, `AGENTS.md`, and custom agent profiles in `.github/agents/*.agent.md` | the IDE, github.com, the Copilot CLI, the cloud agent (formerly the coding agent), code review | the repository itself, or an organisation's `.github` or `.github-private` repository for shared agents |
 
 There is no conversion between them. A declarative agent can be **copied into Copilot Studio** to gain workflow and connector features, and that is the only supported upgrade path in this table.
 
@@ -64,7 +64,7 @@ Rules, workflow, refusals and the output contract are **maker-authored instructi
 
 > Don't store or offload declarative agent instructions in SharePoint documents (or any other knowledge source) to work around the 8,000-character instruction limit. Knowledge source content is not trusted maker-authored instruction content and is subject to cross-prompt injection attacks (XPIA) classifiers: directive-like language can be blocked, truncated, or sanitized at runtime, causing unpredictable agent behavior.
 >
-> [Write effective instructions for declarative agents](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/declarative-agent-instructions)
+> [Write effective instructions for declarative agents](https://learn.microsoft.com/en-us/plugins/declarative-agent-instructions)
 
 Two consequences. Directives in a knowledge document may be silently stripped, so the behaviour you thought you configured may not exist. And anyone with edit access to that document could otherwise change agent behaviour at runtime, bypassing review entirely.
 
@@ -135,9 +135,10 @@ Every platform caps the instruction blob, and the cap is small relative to a rea
 
 | Platform | Instruction limit | Note |
 |:--|:--|:--|
-| Microsoft 365 declarative agent | **8,000 characters** | schema 1.8 `instructions` |
+| Microsoft 365 declarative agent | **8,000 characters** | schema 1.9 `instructions`, unchanged since 1.8 |
 | Security Copilot | **80,000 characters** | applies to `GPT.Template`, `KQL.Template` and injected digests |
-| GitHub Copilot repository instructions | no stated hard cap | GitHub advises keeping the repository-wide file to about two pages |
+| GitHub Copilot repository instructions | no stated hard cap | GitHub's own prompt for generating the repository-wide file caps it at two pages. Code review's old 4,000 character cut-off was removed in June 2026 |
+| GitHub Copilot custom agent | **30,000 characters** | the Markdown body of a `.agent.md` profile, below its frontmatter |
 
 Measure the rendered instructions in the build and **fail the build** when they exceed the cap. Never truncate: a silently truncated instruction set is an agent whose output contract has quietly disappeared, and it will still answer. Warn at roughly 95 percent so the change that eats the last of the headroom is visible in review rather than in the next person's failed build.
 
@@ -338,7 +339,7 @@ The most expensive misunderstanding in this whole document.
 
 > Web search enables agents to use **the search index in Bing** to respond to user prompts. Scoped web search relies on content that **Bing indexes** for the configured websites.
 >
-> [Knowledge sources](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/knowledge-sources)
+> [Knowledge sources](https://learn.microsoft.com/en-us/plugins/knowledge-sources)
 
 An intranet, an authenticated Confluence space, a private repository and a login-walled SharePoint site are not in that index. Point a web search capability at internal documentation and the agent retrieves **nothing**, then answers from training data. It fails silently, and the failure looks like a confident, generic, wrong answer. Two related traps: an admin can disable web search tenant-wide and agents will not report an error when they do, and a "prefer my sources" toggle is a preference, not a block.
 
@@ -373,9 +374,9 @@ Four tools produce a declarative agent, and the choice is mostly about who owns 
 | **Agent Builder** in Microsoft 365 Copilot | no code | one person or one team needs an agent today, from documents and public sources, shared by link |
 | **SharePoint** | no code | the knowledge is a site or library and the agent belongs to it |
 | **Copilot Studio** | low code | you need multi-step workflow, Power Platform connectors, or the built-in publishing and governance tooling |
-| **Microsoft 365 Agents Toolkit** | pro code | you want source control, custom API actions, Adaptive Cards, local testing and CI/CD, and new platform features first |
+| **Work IQ Dev Tools** (`wiqd`), or **Microsoft 365 Agents Toolkit** for lower-level control | pro code | you want source control, custom API actions, Adaptive Cards, local testing and CI/CD, and new platform features first |
 
-Agent Builder is where an agent is proven; Agents Toolkit is where one is engineered. Starting in Agent Builder is not a wasted step, because an agent can be copied into Copilot Studio later and its core configuration and instructions are preserved.
+Agent Builder is where an agent is proven; the pro-code tools are where one is engineered. Microsoft's tool guidance now starts professional developers on Work IQ Dev Tools, a CLI and VS Code extension whose `wiqd agent validate --mode source` runs offline schema and semantic checks; Agents Toolkit remains for existing projects and lower-level manifest control, and is deprecated for Teams app development. Starting in Agent Builder is not a wasted step, because an agent can be copied into Copilot Studio later and its core configuration and instructions are preserved.
 
 ### The limits that actually bite
 
@@ -461,19 +462,30 @@ Upload-time validation is a slow feedback loop, so validate locally. The constra
 
 ## GitHub Copilot
 
-The same discipline, applied to a product where the instruction file is already in the repository and already reviewed. Three file types, and they compose rather than compete:
+The same discipline, applied to a product where the instruction file is already in the repository and already reviewed. Three instruction file types, and they compose rather than compete:
 
 | File | Applies to |
 |:--|:--|
 | `.github/copilot-instructions.md` | every request in the repository |
 | `.github/instructions/NAME.instructions.md` | files matching the `applyTo` glob in its frontmatter, for example `applyTo: "**/*.tf"` |
-| `AGENTS.md` (also `CLAUDE.md`, `GEMINI.md`) | agent sessions, with the **nearest file in the directory tree taking precedence** |
+| `AGENTS.md` anywhere in the tree (or a single root `CLAUDE.md` or `GEMINI.md`) | agent sessions, with the **nearest `AGENTS.md` in the directory tree taking precedence** |
 
-Two properties worth knowing: `applyTo` scopes a path-specific file by glob, and `excludeAgent` keeps a set of instructions away from a particular feature such as code review or the cloud agent.
+Two properties worth knowing: `applyTo` scopes a path-specific file by glob, and `excludeAgent` (`code-review` or `cloud-agent`) keeps a set of instructions away from one of those two features.
 
-What belongs in them, per GitHub's own guidance: a repository summary, the build, test and validation commands in the order they must run, the project layout, the CI workflows, and the key files and dependencies. What does not: task-specific guidance, and length. GitHub suggests keeping the repository-wide file to around two pages.
+What belongs in them, per GitHub's own guidance: a repository summary, the build, test and validation commands in the order they must run, the project layout, the CI workflows, and the key files and dependencies. What does not: task-specific guidance, and length. GitHub's own prompt for generating the repository-wide file caps it at two pages, which is a sensible ceiling.
 
 Nested `AGENTS.md` files are the right tool for a monorepo, one per component, because proximity beats a single file trying to describe everything. And because these files are in the repository, they get the review, history and blame that a portal-hosted prompt never does. That is the model the rest of this document is trying to reach on platforms that make it harder.
+
+### Custom agents
+
+A custom agent is GitHub's nearest equivalent to a declarative agent: a Markdown profile at `.github/agents/NAME.agent.md` (organisation-wide agents sit in an `agents/` folder at the root of the organisation's `.github` or `.github-private` repository), with YAML frontmatter and a prompt body of at most 30,000 characters. Only `description` is required. The rules above apply directly:
+
+- **`tools` is the capability scope.** Omit it and the agent gets every tool; `[]` gives it none. List what the job needs, exactly as rule 5 asks.
+- **`mcp-servers` adds MCP servers to the agent** on GitHub.com (VS Code and the other IDEs ignore it). Each one is a new path to an external system, so review it like an action.
+- **`target`** (`vscode` or `github-copilot`) pins a profile to one surface. IDE-only properties such as `handoffs` and `argument-hint` are ignored on GitHub.com.
+- **`disable-model-invocation: true`** stops Copilot choosing the agent by itself, so it runs only when someone selects it. It replaces the retired `infer` property.
+
+Prompt files (`.github/prompts/*.prompt.md`) are now legacy in VS Code, which recommends agent skills (`.github/skills/NAME/SKILL.md`) for reusable task procedures.
 
 ---
 
@@ -487,7 +499,7 @@ Microsoft Entra Agent ID introduces four object types: an **agent identity bluep
 
 ### Sponsors are the control that matters
 
-Every agent identity should have a **sponsor**: a named human accountable for its lifecycle and access decisions. If the sponsor leaves, sponsorship transfers automatically to their manager, so accountability does not evaporate with a leaver process. Sponsors and owners enable, disable and review agents from the My Account portal and request access on their behalf from My Access.
+Every agent identity should have a **sponsor**: a named human accountable for its lifecycle and access decisions. If the sponsor leaves, a Lifecycle Workflows task can transfer sponsorship to their manager automatically, so accountability does not evaporate with a leaver process. Set that workflow up rather than assuming it. Sponsors and owners enable, disable and review agents from the My Account portal and request access on their behalf from My Access.
 
 > **Rule:** No sponsor, no agent. The identity that can read your SharePoint and file your tickets needs an owner as much as any service principal, and unlike a service principal it can be talked into things.
 
@@ -499,10 +511,10 @@ Every agent identity should have a **sponsor**: a named human accountable for it
 
 ### Tenant controls come before agent design
 
-Per-agent hygiene is worth nothing if anyone in the tenant can publish anything. The controls live in the **Copilot Control System** in the Microsoft 365 admin centre, under **Copilot** then **Settings** then **Data access** then **Agents**, and they are the gate everything else in this document depends on:
+Per-agent hygiene is worth nothing if anyone in the tenant can publish anything. The controls live in the Microsoft 365 admin centre under **Agents** then **Settings** (formerly **Copilot** then **Settings** then **Data access** then **Agents**), and they are the gate everything else in this document depends on:
 
 - **Who may access and install agents at all**: all users, no users, or named users and groups.
-- **Which publishers are allowed.** Agents built by Microsoft, by external publishers, and by your own organisation are three separate choices, not one switch.
+- **Which publishers are allowed.** Agents and plugins built by Microsoft, by external publishers, and by your own organisation are three separate choices, not one switch.
 - **How agents may be shared and published**, which varies by the tool the agent was built in. Copilot Studio agents carry their own settings in the Power Platform admin centre as well, so a policy set in one console is not the whole picture.
 
 Use the **AI Admin** role for this rather than Global Admin, which carries far more than these tasks need. Global Reader covers the review case without edit rights.
@@ -515,7 +527,7 @@ The external-publisher setting is a supply chain decision wearing a different ha
 
 > Data processed by non-Microsoft services isn't subject to Microsoft agreements.
 >
-> [Agents admin guide for Microsoft 365](https://learn.microsoft.com/en-us/microsoft-365/copilot/agent-essentials/m365-agents-admin-guide)
+> [Agent settings in the Microsoft 365 admin center](https://learn.microsoft.com/en-us/microsoft-agent-365/admin/agent-settings)
 
 A third-party agent therefore needs what any other vendor processing your data needs: a review of what it reaches, where the processing happens, and under whose terms. Treat the Agent Store the way you treat a package registry, not the way you treat a Microsoft feature. The **block** action and the requested-agents queue in the admin centre are the enforcement points, and a request queue is only useful if a named human is on the other end of it.
 
@@ -706,15 +718,15 @@ Verified against the live documentation on 24 August 2026, with Microsoft's own 
 
 | Source | Page date | Relied on for |
 |:--|:--|:--|
-| [Best practices for declarative agents](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/declarative-agent-best-practices) | 27 July 2026 | name and description limits, instruction guidance, knowledge selection, `discourage_model_knowledge`, `isConsequential`, testing |
+| [Best practices for declarative agents](https://learn.microsoft.com/en-us/plugins/declarative-agent-best-practices) | 27 July 2026 | name and description limits, instruction guidance, knowledge selection, `discourage_model_knowledge`, `isConsequential`, testing |
 | [Choose the right tool](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/declarative-agent-tool-comparison) | 5 August 2026 | the four authoring tools, their requirements and trade-offs |
-| [Write effective instructions](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/declarative-agent-instructions) | checked 23 August 2026 | the 8,000 character cap and the XPIA guidance quoted above |
+| [Write effective instructions](https://learn.microsoft.com/en-us/plugins/declarative-agent-instructions) | checked 23 August 2026 | the 8,000 character cap and the XPIA guidance quoted above |
 | [Security Copilot agent development overview](https://learn.microsoft.com/en-us/copilot/security/developer/custom-agent-overview) | 26 May 2026 | authoring routes, manifest convergence, publishing roles. Marked prerelease by Microsoft |
 | [Governing agent identities](https://learn.microsoft.com/en-us/entra/id-governance/agent-id-governance-overview) | 5 June 2026 | Entra Agent ID object model, sponsors, access packages, Conditional Access |
-| [GitHub Copilot repository custom instructions](https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions) | checked 24 August 2026 | the three file types, `applyTo`, `excludeAgent`, `AGENTS.md` proximity precedence |
+| [GitHub Copilot repository custom instructions](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions) | checked 24 August 2026 | the three file types, `applyTo`, `excludeAgent`, `AGENTS.md` proximity precedence |
 | [Agents admin guide for Microsoft 365](https://learn.microsoft.com/en-us/microsoft-365/copilot/agent-essentials/m365-agents-admin-guide) | 7 April 2026 | Copilot Control System agent settings, admin roles, publisher choice, block and request queue |
 | [Secure and govern Copilot agents, steps 2 to 4](https://learn.microsoft.com/en-us/purview/deploymentmodels/depmod-sc-agents-deployment) | 31 March 2026 | sensitivity labels on grounding data, DLP for the Copilot location, oversharing policy, Insider Risk, Communication Compliance, eDiscovery, retention |
-| [Licensing and cost considerations](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/cost-considerations) | 18 June 2026 | what is zero-rated, what meters in Copilot Credits, declarative versus custom engine hosting |
+| [Licensing and cost considerations](https://learn.microsoft.com/en-us/plugins/cost-considerations) | 18 June 2026 | what is zero-rated, what meters in Copilot Credits, declarative versus custom engine hosting |
 
 **Known gaps in this edition**, to be filled as the platforms settle:
 
@@ -734,15 +746,15 @@ Verified against the live documentation on 24 August 2026, with Microsoft's own 
 
 **Microsoft 365 Copilot**
 
-- [Agents for Microsoft 365 Copilot](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/agents-overview) - the overall extensibility model
-- [Declarative agents overview](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/overview-declarative-agent)
-- [Declarative agent manifest schema 1.8](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/declarative-agent-manifest-1.8) - every field and every limit
-- [Write effective instructions](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/declarative-agent-instructions)
-- [Best practices for building declarative agents](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/declarative-agent-best-practices)
-- [Choose the right tool](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/declarative-agent-tool-comparison)
-- [Knowledge sources](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/knowledge-sources) - what each source can reach, and what it needs
-- [Agent Builder](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/agent-builder) and [sharing and managing agents](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/agent-builder-share-manage-agents)
-- [Microsoft 365 Agents Toolkit](https://aka.ms/M365AgentsToolkit) - the pro-code path
+- [Agents for Microsoft 365 Copilot](https://learn.microsoft.com/en-us/plugins/agents-overview) - the overall extensibility model
+- [Declarative agents overview](https://learn.microsoft.com/en-us/plugins/overview-declarative-agent)
+- [Declarative agent manifest schema 1.9](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/declarative-agent-manifest-1.9) - every field and every limit
+- [Write effective instructions](https://learn.microsoft.com/en-us/plugins/declarative-agent-instructions)
+- [Best practices for building declarative agents](https://learn.microsoft.com/en-us/plugins/declarative-agent-best-practices)
+- [Choose development tools](https://learn.microsoft.com/en-us/plugins/choose-plugin-development-tools) - Microsoft's current guidance on which tool to build with
+- [Knowledge sources](https://learn.microsoft.com/en-us/plugins/knowledge-sources) - what each source can reach, and what it needs
+- [Agent Builder](https://learn.microsoft.com/en-us/plugins/agent-builder) and [sharing and managing agents](https://learn.microsoft.com/en-us/plugins/agent-builder-share-manage-agents)
+- [Work IQ Dev Tools](https://microsoft.github.io/wiqd/) - the recommended pro-code path, and [Microsoft 365 Agents Toolkit](https://aka.ms/M365AgentsToolkit) for lower-level control
 - [Microsoft 365 Copilot Retrieval API](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/api/ai-services/retrieval/overview) - RAG over tenant content without re-indexing it
 
 **Security Copilot**
@@ -754,20 +766,21 @@ Verified against the live documentation on 24 August 2026, with Microsoft's own 
 
 **GitHub Copilot**
 
-- [Adding repository custom instructions](https://docs.github.com/en/copilot/how-tos/configure-custom-instructions/add-repository-instructions)
+- [Adding repository custom instructions](https://docs.github.com/en/copilot/how-tos/copilot-on-github/customize-copilot/add-custom-instructions/add-repository-instructions)
 - [Custom instructions support by feature](https://docs.github.com/en/copilot/reference/custom-instructions-support)
+- [Custom agents configuration](https://docs.github.com/en/copilot/reference/custom-agents-configuration) - every `.agent.md` frontmatter property
 
 **Governance, data protection and cost**
 
 - [Governing agent identities](https://learn.microsoft.com/en-us/entra/id-governance/agent-id-governance-overview)
 - [Microsoft Entra Agent ID](https://learn.microsoft.com/en-us/entra/agent-id/what-are-agent-identities)
-- [Agent registry in the Microsoft 365 admin centre](https://learn.microsoft.com/en-us/microsoft-365/admin/manage/agent-registry)
-- [Manage agents in Integrated apps](https://learn.microsoft.com/en-us/microsoft-365/admin/manage/manage-copilot-agents-integrated-apps)
-- [Agents admin guide for Microsoft 365](https://learn.microsoft.com/en-us/microsoft-365/copilot/agent-essentials/m365-agents-admin-guide) - the Copilot Control System settings and the admin roles that reach them
+- [Agent registry in the Microsoft 365 admin centre](https://learn.microsoft.com/en-us/microsoft-agent-365/admin/agent-registry-overview)
+- [Manage agents in the Microsoft 365 admin centre](https://learn.microsoft.com/en-us/microsoft-agent-365/admin/manage-copilot-agents-integrated-apps)
+- [Agent settings in the Microsoft 365 admin centre](https://learn.microsoft.com/en-us/microsoft-agent-365/admin/agent-settings) - agent and plugin access, sharing and user access settings
 - [Secure and govern Microsoft 365 Copilot agents](https://learn.microsoft.com/en-us/purview/deploymentmodels/depmod-sc-agents-deployment) - Purview's four-step deployment model
 - [DLP for Microsoft 365 Copilot](https://learn.microsoft.com/en-us/purview/dlp-microsoft365-copilot-location-learn-about) - restricting what an agent may process
 - [Purview data security and compliance for Microsoft 365 Copilot](https://learn.microsoft.com/en-us/purview/ai-m365-copilot)
-- [Licensing and cost considerations for Copilot extensibility](https://learn.microsoft.com/en-us/microsoft-365/copilot/extensibility/cost-considerations)
+- [Licensing and cost considerations for Copilot extensibility](https://learn.microsoft.com/en-us/plugins/cost-considerations)
 
 **Libre DevOps**
 

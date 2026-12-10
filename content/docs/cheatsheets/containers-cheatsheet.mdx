@@ -1,15 +1,15 @@
 ---
 title: Containers Cheatsheet
-description: Docker, Podman, Compose, Kubernetes, Helm, and container security patterns. Assumes Docker 25+ / Kubernetes 1.29+ / Helm 3.14+.
+description: Docker, Podman, Compose, Kubernetes, Helm, and container security patterns. Assumes Docker Engine 29+ / Compose v5 / Kubernetes 1.35+ / Helm 4.
 ---
 
 # Containers Cheat Sheet
 
 Docker, Podman, Compose, Kubernetes, and Helm patterns for platform engineers. Covers images, networking, volumes, security, debugging, and production deployment patterns.
 
-> **Versions:** Docker 25+ / BuildKit 0.12+ · Kubernetes 1.29+ · Helm 3.14+ · kubectl 1.29+
+> **Versions:** Docker Engine 29+ (Compose v5, BuildKit as the default builder) · Kubernetes 1.35+ (the oldest upstream-supported minor) · Helm 4 (Helm 3 receives security fixes only, until 10 February 2027) · kubectl 1.35+
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -50,7 +50,7 @@ docker cp ./config.yaml my-app:/etc/app/config.yaml
 
 # Inspect
 docker inspect my-app
-docker inspect --format '{{.NetworkSettings.IPAddress}}' my-app
+docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' my-app   # top-level .NetworkSettings.IPAddress was removed in Engine 29
 docker inspect --format '{{json .State.Health}}' my-app | jq
 
 # Stats (live)
@@ -62,7 +62,7 @@ docker stats my-app
 
 ```bash
 # Pull / push
-docker pull nginx:1.27-alpine
+docker pull nginx:1.30-alpine
 docker push myregistry.io/my-app:1.2.3
 
 # Tag
@@ -161,14 +161,14 @@ docker system prune -af --volumes   # full nuclear cleanup
 
 ```dockerfile
 # syntax=docker/dockerfile:1
-FROM golang:1.23-alpine AS builder
+FROM golang:1.27-alpine AS builder
 WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
 RUN CGO_ENABLED=0 GOOS=linux go build -ldflags="-s -w" -o /app ./cmd/server
 
-FROM gcr.io/distroless/static-debian12:nonroot
+FROM gcr.io/distroless/static-debian13:nonroot
 COPY --from=builder /app /app
 EXPOSE 8080
 ENTRYPOINT ["/app"]
@@ -178,19 +178,19 @@ ENTRYPOINT ["/app"]
 
 ```dockerfile
 # syntax=docker/dockerfile:1
-FROM node:22-alpine AS deps
+FROM node:26-alpine AS deps
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci --omit=dev
 
-FROM node:22-alpine AS builder
+FROM node:26-alpine AS builder
 WORKDIR /app
 COPY package*.json ./
 RUN npm ci
 COPY . .
 RUN npm run build
 
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 WORKDIR /app
 ENV NODE_ENV=production
 COPY --from=deps    /app/node_modules ./node_modules
@@ -206,11 +206,13 @@ CMD ["node", "dist/index.js"]
 ```dockerfile
 # syntax=docker/dockerfile:1
 FROM python:3.12-slim AS builder
-RUN pip install uv
+# pinned uv binary from the official image - no pip install needed
+COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /uvx /bin/
 WORKDIR /app
 COPY pyproject.toml uv.lock ./
+# dependencies only - src/ is copied in the final stage
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev
+    uv sync --frozen --no-dev --no-install-project
 
 FROM python:3.12-slim
 WORKDIR /app
@@ -226,17 +228,20 @@ CMD ["gunicorn", "src.app:app", "-b", "0.0.0.0:8000"]
 
 ```dockerfile
 # syntax=docker/dockerfile:1
-FROM alpine AS downloader
-RUN --mount=type=secret,id=gh_token \
-    GH_TOKEN=$(cat /run/secrets/gh_token) \
-    curl -H "Authorization: token $GH_TOKEN" \
-         -L https://api.github.com/repos/myorg/private/releases/latest \
+FROM alpine:3.23 AS downloader
+RUN apk add --no-cache curl
+# env= exposes the secret as an env var for this RUN only (Dockerfile 1.10+); it never lands in a layer
+RUN --mount=type=secret,id=gh_token,env=GH_TOKEN \
+    curl -fsSL --create-dirs \
+         -H "Authorization: Bearer $GH_TOKEN" \
+         -H "Accept: application/octet-stream" \
+         https://api.github.com/repos/myorg/private/releases/assets/123456789 \
          -o /app/binary
 ```
 
 ```bash
-docker buildx build \
-  --secret id=gh_token,src=$HOME/.config/gh/token \
+GH_TOKEN="$(gh auth token)" docker buildx build \
+  --secret id=gh_token,env=GH_TOKEN \
   -t my-image:latest .
 ```
 
@@ -256,6 +261,7 @@ docker buildx build \
 **/.mypy_cache
 Dockerfile*
 docker-compose*.yml
+compose*.yaml
 *.md
 .github
 terraform
@@ -317,6 +323,10 @@ docker buildx bake --file docker-bake.hcl --push
 
 ```hcl
 # docker-bake.hcl
+variable "GIT_SHA" {
+  default = "dev"   # override from the environment: GIT_SHA=$(git rev-parse --short HEAD) docker buildx bake
+}
+
 group "default" {
   targets = ["api", "worker"]
 }
@@ -343,7 +353,7 @@ target "worker" {
 ### Production-grade compose file
 
 ```yaml
-# compose.yaml (v2 format - no top-level "version" key needed)
+# compose.yaml (Compose Specification - the top-level "version" key is obsolete; Compose ignores it and warns)
 services:
   api:
     image: myregistry.io/api:${IMAGE_TAG:-latest}
@@ -553,10 +563,12 @@ Gateway=10.89.0.1
 [Volume]
 
 # in my-app.container - reference the .network / .volume / a Podman secret by name
+# (comments must sit on their own line - systemd unit files have no inline comments)
 [Container]
 Network=my-app.network
 Volume=my-app.volume:/data:Z
-Secret=db-password,type=env,target=DB_PASSWORD     # podman secret create db-password ...
+# create the secret first: podman secret create db-password ...
+Secret=db-password,type=env,target=DB_PASSWORD
 ```
 
 **Deploy a Kubernetes YAML as a quadlet (`.kube`):**
@@ -564,14 +576,15 @@ Secret=db-password,type=env,target=DB_PASSWORD     # podman secret create db-pas
 ```ini
 # my-app.kube
 [Kube]
-Yaml=my-app.yaml          # a `podman kube play` manifest in the same directory
+# a `podman kube play` manifest in the same directory
+Yaml=my-app.yaml
 AutoUpdate=registry
 
 [Install]
 WantedBy=default.target
 ```
 
-**Inspect generated units (Podman 5.x adds the `podman quadlet` subcommand):**
+**Inspect generated units (Podman 5.6+ adds the `podman quadlet` subcommand):**
 
 ```bash
 podman quadlet list                       # installed quadlets and their status
@@ -670,7 +683,7 @@ kubectl cp ./local-file my-pod:/tmp/local-file -n my-namespace
 kubectl debug -it my-pod --image=busybox --target=my-container -n my-namespace
 
 # Node shell (via privileged debug pod)
-kubectl debug node/aks-nodepool1-abc123 -it --image=mcr.microsoft.com/cbl-mariner/busybox:2.0
+kubectl debug node/aks-nodepool1-abc123 -it --image=mcr.microsoft.com/azurelinux/busybox:1.36
 ```
 
 ### Apply and rollouts
@@ -696,7 +709,7 @@ kubectl rollout restart deployment/my-app -n my-namespace   # rolling restart
 kubectl scale deployment my-app --replicas=5 -n my-namespace
 
 # Autoscale (HPA)
-kubectl autoscale deployment my-app --cpu-percent=70 --min=2 --max=10 -n my-namespace
+kubectl autoscale deployment my-app --cpu=70% --min=2 --max=10 -n my-namespace   # --cpu-percent is deprecated
 kubectl get hpa -n my-namespace
 ```
 
@@ -873,7 +886,7 @@ spec:
 ```
 
 ```yaml
-# Ingress (nginx-ingress)
+# Ingress (ingress-nginx controller - retired, see the note below)
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
@@ -898,6 +911,30 @@ spec:
                 name: my-app
                 port:
                   number: 80
+```
+
+> ⚠️ **ingress-nginx is retired.** Kubernetes SIG Network ended all maintenance of the community ingress-nginx controller in March 2026 and archived the repository: no more releases or security fixes. Existing installs keep running, unpatched. Put new work on the [Gateway API](https://gateway-api.sigs.k8s.io/) (`ingress2gateway` converts existing Ingress objects) or another maintained controller, and expect to rewrite `nginx.ingress.kubernetes.io/*` annotations. On AKS, the NGINX-based application routing add-on lost Azure support after November 2026; move to its Gateway API implementation or Application Gateway for Containers.
+
+```yaml
+# Gateway API equivalent - an HTTPRoute attached to a shared Gateway (TLS terminates on the Gateway listener)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name:      my-app
+  namespace: my-namespace
+spec:
+  parentRefs:
+    - name:      shared-gateway
+      namespace: gateway-system
+  hostnames: [myapp.example.com]
+  rules:
+    - matches:
+        - path:
+            type:  PathPrefix
+            value: /
+      backendRefs:
+        - name: my-app
+          port: 80
 ```
 
 ```yaml
@@ -1003,18 +1040,17 @@ spec:
 ### Installation and repo management
 
 ```bash
-# Install Helm (Linux)
-curl https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
+# Install Helm 4 (Linux) - read the script before piping it to a shell
+curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 | bash
 
-# Repos
-helm repo add stable       https://charts.helm.sh/stable
-helm repo add ingress-nginx https://kubernetes.github.io/ingress-nginx
-helm repo add cert-manager  https://charts.jetstack.io
-helm repo add bitnami       https://charts.bitnami.com/bitnami
+# Repos (skip the archived "stable" repo and ingress-nginx; Bitnami's free catalogue was
+# cut back in 2025, with most images moved to the unmaintained bitnamilegacy namespace)
+helm repo add cert-manager         https://charts.jetstack.io
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
 
 helm repo list
-helm search repo nginx
+helm search repo cert-manager
 helm search hub  nginx     # Artifact Hub
 ```
 
@@ -1022,50 +1058,50 @@ helm search hub  nginx     # Artifact Hub
 
 ```bash
 # Install
-helm install my-release ingress-nginx/ingress-nginx \
-  --namespace ingress-nginx \
+helm install my-release cert-manager/cert-manager \
+  --namespace cert-manager \
   --create-namespace \
-  --version 4.10.0 \
+  --version v1.21.3 \
   --values    values.yaml \
-  --set       controller.replicaCount=2
+  --set       crds.enabled=true
 
-# Upgrade (or install if missing)
-helm upgrade --install my-release ingress-nginx/ingress-nginx \
-  --namespace ingress-nginx \
+# Upgrade (or install if missing) - Helm 4 renamed --atomic to --rollback-on-failure
+helm upgrade --install my-release cert-manager/cert-manager \
+  --namespace cert-manager \
   --create-namespace \
   --values    values.yaml \
-  --atomic \
+  --rollback-on-failure \
   --timeout   5m0s \
   --wait
 
 # Diff before upgrade (requires helm-diff plugin)
-helm diff upgrade my-release ingress-nginx/ingress-nginx --values values.yaml
+helm diff upgrade my-release cert-manager/cert-manager -n cert-manager --values values.yaml
 
 # Status / history
-helm status   my-release -n ingress-nginx
-helm history  my-release -n ingress-nginx
+helm status   my-release -n cert-manager
+helm history  my-release -n cert-manager
 
 # Rollback
-helm rollback my-release 2 -n ingress-nginx
+helm rollback my-release 2 -n cert-manager
 
 # Uninstall
-helm uninstall my-release -n ingress-nginx
+helm uninstall my-release -n cert-manager
 
 # List all releases
 helm list -A
-helm list -n ingress-nginx
+helm list -n cert-manager
 
 # Show chart values / README
-helm show values  ingress-nginx/ingress-nginx
-helm show readme  ingress-nginx/ingress-nginx
-helm show chart   ingress-nginx/ingress-nginx
+helm show values  cert-manager/cert-manager
+helm show readme  cert-manager/cert-manager
+helm show chart   cert-manager/cert-manager
 ```
 
 ### Render templates (dry-run)
 
 ```bash
 # Render to stdout
-helm template my-release ingress-nginx/ingress-nginx --values values.yaml
+helm template my-release cert-manager/cert-manager --values values.yaml
 
 # Render and apply (GitOps pattern)
 helm template my-release ./charts/my-app --values values.prod.yaml | kubectl apply -f -
@@ -1145,9 +1181,11 @@ spec:
 ### Useful Helm plugins
 
 ```bash
-helm plugin install https://github.com/databus23/helm-diff
-helm plugin install https://github.com/jkroepke/helm-secrets
-helm plugin install https://github.com/quintush/helm-unittest
+# Helm 4 verifies plugin signatures by default, and git URLs can't be verified - pass
+# --verify=false for git sources, or install a signed release tarball (.tgz + .prov) instead
+helm plugin install https://github.com/databus23/helm-diff --verify=false
+helm plugin install https://github.com/jkroepke/helm-secrets --verify=false
+helm plugin install https://github.com/helm-unittest/helm-unittest --verify=false
 ```
 
 > **See also:** [Azure - AKS](/docs/cheatsheets/azure-cheatsheet) for cluster provisioning and Day-2 operations. [AWS - EKS](/docs/cheatsheets/aws-cheatsheet) for EKS-specific kubeconfig and access patterns.
@@ -1225,7 +1263,8 @@ Scanning tells you what is *in* an image; signing proves *who built it* and that
 
 ```bash
 # Keyless sign in CI - identity comes from the OIDC token, no key material to manage
-cosign sign myregistry.io/my-app@sha256:<digest>
+# (--yes skips the interactive transparency-log confirmation)
+cosign sign --yes myregistry.io/my-app@sha256:<digest>
 
 # Verify, pinning the expected signer identity and issuer (do this at deploy time)
 cosign verify myregistry.io/my-app@sha256:<digest> \
@@ -1233,8 +1272,11 @@ cosign verify myregistry.io/my-app@sha256:<digest> \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com
 
 # Attach an SBOM as a signed attestation, then verify it
-cosign attest --predicate sbom.spdx.json --type spdxjson myregistry.io/my-app@sha256:<digest>
-cosign verify-attestation --type spdxjson myregistry.io/my-app@sha256:<digest>
+cosign attest --yes --predicate sbom.spdx.json --type spdxjson myregistry.io/my-app@sha256:<digest>
+cosign verify-attestation --type spdxjson \
+  --certificate-identity-regexp '^https://github.com/my-org/.+' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+  myregistry.io/my-app@sha256:<digest>
 
 # Key-based signing (when OIDC is not available) - keep the private key in a KMS / Key Vault
 cosign generate-key-pair
@@ -1303,29 +1345,30 @@ metadata:
   name: my-app
   namespace: my-namespace
 spec:
+  selector:
+    matchLabels:
+      app: my-app
   template:
     metadata:
       labels:
-        azure.workload.identity/use: "true"   # inject OIDC token
+        app: my-app
+        azure.workload.identity/use: "true"   # webhook injects the projected token + AZURE_* env vars
     spec:
       serviceAccountName: my-sa
       containers:
         - name: my-app
           image: myregistry.io/my-app:latest
-          env:
-            - name: AZURE_CLIENT_ID
-              valueFrom:
-                fieldRef:
-                  fieldPath: metadata.annotations['azure.workload.identity/client-id']
+          # No env block needed: the webhook sets AZURE_CLIENT_ID (from the service account
+          # annotation), AZURE_TENANT_ID, AZURE_FEDERATED_TOKEN_FILE and AZURE_AUTHORITY_HOST
 ```
 
-### Cluster access entries (replaces aws-auth ConfigMap - AKS equivalent: Azure RBAC)
+### Cluster access with Azure RBAC (the AKS equivalent of EKS access entries)
 
 ```bash
 # Enable Azure RBAC for Kubernetes
 az aks update -n aks-myapp-prod -g rg-myapp-prod-uksouth --enable-azure-rbac
 
-# Grant cluster access to a user
+# Let a user fetch kubeconfig (pair with an "Azure Kubernetes Service RBAC Reader/Writer" role for in-cluster rights)
 az role assignment create \
   --role "Azure Kubernetes Service Cluster User Role" \
   --assignee user@example.com \
@@ -1394,7 +1437,7 @@ kubectl annotate pod my-pod my-annotation=value -n my-namespace
 - ⚠️ **Using `:latest` tag in production** - non-deterministic; a new pull can silently change behaviour. Pin to a specific version tag or digest (`image@sha256:...`).
 - 🚨 **Running containers as root** - unnecessary privilege; use `USER nobody` in Dockerfile and `runAsNonRoot: true` in pod spec. Most apps do not need root.
 - ⚠️ **No resource `requests`/`limits` in Kubernetes** - without `requests`, a container can be scheduled on an overloaded node; without `limits`, it can OOM the node. Always set both.
-- 🚨 **Storing sensitive values in `ConfigMap`** - ConfigMaps are not encrypted at rest or in etcd. Use `Secret` objects for credentials, and consider an external secrets operator (ESO, Vault Agent) for production.
+- 🚨 **Storing sensitive values in `ConfigMap`** - ConfigMaps are plain text to anyone who can read them and are never treated as sensitive. Use `Secret` objects (separate RBAC, and encrypted at rest when the cluster enables it), and consider an external secrets operator (ESO, Vault Agent) for production.
 - 🚨 **`docker system prune -af --volumes` on a shared host** - irreversibly destroys all stopped containers, images, and volumes, including ones used by other projects or users on the same machine.
 - ⚠️ **`kubectl delete pod --force --grace-period=0` as a routine fix** - bypasses graceful shutdown; the underlying cause (disk pressure, node issue, stuck finalizer) still needs investigation. Use this only for truly stuck pods.
 - ⚠️ **No `readinessProbe`** - without it, Kubernetes routes traffic to a pod immediately on startup, before the app is ready to serve. Always define readiness (and liveness) probes.

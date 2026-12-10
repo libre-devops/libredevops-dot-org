@@ -7,9 +7,9 @@ description: GitLab CI/CD platform engineering reference - .gitlab-ci.yml syntax
 
 GitLab CI/CD reference for platform and DevOps engineers. Covers `.gitlab-ci.yml` structure, stages and the `needs` DAG, `rules`/`workflow` flow control, CI/CD variables and masking, OIDC `id_tokens` and Vault-backed `secrets`, includes/extends/components, runners and executors, Docker-in-Docker, caching and artifacts, environments and protected deployments, and the security hardening production pipelines need.
 
-> **Versions:** GitLab 17.x (GitLab.com and self-managed). Pipelines live in `.gitlab-ci.yml` at the repo root. `rules` supersedes the legacy `only`/`except`. Examples assume the `docker` executor on a Linux runner unless noted. Security guidance reflects current GitLab recommendations - **mask and protect secret variables**, **scope the `CI_JOB_TOKEN`**, and **pin images by digest**.
+> **Versions:** GitLab 18.x / 19.x (GitLab.com and self-managed; 19.6 is current as of December 2026). Pipelines live in `.gitlab-ci.yml` at the repo root. `rules` supersedes the legacy `only`/`except`. Examples assume the `docker` executor on a Linux runner unless noted. Security guidance reflects current GitLab recommendations - **mask and protect secret variables**, **scope the `CI_JOB_TOKEN`**, and **pin images by digest**.
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -40,13 +40,13 @@ glab ci status                           # status of the current branch's pipeli
 glab ci list                             # recent pipelines
 glab ci trace                            # live-tail the running job's log
 glab ci retry <job-id>                   # or: glab ci cancel
-glab ci artifact main build              # download artifacts from <ref> <job>
+glab job artifact main build             # download artifacts from <ref> <job> (was glab ci artifact)
 ```
 
 ### Manage CI/CD variables
 
 ```bash
-glab variable set AZURE_CLIENT_ID --masked --protected   # value read from stdin / prompt
+glab variable set AZURE_CLIENT_ID --masked --protected   # value read from stdin (keeps it out of shell history)
 glab variable list
 glab variable get AZURE_CLIENT_ID
 ```
@@ -81,7 +81,7 @@ unit-test:
 
 ```yaml
 default:
-  image: alpine:3.20
+  image: alpine:3.24
   before_script:
     - apk add --no-cache curl          # runs before every job's script
   after_script:
@@ -218,10 +218,10 @@ deploy:
       aud: https://vault.example.com
   secrets:
     DB_PASSWORD:
-      vault: ops/data/db/password@secrets      # path@mount
+      vault: production/db/password@ops        # <path>/<field>@<engine mount> -> ops/data/production/db, field password
       token: $VAULT_ID_TOKEN
   script:
-    - echo "fetched into $DB_PASSWORD (masked)"
+    - ./migrate.sh --password-file "$DB_PASSWORD"   # file-type by default: the variable holds a path (file: false for the value)
 ```
 
 > ✅ Scope the federated credential on the cloud/Vault side to a **specific project, ref, and environment** (GitLab JWT claims `project_path`, `ref`, `ref_type`, `environment`). A wildcard subject lets any branch or fork assume the identity. `secrets:` also supports `azure_key_vault` and `gcp_secret_manager`.
@@ -266,7 +266,7 @@ trigger-tests:
   trigger:
     include:
       - local: '/.ci/tests.yml'
-    strategy: depend                   # parent job mirrors the child's status (wait + propagate failure)
+    strategy: mirror                   # wait and mirror the child's status exactly (18.2+; replaces depend)
 
 # Multi-project: kick off a downstream project's pipeline
 deploy-downstream:
@@ -311,9 +311,9 @@ integration-test:
   script: npm run test:integration
 
 build-image:
-  image: docker:27
+  image: docker:29
   services:
-    - docker:27-dind                   # Docker daemon as a service
+    - docker:29-dind                   # Docker daemon as a service
   variables:
     DOCKER_TLS_CERTDIR: '/certs'       # keep TLS on between client and daemon
   script:
@@ -322,7 +322,7 @@ build-image:
     - docker push "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHORT_SHA"
 ```
 
-> ✅ Authenticate to the built-in registry with the predefined `CI_REGISTRY_USER`/`CI_REGISTRY_PASSWORD` (a scoped job token), not a personal token. Prefer a daemonless builder (`kaniko`, `buildah`) over privileged DinD where your runner security policy forbids `--privileged`.
+> ✅ Authenticate to the built-in registry with the predefined `CI_REGISTRY_USER`/`CI_REGISTRY_PASSWORD` (a scoped job token), not a personal token. Prefer a daemonless builder (`buildah`, rootless BuildKit) over privileged DinD where your runner security policy forbids `--privileged` - the original `kaniko` project is no longer maintained.
 
 ---
 
@@ -380,7 +380,7 @@ deploy-prod:
 
 > ✅ **Mask and protect** every secret CI/CD variable. Protected variables are withheld from fork MRs and non-protected branches, which is what stops untrusted pipelines from reading production credentials.
 
-> ✅ **Scope the `CI_JOB_TOKEN`.** In **Settings → CI/CD → Token Access**, limit which projects may use this project's job token. An unscoped job token is a lateral-movement path across your projects.
+> ✅ **Scope the `CI_JOB_TOKEN`.** In **Settings → CI/CD → Job token permissions**, keep the **CI/CD job token allowlist** limited to the projects and groups that genuinely need to reach this project (the allowlist is on by default for new projects and enforced instance-wide by default since GitLab 18.0). An unscoped job token is a lateral-movement path across your projects.
 
 > ✅ **Pin images by digest** in production jobs - a tag is mutable:
 
@@ -401,27 +401,35 @@ include:
   - template: Jobs/Container-Scanning.gitlab-ci.yml
 ```
 
-> ✅ **Compliance pipelines** (Ultimate): a compliance framework can force a required pipeline (e.g. mandatory scans, segregation of duties) onto labelled projects, so teams cannot opt out by editing their own `.gitlab-ci.yml`.
+> ✅ **Pipeline execution policies** (Ultimate): a security policy can inject required jobs (e.g. mandatory scans, segregation of duties) into every pipeline of the projects it targets, so teams cannot opt out by editing their own `.gitlab-ci.yml`. They replace **compliance pipelines**, which are deprecated and due for removal in GitLab 20.0.
 
 ---
 
 ## Terraform
 
-Two distinct uses: **running** Terraform in a pipeline against a GitLab-managed state backend, and **managing GitLab itself** with the `gitlabhq/gitlab` provider.
+Two distinct uses: **running** Terraform or OpenTofu in a pipeline against a GitLab-managed state backend, and **managing GitLab itself** with the `gitlabhq/gitlab` provider.
 
 ### GitLab-managed state + OIDC to Azure ✅
 
 GitLab hosts the state in an HTTP backend it manages per project; authenticate to Azure with an `id_token`, no stored secret.
 
+> ⚠️ GitLab removed the Terraform CI/CD templates (`Terraform/Base.gitlab-ci.yml` and friends) and the `gitlab-terraform` image in GitLab 18.0. The supported path is the **OpenTofu CI/CD component** below. To keep the `terraform` binary, maintain your own image and templates and point `backend "http"` at `${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/terraform/state/<name>`.
+
 ```yaml
 include:
-  - template: Terraform/Base.gitlab-ci.yml   # provides the gitlab-terraform helper image
+  - component: $CI_SERVER_FQDN/components/opentofu/validate-plan-apply@5.3.0
+    inputs:
+      version: 5.3.0                     # must match the @version above
+      opentofu_version: 1.13.11
+      root_dir: infra/
+      state_name: production             # GitLab-managed state name (also the environment name)
+      auto_define_backend: true          # adds the `backend "http" {}` block for you
+      enable_id_tokens: true
 
-variables:
-  TF_STATE_NAME: prod                          # GitLab-managed state file name
-  TF_ROOT: ${CI_PROJECT_DIR}/infra
+stages: [validate, build, deploy]
 
-.azure_oidc: &azure_oidc
+# The component builds every tofu job on this hidden job: OIDC to Azure, no stored secret
+.gitlab-tofu:id_tokens:
   id_tokens:
     ARM_OIDC_TOKEN:
       aud: api://AzureADTokenExchange
@@ -430,26 +438,9 @@ variables:
     ARM_CLIENT_ID: $AZURE_CLIENT_ID
     ARM_TENANT_ID: $AZURE_TENANT_ID
     ARM_SUBSCRIPTION_ID: $AZURE_SUBSCRIPTION_ID
-
-plan:
-  <<: *azure_oidc
-  stage: build
-  script:
-    - gitlab-terraform plan
-    - gitlab-terraform plan-json
-  artifacts:
-    reports:
-      terraform: ${TF_ROOT}/plan.json          # renders the plan summary in the MR
-
-apply:
-  <<: *azure_oidc
-  stage: deploy
-  script: gitlab-terraform apply
-  environment: { name: production }
-  rules:
-    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
-      when: manual
 ```
+
+The `plan` job publishes a `terraform` report so the plan summary renders in the MR, and `apply` runs as a manual job on the default branch only.
 
 ### Manage GitLab with the `gitlabhq/gitlab` provider
 
@@ -458,7 +449,7 @@ terraform {
   required_providers {
     gitlab = {
       source  = "gitlabhq/gitlab"
-      version = "~> 17.0"
+      version = "~> 19.0"
     }
   }
 }
@@ -470,8 +461,15 @@ resource "gitlab_project" "app" {
   name             = "app"
   namespace_id     = var.group_id
   visibility_level = "private"
-  # Limit which projects this project's CI job token can reach
+  # Only maintainers can cancel pipelines and jobs (Premium+)
   ci_restrict_pipeline_cancellation_role = "maintainer"
+}
+
+# CI/CD job token allowlist: no other project's job token can reach this one
+resource "gitlab_project_job_token_scopes" "app" {
+  project            = gitlab_project.app.id
+  enabled            = true
+  target_project_ids = []
 }
 
 # Masked + protected CI/CD variable, managed and auditable
@@ -485,10 +483,10 @@ resource "gitlab_project_variable" "azure_client_id" {
 
 # Protected production branch with approval rules upstream
 resource "gitlab_branch_protection" "main" {
-  project                = gitlab_project.app.id
-  branch                 = "main"
-  push_access_level      = "no one"     # changes only via MR
-  merge_access_level     = "maintainer"
+  project            = gitlab_project.app.id
+  branch             = "main"
+  push_access_level  = "no one" # changes only via MR
+  merge_access_level = "maintainer"
 }
 ```
 
@@ -502,7 +500,7 @@ resource "gitlab_branch_protection" "main" {
 
 - 🚨 **Unprotected secrets exposed to fork MRs** - a non-protected variable is handed to pipelines from forks, so a malicious MR can exfiltrate it. Mark every credential **Protected** so it is withheld from non-protected refs.
 
-- 🚨 **Unscoped `CI_JOB_TOKEN`** - leaving token access open lets any project that triggers yours reach across to others. Restrict the token's project allowlist.
+- 🚨 **Unscoped `CI_JOB_TOKEN`** - setting job token access to "All groups and projects" lets any project's pipeline reach across into yours. Keep the CI/CD job token allowlist on and minimal.
 
 - 🚨 **`include: project` without a pinned `ref`** - it tracks the default branch, so an upstream change silently rewrites your pipeline. Pin to a tag or SHA; prefer versioned CI/CD Components.
 
@@ -524,12 +522,13 @@ resource "gitlab_branch_protection" "main" {
 
 ## References
 
-- [`.gitlab-ci.yml` keyword reference](https://docs.gitlab.com/ee/ci/yaml/) - authoritative syntax
-- [CI/CD `rules` and `workflow`](https://docs.gitlab.com/ee/ci/yaml/#rules) - flow control
-- [OIDC / ID tokens with cloud providers](https://docs.gitlab.com/ee/ci/secrets/id_token_authentication.html) - federated auth
-- [Vault and external secrets (`secrets:`)](https://docs.gitlab.com/ee/ci/secrets/) - secret managers
-- [CI/CD variables and masking](https://docs.gitlab.com/ee/ci/variables/) - protected/masked/file vars
-- [CI/CD Components](https://docs.gitlab.com/ee/ci/components/) - versioned reusable pipeline units
-- [Pipeline security and the job token](https://docs.gitlab.com/ee/ci/jobs/ci_job_token.html) - `CI_JOB_TOKEN` scoping
-- [GitLab-managed Terraform state](https://docs.gitlab.com/ee/user/infrastructure/iac/terraform_state.html) - HTTP backend + `gitlab-terraform`
+- [`.gitlab-ci.yml` keyword reference](https://docs.gitlab.com/ci/yaml/) - authoritative syntax
+- [CI/CD `rules` and `workflow`](https://docs.gitlab.com/ci/yaml/#rules) - flow control
+- [OIDC / ID tokens with cloud providers](https://docs.gitlab.com/ci/secrets/id_token_authentication/) - federated auth
+- [Vault and external secrets (`secrets:`)](https://docs.gitlab.com/ci/secrets/) - secret managers
+- [CI/CD variables and masking](https://docs.gitlab.com/ci/variables/) - protected/masked/file vars
+- [CI/CD Components](https://docs.gitlab.com/ci/components/) - versioned reusable pipeline units
+- [Pipeline security and the job token](https://docs.gitlab.com/ci/jobs/ci_job_token/) - `CI_JOB_TOKEN` scoping
+- [GitLab-managed Terraform state](https://docs.gitlab.com/user/infrastructure/iac/terraform_state/) - HTTP backend
+- [OpenTofu CI/CD component](https://gitlab.com/components/opentofu) - validate/plan/apply jobs against GitLab-managed state
 - [GitLab Cheatsheet companions](/docs/cheatsheets/github-actions-cheatsheet) - GitHub Actions and [Azure DevOps](/docs/cheatsheets/azure-devops-cheatsheet)

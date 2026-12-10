@@ -9,7 +9,7 @@ Advanced AWS reference for platform and DevOps engineers. Covers CLI patterns, I
 
 > **Versions:** AWS CLI v2 / boto3 1.34+ / CDK v2. CLI v1 behaviour differs significantly on auto-pagination and `--cli-binary-format`. Examples target `eu-west-2` as default region - adjust as needed.
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -54,19 +54,28 @@ source_profile = default          # assume role from default credentials
 ### AWS SSO / IAM Identity Center ✅ Current preferred auth pattern for human access (as of 2026)
 
 ```bash
-# One-time setup
+# One-time setup - give the wizard an SSO session name so it writes the refreshable format
 aws configure sso
 
-# ~/.aws/config entry (can also write manually)
+# ~/.aws/config entries (can also write manually)
 # [profile my-sso]
-# sso_start_url  = https://my-org.awsapps.com/start
-# sso_region     = eu-west-2
+# sso_session    = my-org
 # sso_account_id = 123456789012
 # sso_role_name  = AdministratorAccess
 # region         = eu-west-2
+#
+# [sso-session my-org]
+# sso_start_url           = https://my-org.awsapps.com/start
+# sso_region              = eu-west-2
+# sso_registration_scopes = sso:account:access
+#
+# The older all-in-the-profile form (sso_start_url inside [profile ...]) still works but
+# can't refresh tokens automatically.
 
-# Log in - opens browser, caches token for 8 hours
+# Log in - opens a browser (PKCE since CLI 2.22; add --use-device-code on a headless host).
+# The session lasts as long as the Identity Center session duration (8 hours by default).
 aws sso login --profile my-sso
+aws sso login --sso-session my-org     # one login for every profile that shares the session
 
 # Log out
 aws sso logout
@@ -79,7 +88,7 @@ aws s3 ls --profile my-sso
 
 ```bash
 # Export temporary credentials into the current shell
-eval $(aws sts assume-role \
+eval "$(aws sts assume-role \
   --role-arn arn:aws:iam::123456789012:role/DeployRole \
   --role-session-name deploy-$(date +%s) \
   --query 'Credentials' \
@@ -87,7 +96,7 @@ eval $(aws sts assume-role \
   | jq -r '@sh "
       export AWS_ACCESS_KEY_ID=\(.AccessKeyId)
       export AWS_SECRET_ACCESS_KEY=\(.SecretAccessKey)
-      export AWS_SESSION_TOKEN=\(.SessionToken)"')
+      export AWS_SESSION_TOKEN=\(.SessionToken)"')"
 
 # Verify
 aws sts get-caller-identity
@@ -116,7 +125,7 @@ export AWS_SECRET_ACCESS_KEY=...
 export AWS_SESSION_TOKEN=...        # required when using temporary credentials
 ```
 
-Priority order: CLI flags > env vars > `~/.aws/credentials` > IAM instance profile
+Priority order (simplified): CLI flags > env vars > the profile's settings (assume role, SSO, `~/.aws/credentials`) > container credentials > EC2 instance profile
 
 ### Who am I?
 
@@ -178,8 +187,9 @@ AWS CLI v2 auto-paginates. Override with:
 --page-size 50                         # items per API call (reduces throttling)
 --max-items 200                        # total items returned
 
-# Manual token-based pagination
-aws s3api list-objects-v2 --bucket my-bucket --max-keys 100 --starting-token <token>
+# Manual token-based pagination - --max-items returns a NextToken; pass it back as --starting-token
+aws s3api list-objects-v2 --bucket my-bucket --max-items 100
+aws s3api list-objects-v2 --bucket my-bucket --max-items 100 --starting-token "$NEXT_TOKEN"
 ```
 
 ### Wait - block until a condition is met
@@ -214,10 +224,10 @@ aws s3 ls --endpoint-url http://localhost:4566
 # Format JSON output with jq
 aws ec2 describe-instances | jq '.Reservations[].Instances[] | {id: .InstanceId, state: .State.Name, ip: .PrivateIpAddress}'
 
-# Find untagged resources
+# Find instances missing an Environment tag (the Tagging API only lists resources that have,
+# or once had, at least one tag - see "Find untagged EC2 instances" below for the rest)
 aws resourcegroupstaggingapi get-resources \
   --resource-type-filters ec2:instance \
-  --tag-filters Key=Environment \
   --query 'ResourceTagMappingList[?Tags[?Key==`Environment`]==`[]`].ResourceARN' \
   --output text
 ```
@@ -374,11 +384,11 @@ aws iam list-role-policies --role-name MyRole   # inline
 #### GitHub Actions - OIDC federated identity ✅ Current preferred CI/CD auth pattern (as of 2026)
 
 ```bash
-# 1. Create the OIDC provider (once per account)
+# 1. Create the OIDC provider (once per account). --thumbprint-list is optional: IAM
+#    validates GitHub's OIDC endpoint against its own trusted CA library
 aws iam create-open-id-connect-provider \
   --url https://token.actions.githubusercontent.com \
-  --client-id-list sts.amazonaws.com \
-  --thumbprint-list 6938fd4d98bab03faadb97b34396831e3780aea1
+  --client-id-list sts.amazonaws.com
 ```
 
 Trust policy for the role:
@@ -397,12 +407,17 @@ Trust policy for the role:
         "token.actions.githubusercontent.com:aud": "sts.amazonaws.com"
       },
       "StringLike": {
-        "token.actions.githubusercontent.com:sub": "repo:myorg/myrepo:*"
+        "token.actions.githubusercontent.com:sub": [
+          "repo:myorg/myrepo:*",
+          "repo:myorg@123456/myrepo@456789:*"
+        ]
       }
     }
   }]
 }
 ```
+
+Repositories created, renamed or transferred on github.com after 15 July 2026 get GitHub's immutable `sub` format, `repo:OWNER@OWNER-ID/REPO@REPO-ID:...`, so a name-only pattern stops matching them. Use the numeric IDs for those repositories, or list both forms (as above) while migrating. Narrow `:*` to a branch or environment (`:ref:refs/heads/main`, `:environment:prod`) for deploy roles.
 
 GitHub Actions workflow:
 
@@ -415,9 +430,9 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v6
         with:
           role-to-assume: arn:aws:iam::123456789012:role/GitHubActionsRole
           aws-region: eu-west-2
@@ -493,15 +508,16 @@ aws s3api list-object-versions --bucket my-bucket --prefix path/to/file.txt
 # Get a specific version
 aws s3api get-object --bucket my-bucket --key file.txt --version-id "VERSION_ID" output.txt
 
-# Server-side encryption - enforce AES-256
+# Default encryption - S3 already applies SSE-S3 (AES-256) to new objects since January 2023;
+# set SSE-KMS when you need your own key, key policy and CloudTrail audit of key use
 aws s3api put-bucket-encryption --bucket my-bucket --server-side-encryption-configuration '{
   "Rules": [{
-    "ApplyServerSideEncryptionByDefault": { "SSEAlgorithm": "AES256" },
+    "ApplyServerSideEncryptionByDefault": { "SSEAlgorithm": "aws:kms", "KMSMasterKeyID": "alias/my-key" },
     "BucketKeyEnabled": true
   }]
 }'
 
-# Block all public access 🔐 - enable on every bucket unless explicitly serving public content
+# Block all public access 🔐 - on by default for new buckets since April 2023; keep it on unless explicitly serving public content
 aws s3api put-public-access-block --bucket my-bucket \
   --public-access-block-configuration "BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true"
 
@@ -543,13 +559,15 @@ aws s3 presign s3://my-bucket/my-file.zip --expires-in 3600
 
 ### S3 Select - query object contents with SQL
 
+> ⚠️ S3 Select has been closed to new customers since 25 July 2024 - accounts that weren't already using it get an error. Use Amazon Athena (or download and filter client-side) instead; existing customers can keep using the command below.
+
 ```bash
 aws s3api select-object-content \
   --bucket my-bucket \
   --key data/records.csv \
   --expression "SELECT * FROM S3Object WHERE _4 = 'prod'" \
   --expression-type SQL \
-  --input-serialization '{"CSV":{"FileHeaderInfo":"USE"}}' \
+  --input-serialization '{"CSV":{"FileHeaderInfo":"IGNORE"}}' \
   --output-serialization '{"CSV":{}}' \
   /dev/stdout
 ```
@@ -855,6 +873,17 @@ aws lambda create-function-url-config \
   --function-name my-function \
   --auth-type NONE            # or AWS_IAM for authenticated access
 
+# With NONE, the CLI doesn't add the public resource policy for you. New function URLs
+# (since October 2025) need both statements below, added as separate calls
+aws lambda add-permission --function-name my-function \
+  --statement-id UrlPolicyInvokeURL \
+  --action lambda:InvokeFunctionUrl --principal '*' \
+  --function-url-auth-type NONE
+aws lambda add-permission --function-name my-function \
+  --statement-id UrlPolicyInvokeFunction \
+  --action lambda:InvokeFunction --principal '*' \
+  --invoked-via-function-url
+
 aws lambda get-function-url-config --function-name my-function
 ```
 
@@ -893,9 +922,11 @@ aws eks update-nodegroup-config \
   --nodegroup-name my-ng \
   --scaling-config minSize=2,maxSize=10,desiredSize=4
 
-# Add-ons
+# Add-ons (the versions below are examples - list the valid ones for your cluster version first)
 aws eks list-addons --cluster-name my-cluster
 aws eks describe-addon --cluster-name my-cluster --addon-name vpc-cni
+aws eks describe-addon-versions --addon-name vpc-cni --kubernetes-version 1.35 \
+  --query 'addons[0].addonVersions[*].addonVersion' --output text
 
 aws eks create-addon \
   --cluster-name my-cluster \
@@ -915,7 +946,19 @@ aws eks create-fargate-profile \
   --pod-execution-role-arn arn:aws:iam::123456789012:role/FargatePodRole \
   --selectors 'namespace=kube-system' 'namespace=default'
 
-# Access entries (EKS RBAC for IAM - replaces aws-auth ConfigMap)
+# EKS Pod Identity - AWS's recommended pod-to-AWS auth (no OIDC provider; role reusable across clusters).
+# Needs the eks-pod-identity-agent add-on; the role trusts pods.eks.amazonaws.com
+aws eks create-addon --cluster-name my-cluster --addon-name eks-pod-identity-agent
+aws eks create-pod-identity-association \
+  --cluster-name my-cluster \
+  --namespace my-namespace \
+  --service-account my-sa \
+  --role-arn arn:aws:iam::123456789012:role/MyPodRole
+
+# Access entries (EKS RBAC for IAM - replaces the deprecated aws-auth ConfigMap).
+# Switch the cluster to API auth first; the change is one-way (CONFIG_MAP -> API_AND_CONFIG_MAP -> API)
+aws eks update-cluster-config --name my-cluster --access-config authenticationMode=API_AND_CONFIG_MAP
+
 aws eks create-access-entry \
   --cluster-name my-cluster \
   --principal-arn arn:aws:iam::123456789012:role/DevRole \
@@ -942,8 +985,12 @@ aws ecr get-login-password --region eu-west-2 \
 # Create repository
 aws ecr create-repository \
   --repository-name my-app \
-  --image-scanning-configuration scanOnPush=true \
   --encryption-configuration encryptionType=AES256
+
+# Scan on push - configure it once at registry level (repository-level scanOnPush is deprecated)
+aws ecr put-registry-scanning-configuration \
+  --scan-type BASIC \
+  --rules '[{"scanFrequency":"SCAN_ON_PUSH","repositoryFilters":[{"filter":"*","filterType":"WILDCARD"}]}]'
 
 # Tag and push
 docker tag my-app:latest 123456789012.dkr.ecr.eu-west-2.amazonaws.com/my-app:latest
@@ -960,11 +1007,12 @@ aws ecr describe-image-scan-findings \
   --repository-name my-app \
   --image-id imageTag=latest
 
-# Delete untagged images (cleanup)
-aws ecr list-images --repository-name my-app \
+# Delete untagged images (cleanup) - batch-delete-image takes at most 100 IDs per call
+UNTAGGED=$(aws ecr list-images --repository-name my-app \
   --filter tagStatus=UNTAGGED \
-  --query 'imageIds[*]' \
-  | xargs -I{} aws ecr batch-delete-image --repository-name my-app --image-ids {}
+  --max-items 100 \
+  --query 'imageIds[*]' --output json)
+[ "$UNTAGGED" != "[]" ] && aws ecr batch-delete-image --repository-name my-app --image-ids "$UNTAGGED"
 
 # Lifecycle policy - keep last 10 tagged images
 aws ecr put-lifecycle-policy \
@@ -1046,7 +1094,7 @@ aws secretsmanager get-secret-value \
   --output text \
   | jq -r '.password'
 
-# Update / rotate
+# Store a new value (for managed rotation use: aws secretsmanager rotate-secret)
 aws secretsmanager put-secret-value \
   --secret-id /myapp/prod/db-credentials \
   --secret-string '{"username":"admin","password":"newpassword"}'
@@ -1154,9 +1202,9 @@ QUERY_ID=$(aws logs start-query \
 aws logs get-query-results --query-id $QUERY_ID
 
 # Common Insights queries:
-# Error rate by minute:
-#   stats count(*) as errors by bin(1m)
-#   | filter @message like /ERROR/
+# Error rate by minute (filter before stats - @message is gone after aggregation):
+#   filter @message like /ERROR/
+#   | stats count(*) as errors by bin(1m)
 
 # Lambda cold starts:
 #   filter @message like /Init Duration/
@@ -1392,6 +1440,10 @@ aws budgets create-budget \
     {
       "Notification": {"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":80},
       "Subscribers": [{"SubscriptionType":"EMAIL","Address":"ops@example.com"}]
+    },
+    {
+      "Notification": {"NotificationType":"ACTUAL","ComparisonOperator":"GREATER_THAN","Threshold":100},
+      "Subscribers": [{"SubscriptionType":"EMAIL","Address":"ops@example.com"}]
     }
   ]'
 ```
@@ -1413,7 +1465,7 @@ aws resourcegroupstaggingapi get-resources \
 
 ```bash
 aws ec2 describe-instances \
-  --query 'Reservations[*].Instances[?!Tags || !Tags[?Key==`Environment`]].[InstanceId,PrivateIpAddress]' \
+  --query 'Reservations[*].Instances[?!(Tags[?Key==`Environment`])].[InstanceId,PrivateIpAddress]' \
   --output table
 ```
 
@@ -1461,7 +1513,8 @@ watch_stack() {
       --query 'Stacks[0].StackStatus' \
       --output text 2>/dev/null)
     echo "$(date +%T)  $stack  $status"
-    [[ "$status" == *"COMPLETE"* || "$status" == *"FAILED"* || "$status" == *"ROLLBACK"* ]] && break
+    # stop on any terminal state (or if the stack has gone); *_IN_PROGRESS means keep waiting
+    [[ "$status" != *_IN_PROGRESS ]] && break
     sleep 10
   done
 }

@@ -74,6 +74,8 @@ components/                 # Shared React components
   navbar-toggle.tsx         # Toggle to hide/show site header in docs reading mode
   navbar.tsx                # Site header with nav links and social icons
   print-button.tsx          # Print/export-to-PDF button for cheatsheets
+  security-tables.tsx       # Searchable Defender XDR / Sentinel table reference (client component)
+  security-tables-data.ts   # Table data for the Defender XDR / Sentinel reference
   scroll-nav.tsx            # Floating scroll-to-top/section helper on long pages
   social-links.tsx          # Social icon strip (config-driven)
   standards-band.tsx        # Homepage band; auto-discovers *-standards docs
@@ -81,13 +83,15 @@ components/                 # Shared React components
   theme-toggle.tsx          # Dark/light toggle button
 
 content/docs/               # MDX content rendered by Nextra
-  cheatsheets/              # 23 cheatsheets: AI, Ansible, AWS, Azure, Azure DevOps,
-                            # Bash, Bicep, CLI Utilities, Containers, .NET, Git, GitHub Actions,
-                            # GitLab, Go, KQL, Linux, Nginx, PowerShell, Python, Security,
-                            # Terraform, TypeScript, Windows
-  documents/                # Reference docs: Azure naming convention, plus the
-                            # Libre DevOps standards (Terraform, CI/CD, PowerShell,
-                            # Bash, Python, Azure Logic Apps)
+  cheatsheets/              # 26 cheatsheets: AI, Ansible, AWS, Azure, Azure DevOps,
+                            # Bash, Bicep, CLI Utilities, Containers, Defender XDR,
+                            # Developer Environment, .NET, Git, GitHub Actions, GitLab, Go,
+                            # KQL, Libre DevOps (ldo), Linux, Nginx, PowerShell, Python,
+                            # Security, Terraform, TypeScript, Windows
+  documents/                # Reference docs: Azure naming convention, Defender XDR &
+                            # Sentinel tables, plus the Libre DevOps standards
+                            # (Terraform, CI/CD, PowerShell, Bash, Python, Logging,
+                            # Azure Logic Apps, Copilot agents)
 
 lib/
   site.ts                   # Site config and social links definition

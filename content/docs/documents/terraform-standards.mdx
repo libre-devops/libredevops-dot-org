@@ -11,7 +11,7 @@ An opinionated set of standards for authoring, structuring, testing, and publish
 
 > **Cloud portability:** The examples target **Azure** (the `azurerm`, `azapi`, `azuread`, and `msgraph` providers) because that is our primary platform. The standards themselves are provider-agnostic - file layout, variable and validation patterns, `for_each` over `count`, module design, state separation, testing, and the PR/CI gates apply unchanged to **AWS** (`aws`), **Google Cloud** (`google`), **Kubernetes**, or any other provider. Swap the resources and the provider block to match your target. This is a Terraform standard that uses Azure for its examples, not an "Azure Terraform" standard.
 
-> **Engine portability:** Everything here applies equally to **OpenTofu**, the open-source fork (same HCL, same module and state model, same CLI surface), and to orchestrators layered on top such as **Terragrunt** and **Atmos**. Where a feature is version-gated (for example `import` blocks or `check` blocks), use the equivalent OpenTofu release. Pick whichever engine your organisation has standardised on - the rules do not change.
+> **Engine portability:** Everything here applies equally to **OpenTofu**, the open-source fork (same HCL, same module and state model, same CLI surface), and to orchestrators layered on top such as **Terragrunt** and **Atmos** - except Terraform Stacks, which is an HCP Terraform feature. Where a feature is version-gated (for example `import` blocks or `check` blocks), use the equivalent OpenTofu release. Pick whichever engine your organisation has standardised on - the rules do not change.
 
 > **CI portability:** The pipeline examples use **GitHub Actions**, but the model (fmt and validate and lint and scan, then plan, then a gated apply of the reviewed plan) is identical on **Azure DevOps**, **GitLab CI**, and any other runner. Only the YAML syntax and the OIDC wiring differ.
 
@@ -94,7 +94,7 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = ">= 4.0.0, < 5.0.0"
+      version = ">= 5.0.0, < 6.0.0"
     }
     random = {
       source  = "hashicorp/random"
@@ -139,7 +139,7 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "~> 4.0"
+      version = "~> 5.0"
     }
     azapi = {
       source  = "azure/azapi"
@@ -156,7 +156,7 @@ resource "azurerm_resource_group" "this" {
 
 # New resource only available in azapi - document why
 resource "azapi_resource" "new_service" {
-  # This service is not yet available in the azurerm provider (v4.x)
+  # This service is not yet available in the azurerm provider (v5.x)
   type = "Microsoft.NewService/services@2024-01-01"
   name = "new-service-instance"
   # ...
@@ -180,16 +180,16 @@ terraform {
   required_providers {
     azurerm = {
       source  = "hashicorp/azurerm"
-      version = "~> 4.0"
+      version = "~> 5.0"
     }
     azuread = {
       source  = "hashicorp/azuread"
       version = "~> 3.0"
     }
     msgraph = {
-      # Public preview at time of writing - pin tightly and review before bumping.
+      # Still pre-1.0 (0.x) - pin to a minor release and review before bumping.
       source  = "Microsoft/msgraph"
-      version = "~> 0.1"
+      version = "~> 0.6.0"
     }
   }
 }
@@ -226,26 +226,26 @@ resource "msgraph_resource" "pim_role_setting" {
 
 The `required_version` constraint in `terraform.tf` is the authoritative version declaration - it enforces the correct Terraform version at runtime regardless of what is installed locally. Managing multiple versions across different projects still needs a version manager on the machine itself.
 
-**[tenv](https://github.com/tofuutils/tenv)** is the recommended version manager. It supports Terraform, OpenTofu, Terragrunt, and Atmos in a single tool, reads `.terraform-version` files to auto-switch on directory change, and installs binaries from official HashiCorp releases. Prefer it over the older `tfenv`, which is Terraform-only and no longer actively maintained.
+**[tenv](https://github.com/tofuutils/tenv)** is the recommended version manager. It supports Terraform, OpenTofu, Terragrunt, Terramate, and Atmos in a single tool, reads `.terraform-version` files to auto-switch on directory change, and installs binaries from official HashiCorp releases. Prefer it over the older `tfenv`, which is Terraform-only and no longer actively maintained.
 
 ```bash
 # Install (macOS)
 brew install tenv
 
-# Install (Linux - adjust arch as needed)
+# Install (Linux - releases ship as archives; adjust arch as needed)
 TENV_VERSION=$(curl -s https://api.github.com/repos/tofuutils/tenv/releases/latest | grep tag_name | cut -d'"' -f4)
-curl -Lo /usr/local/bin/tenv \
-    "https://github.com/tofuutils/tenv/releases/download/${TENV_VERSION}/tenv_${TENV_VERSION}_linux_amd64"
-chmod +x /usr/local/bin/tenv
+curl -LO "https://github.com/tofuutils/tenv/releases/download/${TENV_VERSION}/tenv_${TENV_VERSION}_Linux_x86_64.tar.gz"
+tar -xzf "tenv_${TENV_VERSION}_Linux_x86_64.tar.gz"
+sudo install -m 0755 tenv tf tofu terraform terragrunt terramate atmos -t /usr/local/bin
 
 # Install a specific Terraform version
-tenv terraform install 1.9.8
+tenv terraform install 1.17.3
 
 # Pin globally
-tenv terraform use 1.9.8
+tenv terraform use 1.17.3
 
 # Pin to the current directory only (writes .terraform-version)
-tenv terraform use 1.9.8 local
+tenv terraform use 1.17.3 --working-dir
 
 # Auto-detect: reads required_version from terraform.tf and installs if missing
 tenv terraform detect
@@ -255,10 +255,19 @@ Pin the version per-repo by committing a `.terraform-version` file at the repo r
 
 ```
 # .terraform-version
-1.9.8
+1.17.3
 ```
 
-`tenv` reads this file and switches automatically. The `hashicorp/setup-terraform` GitHub Actions action also reads `.terraform-version` automatically - this means the same file pins the version in CI and on developer machines with no extra configuration.
+`tenv` reads this file and switches automatically. The `hashicorp/setup-terraform` GitHub Actions action does **not** read it (its `terraform_version` input defaults to `latest`), so feed the file in explicitly to pin CI and developer machines to the same version:
+
+```yaml
+- id: tfver
+  run: echo "version=$(cat .terraform-version)" >> "$GITHUB_OUTPUT"
+
+- uses: hashicorp/setup-terraform@v4
+  with:
+    terraform_version: ${{ steps.tfver.outputs.version }}
+```
 
 **For HCP Terraform and Terraform Stacks customers:** The workspace or stack configuration controls the Terraform version centrally. Runs that execute in HCP do not need a local version manager - the platform handles version selection. `tenv` remains useful for local `plan` previews and module development outside of HCP runs.
 
@@ -266,7 +275,7 @@ Pin the version per-repo by committing a `.terraform-version` file at the repo r
 
 ### Provider authentication - standardise on OIDC
 
-All CI/CD pipelines must authenticate to Azure using **OIDC (federated identity)** - never a client secret, certificate, or long-lived key. OIDC credentials are ephemeral tokens issued per-job with no secret stored anywhere. ([HashiCorp - OIDC with Azure](https://developer.hashicorp.com/terraform/tutorials/azure/azure-oidc))
+All CI/CD pipelines must authenticate to Azure using **OIDC (federated identity)** - never a client secret, certificate, or long-lived key. OIDC credentials are ephemeral tokens issued per-job with no secret stored anywhere. ([AzureRM provider - Authenticating using OpenID Connect](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/guides/service_principal_oidc))
 
 ```hcl
 # providers.tf - provider config in root module only, never in reusable modules
@@ -287,7 +296,9 @@ ARM_USE_OIDC=true
 ARM_CLIENT_ID=<app-registration-client-id>
 ARM_TENANT_ID=<tenant-id>
 ARM_SUBSCRIPTION_ID=<subscription-id>
-# ARM_OIDC_TOKEN is injected automatically by the runner (GitHub, Azure DevOps)
+# No ARM_OIDC_TOKEN needed - the provider requests the token itself:
+#   GitHub Actions: from ACTIONS_ID_TOKEN_REQUEST_URL/_TOKEN (needs id-token: write)
+#   Azure DevOps:   set ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID and map SYSTEM_ACCESSTOKEN
 ```
 
 **GitHub Actions - federated credential configuration:**
@@ -299,7 +310,7 @@ permissions:
 
 steps:
   - name: Azure login (OIDC - no secrets)
-    uses: azure/login@v2
+    uses: azure/login@v3
     with:
       client-id: ${{ vars.AZURE_CLIENT_ID }}       # non-secret - use vars not secrets
       tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -346,10 +357,9 @@ provider "azurerm" {
       purge_soft_delete_on_destroy    = false
       recover_soft_deleted_key_vaults = true
     }
-    # Prevent accidental VM deletion through the API
+    # VM destroy behaviour - remove the OS disk, but shut the VM down first
     virtual_machine {
       delete_os_disk_on_deletion     = true
-      graceful_shutdown              = false
       skip_shutdown_and_force_delete = false
     }
   }
@@ -380,7 +390,7 @@ The `features {}` block values above are opinionated production defaults. Every 
 
 ### `override.tf` - local development
 
-`override.tf` is a Terraform language feature that merges over the top of existing configuration without modifying any committed file. Terraform processes all `*.override.tf` and `override.tf` files last, so their declarations win over the equivalent blocks in other files. ([HashiCorp - Override files](https://developer.hashicorp.com/terraform/language/files/override))
+`override.tf` is a Terraform language feature that merges over the top of existing configuration without modifying any committed file. Terraform processes `override.tf` and any `*_override.tf` files (plus their `.tf.json` forms) last, so their declarations win over the equivalent blocks in other files. The merge is per argument: anything the override block does not set keeps its committed value. ([HashiCorp - Override files](https://developer.hashicorp.com/terraform/language/files/override))
 
 **`override.tf` must be in `.gitignore`.** It is machine-specific and will cause CI failures or auth errors if committed.
 
@@ -403,12 +413,15 @@ In CI the workspace uses OIDC. Locally, engineers authenticate via `az login` or
 
 provider "azurerm" {
   features {}
-  subscription_id = "00000000-0000-0000-0000-000000000000"  # your dev subscription
-  # use_oidc omitted - azurerm falls back to CLI / environment auth
+  subscription_id = "00000000-0000-0000-0000-000000000000" # your dev subscription
+  # Set explicitly: overrides merge per argument, so omitting use_oidc would keep
+  # the committed use_oidc = true. With OIDC off, azurerm falls back to Azure CLI auth.
+  use_oidc = false
 }
 
 provider "azapi" {
   subscription_id = "00000000-0000-0000-0000-000000000000"
+  use_oidc        = false
 }
 ```
 
@@ -822,7 +835,7 @@ Output everything a caller may reasonably need to chain into another resource:
 
 ## Check Blocks
 
-`check` blocks run assertions after every `apply` and `plan`. A failing check emits a warning but does not abort the apply - making them appropriate for invariants that depend on real runtime state. ([HashiCorp - check blocks](https://developer.hashicorp.com/terraform/language/checks))
+`check` blocks run assertions after every `apply` and `plan`. A failing check emits a warning but does not abort the apply - making them appropriate for invariants that depend on real runtime state. ([HashiCorp - check blocks](https://developer.hashicorp.com/terraform/language/block/check))
 
 ```hcl
 # Verify the deployed Logic App health endpoint responds
@@ -971,7 +984,7 @@ One state file per application component per environment. Resources that change 
 
 #### HCP Terraform (if you have an HCP subscription)
 
-[HCP Terraform](https://cloud.hashicorp.com/products/terraform) is HashiCorp's managed Terraform platform. It provides:
+[HCP Terraform](https://www.hashicorp.com/products/terraform) is HashiCorp's managed Terraform platform. It provides:
 
 - **Remote state** - state stored in HCP, encrypted at rest, with rollback and audit logs
 - **Runs** - VCS-triggered plans and applies with cost estimation, policy enforcement (Sentinel), and approval gates
@@ -1021,7 +1034,7 @@ The configuration declares `required_providers`, the stack `variable`s, the `pro
 required_providers {
   azurerm = {
     source  = "hashicorp/azurerm"
-    version = "~> 4.0"
+    version = "~> 5.0"
   }
 }
 
@@ -1202,7 +1215,7 @@ data "terraform_remote_state" "networking" {
   }
 }
 
-resource "azurerm_app_service_plan" "this" {
+resource "azurerm_service_plan" "this" { # azurerm_app_service_plan was removed in AzureRM 5.0
   name = "plan-${var.environment}"
   # ... reference the remote output
   tags = {
@@ -1221,10 +1234,13 @@ Never use `terraform state pull` + edit + `terraform state push` to split or mer
 
 ### Native terraform test (Terraform 1.6+)
 
-Write `.tftest.hcl` files alongside your module. These test plan-time logic without requiring real infrastructure for unit-level checks. ([HashiCorp - terraform test](https://developer.hashicorp.com/terraform/language/tests))
+Write `.tftest.hcl` files alongside your module. These test plan-time logic without requiring real infrastructure for unit-level checks; add a `mock_provider` block (Terraform 1.7+) so plan-only runs do not need cloud credentials either. ([HashiCorp - terraform test](https://developer.hashicorp.com/terraform/language/tests))
 
 ```hcl
 # tests/defaults.tftest.hcl
+
+# Mocked provider - plan-only runs need no Azure credentials
+mock_provider "azurerm" {}
 
 variables {
   location = "uksouth"
@@ -1270,13 +1286,13 @@ run "invalid_sku_rejected" {
 ```
 
 ```bash
-terraform test                              # Run all .tftest.hcl files
-terraform test -filter=defaults_are_applied # Run one named test
+terraform test                                      # Run all .tftest.hcl files
+terraform test -filter=tests/defaults.tftest.hcl    # Run one test file (-filter takes file paths, not run names)
 ```
 
 ### Terratest (Go - integration testing)
 
-For tests that deploy real infrastructure, use Terratest. Place tests in a `test/` directory at the repo root. ([Terratest - getting started](https://terratest.gruntwork.io/docs/getting-started/quick-start/))
+For tests that deploy real infrastructure, use Terratest. Place tests in a `test/` directory at the repo root. Terratest 2.x (September 2026) moved every package to a `/v2` import path and replaced the old helpers with `...Context` variants; 1.x now receives security fixes only. ([Terratest - getting started](https://terratest.gruntwork.io/docs/getting-started/quick-start/))
 
 ```go
 // test/logic_app_test.go
@@ -1284,7 +1300,8 @@ package test
 
 import (
     "testing"
-    "github.com/gruntwork-io/terratest/modules/terraform"
+
+    "github.com/gruntwork-io/terratest/modules/terraform/v2"
     "github.com/stretchr/testify/assert"
 )
 
@@ -1293,16 +1310,16 @@ func TestLogicAppModuleComplete(t *testing.T) {
 
     opts := &terraform.Options{
         TerraformDir: "../examples/complete",
-        Vars: map[string]interface{}{
+        Vars: map[string]any{
             "location": "uksouth",
         },
     }
 
     // Always defer destroy before apply - ensures cleanup on test failure
-    defer terraform.Destroy(t, opts)
-    terraform.InitAndApply(t, opts)
+    defer terraform.DestroyContext(t, t.Context(), opts)
+    terraform.InitAndApplyContext(t, t.Context(), opts)
 
-    ids := terraform.OutputMap(t, opts, "logic_app_ids")
+    ids := terraform.OutputMapContext(t, t.Context(), opts, "logic_app_ids")
     assert.NotEmpty(t, ids, "logic_app_ids output should not be empty")
     assert.Contains(t, ids, "logic-test-complete")
 }
@@ -1330,7 +1347,7 @@ Terraform stores **every** managed attribute in state as plaintext - including g
 - Restrict the backend container to the apply identity and break-glass admins only (`Storage Blob Data Contributor` via `use_azuread_auth = true`, never an access key).
 - Enable blob **versioning and soft delete** on the state container, and rely on Azure Storage encryption at rest (add a customer-managed key where the data classification requires it).
 - Never `terraform state pull` onto a workstation or paste state into a ticket - that exfiltrates every secret in it.
-- Prefer **ephemeral resources and write-only arguments** (see Ephemeral Values) so high-value secrets never land in state at all.
+- Prefer **ephemeral resources and write-only arguments** (see [Ephemeral Values & Write-Only Arguments](/docs/cheatsheets/terraform#ephemeral-values--write-only-arguments--terraform-110-ephemeral--111-write-only)) so high-value secrets never land in state at all.
 
 > **Rule:** The state file is as sensitive as the most sensitive secret it contains. Lock down backend RBAC to the smallest possible set, keep versioning and soft delete on, and keep secrets out of state with write-only arguments wherever the provider supports them.
 
@@ -1413,7 +1430,7 @@ backend.tf              @libre-devops/platform-leads
 Rules that keep CODEOWNERS effective:
 - **Owners must be teams, not individuals**, wherever possible - a team survives someone leaving; a named person becomes a bottleneck and a single point of failure.
 - **Every owning team needs write access** to the repo, or its approval will not count.
-- **The most specific matching line wins**, so list general patterns first and tighten downward.
+- **The last matching line wins** (not the most specific), so list general patterns first and tighten downward.
 - **Protect the protection** - make `CODEOWNERS`, `/.github/workflows/`, and `backend.tf` owned by a restricted team so the gates themselves cannot be quietly weakened in a PR.
 
 ### Production-ready PR workflow
@@ -1434,9 +1451,9 @@ End to end, a change moves like this:
 
 The gates above can be assembled from raw GitHub/Azure DevOps branch policies plus pipeline steps, but the **TACOS** category (Terraform Automation and Collaboration Software) implements this VCS-driven model natively. Commercial platforms with free tiers include **HCP Terraform**/Terraform Cloud, **Spacelift**, **env0**, and **Scalr**. Fully open-source / self-hosted options that run inside your own CI or cluster include:
 
-- **[Atlantis](https://www.runatlantis.io/)** - the original open-source Terraform PR automation. Listens on webhooks, runs `plan` on PR, posts the output as a comment, and applies on a `atlantis apply` comment after approval. Self-hosted, MPL-2.0.
-- **[Digger](https://digger.dev/)** - open-source; runs the plan/apply inside your existing GitHub Actions / Azure DevOps / GitLab CI runners (no separate compute) and orchestrates locking and PR comments. Apache-2.0.
-- **[Terrateam](https://terrateam.io/)** - open-source GitHub-native workflow engine (plan on PR, apply on comment, OPA policies, layered environments). Mozilla-2.0, self-hostable.
+- **[Atlantis](https://www.runatlantis.io/)** - the original open-source Terraform PR automation. Listens on webhooks, runs `plan` on PR, posts the output as a comment, and applies on an `atlantis apply` comment after approval. Self-hosted, Apache-2.0.
+- **[Digger](https://digger.dev/)** - open-source; runs the plan/apply inside your existing GitHub Actions / Azure DevOps / GitLab CI runners (no separate compute) and orchestrates locking and PR comments. MIT.
+- **[Stategraph Orchestration](https://stategraph.com/product/orchestration)** (formerly Terrateam) - open-source PR automation that runs in your own GitHub Actions or GitLab CI runners (plan on PR, apply on merge or on a `stategraph apply` comment, policy checks, approval gates). MPL-2.0, self-hostable.
 - **[Terramate](https://terramate.io/)** - open-source orchestration and code generation that layers change detection and ordering onto your own pipeline.
 
 Whichever you pick, the native model is the same:
@@ -1476,15 +1493,22 @@ permissions:
   id-token: write   # Required for OIDC
   contents: read
 
+env:
+  # Read by the azurerm provider and backend (OIDC, no secret). azure/login below only signs in the az CLI.
+  ARM_USE_OIDC: "true"
+  ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+  ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+  ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
 jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
-      - uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v4
         with:
-          terraform_version: "~1.9"
+          terraform_version: "~1.17"
 
       - name: Format check
         run: terraform fmt -check -recursive
@@ -1496,7 +1520,7 @@ jobs:
         run: terraform validate
 
       - name: TFLint
-        uses: terraform-linters/setup-tflint@v4
+        uses: terraform-linters/setup-tflint@v6
       - run: tflint --recursive
 
       - name: Trivy security scan
@@ -1510,11 +1534,11 @@ jobs:
     needs: validate
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
 
       - name: Azure login (OIDC - no secrets stored)
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}         # not a secret - store as a var
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -1530,7 +1554,7 @@ jobs:
             -var-file=env/${{ github.ref == 'refs/heads/main' && 'prod' || 'dev' }}.tfvars
 
       - name: Upload plan artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: tfplan
           path: tfplan
@@ -1542,11 +1566,11 @@ jobs:
     environment: production   # Requires a manual approval gate configured in GitHub
     if: github.ref == 'refs/heads/main'
     steps:
-      - uses: actions/checkout@v4
-      - uses: hashicorp/setup-terraform@v3
+      - uses: actions/checkout@v7
+      - uses: hashicorp/setup-terraform@v4
 
       - name: Azure login (OIDC)
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
@@ -1556,7 +1580,7 @@ jobs:
         run: terraform init
 
       - name: Download plan artifact
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: tfplan
 
@@ -2569,11 +2593,11 @@ git push origin v1.2.0
 - [HashiCorp Recommended Practices](https://developer.hashicorp.com/terraform/cloud-docs/recommended-practices/part1)
 - [HashiCorp - terraform.tf naming convention](https://developer.hashicorp.com/terraform/tutorials/configuration-language/versions)
 - [HashiCorp - Override files](https://developer.hashicorp.com/terraform/language/files/override)
-- [HashiCorp - OIDC authentication with Azure](https://developer.hashicorp.com/terraform/tutorials/azure/azure-oidc)
-- [HashiCorp - check blocks](https://developer.hashicorp.com/terraform/language/checks)
+- [AzureRM provider - Authenticating using OpenID Connect](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/guides/service_principal_oidc)
+- [HashiCorp - check blocks](https://developer.hashicorp.com/terraform/language/block/check)
 - [HashiCorp - terraform test](https://developer.hashicorp.com/terraform/language/tests)
 - [HashiCorp - moved blocks](https://developer.hashicorp.com/terraform/language/modules/develop/refactoring)
-- [HCP Terraform](https://cloud.hashicorp.com/products/terraform) - managed Terraform service with remote state, runs, and policy enforcement
+- [HCP Terraform](https://www.hashicorp.com/products/terraform) - managed Terraform service with remote state, runs, and policy enforcement
 - [HashiCorp - Terraform Stacks overview](https://developer.hashicorp.com/terraform/language/stacks) - Stacks language reference and concepts
 - [HashiCorp - Terraform Stacks component configuration](https://developer.hashicorp.com/terraform/language/stacks/component/config) - GA syntax for `.tfcomponent.hcl` files
 - [HashiCorp - Terraform Stacks deployment configuration](https://developer.hashicorp.com/terraform/language/stacks/deploy/config) - GA syntax for `.tfdeploy.hcl` files (deployments, identity tokens, stores)

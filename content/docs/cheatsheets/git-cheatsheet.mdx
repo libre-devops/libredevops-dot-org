@@ -9,7 +9,7 @@ A practical reference covering day-to-day Git usage, config templates, and bulk 
 
 > **Versions:** Git 2.40+ · gh CLI 2.x
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -118,7 +118,7 @@ gpg --full-generate-key
 
 ```powershell
 # Windows - install Gpg4win (bundles gpg + Kleopatra), then generate the key
-winget install GnuPG.Gpg4win      # or: scoop install gpg4win
+winget install GnuPG.Gpg4win      # or: scoop install extras/gpg4win
 gpg --full-generate-key
 ```
 
@@ -147,8 +147,9 @@ git config --global user.signingkey "$KEYID"
 git config --global commit.gpgsign true             # sign every commit
 git config --global tag.gpgsign true                # sign every annotated tag
 
-# Windows: point Git at the gpg binary if it isn't auto-detected
-git config --global gpg.program "C:/Program Files (x86)/GnuPG/bin/gpg.exe"
+# Windows: point Git at the gpg binary if it isn't auto-detected (Git for Windows bundles its own gpg)
+# Gpg4win 5.x is 64-bit and installs to Program Files; 4.x used "C:/Program Files (x86)/GnuPG/bin/gpg.exe"
+git config --global gpg.program "C:/Program Files/GnuPG/bin/gpg.exe"
 
 # WSL / headless: let gpg prompt for the passphrase
 echo 'export GPG_TTY=$(tty)' >> ~/.bashrc
@@ -162,7 +163,7 @@ git log --show-signature -1         # expect "Good signature"
 git verify-commit HEAD
 ```
 
-> **Lighter alternative - SSH signing.** Git 2.34+ can sign with an existing SSH key (no GPG): `git config --global gpg.format ssh` and `git config --global user.signingkey ~/.ssh/id_ed25519.pub`, then add it to GitHub as a **Signing** key. Simpler to manage; reach for GPG when you need keyservers, X.509/S-MIME, or a hardware token (YubiKey).
+> **Lighter alternative - SSH signing.** Git 2.34+ can sign with an existing SSH key (no GPG): `git config --global gpg.format ssh` and `git config --global user.signingkey ~/.ssh/id_ed25519.pub`, then add it to GitHub as a **Signing** key. To verify SSH signatures locally (`git verify-commit`, `git log --show-signature`), also point `gpg.ssh.allowedSignersFile` at a file of `email key` lines, or Git refuses. Simpler to manage; reach for GPG when you need keyservers, X.509/S-MIME, or a hardware token (YubiKey).
 
 ---
 
@@ -399,7 +400,7 @@ terraform.rc
 .DS_Store
 ```
 
-> **See also:** [Security - Git Secret Hunting](/docs/cheatsheets/security-cheatsheet) for scanning history and detecting credentials that slipped through.
+> **See also:** [Security - Git Secret Hunting](/docs/cheatsheets/security-cheatsheet#git---secret-hunting) for scanning history and detecting credentials that slipped through.
 
 ---
 
@@ -454,7 +455,7 @@ foreach ($Repo in $Repos) {
 }
 ```
 
-> **See also:** [Bash](/docs/cheatsheets/bash-cheatsheet) for scripting bulk Git operations. [Azure - Azure DevOps CLI](/docs/cheatsheets/azure-cheatsheet) for `az repos` equivalents when working with Azure DevOps instead of GitHub.
+> **See also:** [Bash](/docs/cheatsheets/bash-cheatsheet) for scripting bulk Git operations. [Azure - Azure DevOps CLI](/docs/cheatsheets/azure-cheatsheet#azure-devops-cli) for `az repos` equivalents when working with Azure DevOps instead of GitHub.
 
 ---
 

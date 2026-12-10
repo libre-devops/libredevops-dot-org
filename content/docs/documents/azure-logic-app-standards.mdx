@@ -7,7 +7,7 @@ description: Production standards for designing, naming, securing, and operating
 
 Production standards for building Azure Logic Apps that are consistent, secure, maintainable, and traceable - from hosting model selection through Sentinel incident triggers, HTTP endpoints, KQL scheduling, networking, retries, Terraform, and observability.
 
-> **Microsoft reference:** [Azure Logic Apps overview](https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-overview) · [Standard vs Consumption](https://learn.microsoft.com/en-us/azure/logic-apps/single-tenant-overview-compare) · [Sentinel playbooks](https://learn.microsoft.com/en-us/azure/sentinel/automate-responses-with-playbooks)
+> **Microsoft reference:** [Azure Logic Apps overview](https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-overview) · [Standard vs Consumption](https://learn.microsoft.com/en-us/azure/logic-apps/single-tenant-overview-compare) · [Sentinel playbooks](https://learn.microsoft.com/en-us/azure/sentinel/automation/automate-responses-with-playbooks)
 
 ---
 
@@ -22,7 +22,7 @@ Work through these questions in order. Stop at the first `→` that matches your
 | Question | Yes → | No ↓ |
 |:--|:--|:--|
 | Does the workflow need VNet integration or private endpoints? | **Standard** | ↓ |
-| Does the workflow need a static, dedicated outbound IP? | **Standard** | ↓ |
+| Does the workflow need a static, dedicated outbound IP? | **Standard** (VNet integration + NAT gateway) | ↓ |
 | Will this resource host more than one workflow? | **Standard** | ↓ |
 | Does this workflow need stateless execution (no run history storage)? | **Standard** | ↓ |
 | Is expected throughput > 100,000 action executions per 5 minutes? | **Standard** | ↓ |
@@ -41,8 +41,8 @@ Work through these questions in order. Stop at the first `→` that matches your
 | Billing | Pay per action execution |
 | Networking | Shared IPs, no VNet integration |
 | Outbound IPs | Shared, unpredictable (see [IP list](https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config#outbound-ip-addresses)) |
-| Concurrency limit | 25 concurrent runs (default, max 100) |
-| Action timeout | 120 seconds per action |
+| Concurrency limit | Unlimited trigger runs by default; with concurrency control on, 25 default, 1-100 |
+| Action timeout | 120 seconds per outbound request (use the async pattern for longer work) |
 | When to use | Sentinel playbooks with no private network requirements; low-volume event-driven automation; proof-of-concept |
 
 ### Standard (Single-tenant)
@@ -53,9 +53,9 @@ Work through these questions in order. Stop at the first `→` that matches your
 | Workflows per resource | Multiple stateful and stateless |
 | Billing | Fixed plan cost + storage transactions |
 | Networking | VNet integration, private endpoints, dedicated subnet |
-| Outbound IPs | Dedicated and predictable (the App Service Plan IPs) |
-| Concurrency limit | 100 concurrent runs (default, configurable) |
-| Action timeout | Configurable (default 1 hour for stateful, 5 min for stateless) |
+| Outbound IPs | Predictable but shared with the plan's App Service deployment unit; a dedicated static IP needs VNet integration + NAT gateway |
+| Concurrency limit | Unlimited trigger runs by default; with concurrency control on, 100 default, 1-100 |
+| Action timeout | 225 seconds per outbound request (default, configurable); run duration 90 days stateful, 5 minutes stateless |
 | When to use | Production automation touching private resources; workflows requiring consistent egress IPs; high-throughput pipelines; multi-workflow resources |
 
 ### Standard SKUs
@@ -74,7 +74,7 @@ Start at `WS1` and scale based on observed CPU and memory under load.
 
 **Organizational templates** allow you to create reusable workflow templates that your team can instantiate with pre-configured triggers, actions, naming, authentication, and infrastructure. Rather than each developer starting from a blank canvas, they create a new Logic App from your template, significantly reducing setup time and ensuring consistency across the organisation.
 
-> **Status:** Public preview. See [Microsoft announcement](https://techcommunity.microsoft.com/blog/integrationsonazureblog/%F0%9F%93%A2-announcing-public-preview-organizational-templates-in-azure-logic-apps/4425994) and [official documentation](https://learn.microsoft.com/en-us/azure/logic-apps/create-workflows-from-templates?tabs=consumption).
+> **Status:** Public preview. See [Microsoft announcement](https://techcommunity.microsoft.com/blog/integrationsonazureblog/%F0%9F%93%A2-announcing-public-preview-organizational-templates-in-azure-logic-apps/4425994) and [official documentation](https://learn.microsoft.com/en-us/azure/logic-apps/create-publish-workflow-templates).
 
 ### When to use templates
 
@@ -101,7 +101,7 @@ Before building from scratch, check the [Azure/LogicAppsTemplates](https://githu
    - Placeholder names and parameters for customisation
    - Documentation via action comments describing what each step does and what the developer should modify
 
-2. **Export as a template** via the Azure portal (Logic App > Templates > Export). This captures the workflow definition in a reusable JSON schema.
+2. **Create a template resource from it** in the Azure portal: search for **Logic Apps Templates**, select **Create**, then on the new resource open **Template** > **Workflows** > **Add** and choose the deployed source workflow. The template references the workflow definition and its connections, and is an RBAC-scoped Azure resource in its own right.
 
 3. **Configure template parameters** to mark which fields the developer must or may customise:
    - Required: trigger topic/queue/schedule, email recipients, Teams channel
@@ -114,7 +114,7 @@ Before building from scratch, check the [Azure/LogicAppsTemplates](https://githu
    - Example developer workflow (which fields to change, what not to touch)
    - Troubleshooting guide for common configuration errors
 
-5. **Store the template** in your organization's Logic Apps template gallery (Azure Portal > Logic Apps > Create > Organizational templates > Add to gallery). This makes it discoverable to all teams.
+5. **Publish the template** from the template resource's **Profile** tab: **Save + publish for testing** first (it appears in the templates gallery with a **Testing** label), then **Save + publish for production**. Teams with access to the subscription then find it in the templates gallery when they create a workflow.
 
 ### Template + Terraform
 
@@ -151,7 +151,7 @@ Supporting resources follow their own conventions:
 | Storage Account | `sa` (no hyphen) | `saldouksprd001` |
 | User-assigned Identity | `id-` | `id-sentinel-playbooks-ldo-uks-prd-001` |
 | API Connection (`Microsoft.Web/connections`) | `conn-` | `conn-sentinel-ldo-uks-prd-001` |
-| Private Endpoint | `pep-` | `pep-logic-ldo-uks-prd-001` |
+| Private Endpoint | `pep-` | `pep-sites-logic-ldo-uks-prd-001` |
 | Application Insights | `appi-` | `appi-ldo-uks-prd-001` |
 | Log Analytics Workspace | `log-` | `log-ldo-uks-prd-001` |
 | Key Vault | `kv-` | `kv-ldo-uks-prd-001` |
@@ -205,9 +205,9 @@ Every Logic App resource must carry these tags at minimum:
 
 The recommended trigger for all security automation playbooks. Uses the **Microsoft Sentinel** managed connector.
 
-**Trigger:** `When a Microsoft Sentinel incident is created or updated`
+**Trigger:** `Microsoft Sentinel incident` - run by an automation rule, not by Sentinel directly.
 
-This trigger fires on both creation and update events. Always add a condition immediately after the trigger to filter the event type:
+Depending on the automation rule, the trigger fires on incident creation, on updates, or both. Always add a condition immediately after the trigger to filter the event type:
 
 ```
 Trigger
@@ -234,8 +234,9 @@ contains(triggerBody()?['object']?['properties']?['title'], 'Brute Force')
 | Role | Scope | Why |
 |:--|:--|:--|
 | `Microsoft Sentinel Responder` | Sentinel workspace resource group | Read incidents, add comments, update status |
-| `Microsoft Sentinel Contributor` | Sentinel workspace resource group | Needed if playbook writes back to incidents |
-| `Logic App Contributor` | Logic App resource | Allows Sentinel automation rules to trigger it |
+| `Microsoft Sentinel Contributor` | Sentinel workspace resource group | Only if the playbook changes workspace content beyond incidents (watchlists, analytics rules) |
+
+**Sentinel's own service account** also needs `Microsoft Sentinel Automation Contributor` on the resource group that holds the playbook, or automation rules cannot run it. This role is granted to Microsoft Sentinel (from its playbook permissions setting, by an Owner or User Access Administrator), not to the Logic App identity.
 
 > **Rule:** Always use **Managed Identity** for the Sentinel connector, not a user account connection. User account connections break when the user leaves or their password changes.
 
@@ -248,7 +249,7 @@ Sentinel → Automation rules → + Create
   Actions: Run playbook → select your Logic App
 ```
 
-**Cross-subscription playbooks:** If the Logic App is in a different subscription from the Sentinel workspace, the automation rule must be configured with an explicit resource ID and the Logic App must grant `Logic App Contributor` to the Sentinel workspace's managed identity.
+**Cross-subscription playbooks:** By default a playbook is only offered within its own subscription. To use a Logic App from a different subscription, grant Microsoft Sentinel `Microsoft Sentinel Automation Contributor` on that playbook's resource group, then reference the Logic App by its full resource ID in the automation rule.
 
 ### HTTP Request trigger
 
@@ -279,7 +280,7 @@ Use for webhook-based integrations - GitHub, JIRA, ServiceNow, custom applicatio
 | Security control | Implementation |
 |:--|:--|
 | Restrict caller IPs | Logic App Settings → Access control → Allowed inbound IP addresses |
-| Require Azure AD auth | Enable OAuth on the Request trigger (Standard only) |
+| Require Microsoft Entra ID auth | Consumption: an OAuth authorization policy on the Request trigger. Standard: App Service authentication ("Easy Auth") |
 | Rotate the SAS token | Regenerate the trigger URL on a schedule (breaks existing callers - coordinate first) |
 | Use API Management as a front door | Route all external webhooks through APIM, which handles auth, rate limiting, and IP restriction |
 
@@ -534,10 +535,14 @@ resource "azapi_resource" "sentinel_connection" {
   location  = var.location
   parent_id = var.resource_group_id
 
-  # For a STANDARD Logic App add kind = "V2" here; leave it off (V1) for Consumption.
-  # kind = "V2"
+  # parameterValueType is accepted by the RP but missing from the published API schema,
+  # so azapi's embedded validation rejects the body at plan time unless it is switched off.
+  schema_validation_enabled = false
 
   body = {
+    # For a STANDARD Logic App add kind = "V2" here (kind sits in the body - azapi_resource
+    # has no top-level kind argument); leave it off (V1) for Consumption.
+    # kind = "V2"
     properties = {
       displayName        = "Microsoft Sentinel - Managed Identity"
       parameterValueType = "Alternative"
@@ -556,6 +561,8 @@ resource "azapi_resource" "teams_connection" {
   name      = "conn-teams-ldo-uks-prd-001"
   location  = var.location
   parent_id = "/subscriptions/${var.subscription_id}/resourceGroups/${var.rg_name}"
+
+  schema_validation_enabled = false   # parameterValueType is not in the published schema
 
   body = {
     properties = {
@@ -581,6 +588,9 @@ resource "azapi_resource" "sentinel_connection_access_policy" {
   parent_id = azapi_resource.sentinel_connection.id
   location  = var.location
 
+  # accessPolicies has no published schema for azapi to validate against.
+  schema_validation_enabled = false
+
   body = {
     properties = {
       principal = {
@@ -605,6 +615,8 @@ resource "azapi_resource" "teams_connection_access_policy" {
   name      = azurerm_logic_app_standard.this.identity[0].principal_id
   parent_id = azapi_resource.teams_connection.id
   location  = var.location
+
+  schema_validation_enabled = false
 
   body = {
     properties = {
@@ -667,11 +679,11 @@ Consumption Logic Apps run on shared Azure infrastructure with shared, rotating 
 - **Private endpoints:** Not available.
 - **Inbound restriction:** Available - configure allowed IP ranges in Logic App Settings → Access control.
 
-**Consequence:** Never rely on IP allowlisting to authenticate a Consumption Logic App to an external service. Use identity-based auth (OAuth, Managed Identity) instead. If IP allowlisting is a hard requirement, use Standard.
+**Consequence:** Never rely on IP allowlisting to authenticate a Consumption Logic App to an external service. Use identity-based auth (OAuth, Managed Identity) instead. If IP allowlisting is a hard requirement, use Standard with a NAT gateway.
 
 ### Standard: dedicated networking
 
-Standard Logic Apps run on an App Service Plan, which gives you a predictable, dedicated set of outbound IPs.
+Standard Logic Apps run on a Workflow Service Plan (App Service infrastructure). Out of the box the outbound IPs are a predictable set, but they belong to the App Service deployment unit and are shared with other plans on it. For an IP that is yours alone, route outbound traffic through VNet integration and a NAT gateway with a static public IP.
 
 The topology below shows a Standard Logic App with outbound VNet integration into a delegated subnet and inbound access restricted to a Private Endpoint:
 
@@ -699,9 +711,9 @@ The integration subnet must be delegated to `Microsoft.Web/serverFarms` and must
 resource "azurerm_private_endpoint" "this" {
   for_each = local.logic_app_map
 
-  # Convention: pep-{resource_name} - the protected resource name already contains
-  # the environment and region, so no suffix is added.
-  name                = "pep-${each.key}"
+  # Convention: pep-{subresource}-{resource_name} - the protected resource name already
+  # contains the environment and region, so no further suffix is added.
+  name                = "pep-sites-${each.key}"
   resource_group_name = var.rg_name
   location            = var.location
   subnet_id           = var.private_endpoint_subnet_id
@@ -717,12 +729,12 @@ resource "azurerm_private_endpoint" "this" {
 
 When a private endpoint is configured:
 - The public HTTP trigger URL still exists but can be disabled via `public_network_access = "Disabled"`
-- Sentinel Automation Rules can still trigger the playbook directly via the ARM plane, regardless of network access settings
+- Sentinel does not reach a playbook through the private endpoint. For a Standard playbook, leave public network access on and add an access restriction that allows only the `AzureSentinel` service tag (Microsoft's documented access restriction policy for Standard-plan playbooks) rather than disabling public access
 - HTTP webhook callers must be within the VNet or use a peered/connected network
 
 **Outbound IP stability:**
 
-The outbound IPs of a Standard Logic App are the outbound IPs of its underlying App Service Plan. These are stable and listed in the Azure Portal under the App Service Plan → Properties → Outbound IP addresses. Use these for allowlisting in third-party services (ServiceNow, Splunk, external APIs).
+Without a NAT gateway, the outbound IPs of a Standard Logic App are those of its App Service deployment unit: usually stable (they change if the app is recreated in a different resource group or the last app in the resource group and region is deleted), listed under the Logic App's **Properties** (Outbound IP addresses, plus Additional Outbound IP addresses), and shared with other plans on that unit. Allowlisting them in third-party services (ServiceNow, Splunk, external APIs) therefore also admits other tenants' apps; for a third party that must see only you, use VNet integration with a NAT gateway and allowlist its static public IP.
 
 ```bash
 # Get outbound IPs via CLI
@@ -843,11 +855,11 @@ On failure:
 
 ### Timeout considerations
 
-| Hosting | Action timeout | Workflow timeout |
+| Hosting | Outbound request timeout | Run duration |
 |:--|:--|:--|
-| Consumption | 120 seconds per action | 90 days total |
-| Standard (stateful) | Configurable (default 1 hour) | No limit |
-| Standard (stateless) | Configurable (default 5 minutes) | 5 minutes |
+| Consumption | 120 seconds | 90 days |
+| Standard (stateful) | 225 seconds (default, configurable) | 90 days (default, configurable with run history retention) |
+| Standard (stateless) | 225 seconds (default, configurable) | 5 minutes (default) |
 
 > **Standard stateless workflows cannot call asynchronous actions or polling connectors.** If your workflow uses HTTP triggers with async responses, Azure Monitor polling, or any action that takes >5 minutes, use stateful.
 
@@ -889,11 +901,13 @@ Use the per-resource path only where a workflow is genuinely built in HCL and ne
 
 The module is [`terraform-azapi-logic-app-workflow`](https://github.com/libre-devops/terraform-azapi-logic-app-workflow). It deploys a Consumption workflow whole: one PUT carries the definition, the typed parameter values, the generated `$connections` parameter and the identity, so **the authored artefact is the deployed artefact**.
 
-> **Not yet on the Terraform Registry.** The module is released on GitHub (4.4.0) but `libre-devops/logic-app-workflow/azapi` does not resolve on `registry.terraform.io` today. Until it is published, source it by tag:
+> **Not yet on the Terraform Registry.** The module is released on GitHub (4.5.0) but `libre-devops/logic-app-workflow/azapi` does not resolve on `registry.terraform.io` today. Until it is published, source it by tag:
 >
 > ```hcl
-> source = "git::https://github.com/libre-devops/terraform-azapi-logic-app-workflow.git?ref=4.4.0"
+> source = "git::https://github.com/libre-devops/terraform-azapi-logic-app-workflow.git?ref=4.5.0"
 > ```
+>
+> 4.5.0 changed one default: an unset `access_control.trigger.allowed_ips` now writes no caller IP list (any address may call, and the SAS or OAuth token is the gate). Set `allowed_ips = []` explicitly if you relied on the old "other Logic Apps only" behaviour.
 >
 > Every example below shows the registry form, which is what to use the moment it is published.
 
@@ -1177,11 +1191,11 @@ Before choosing whether to use a module or write raw resources, decide whether t
 
 **A cookie-cutter Logic App has all of the following:**
 
-- Standard hosting: Linux OS, WS1-WS3 SKU, App Service Plan
+- Standard hosting: Windows Workflow Service Plan (Microsoft supports only Windows-based plans for Standard), WS1-WS3 SKU
 - Standard identity: System-assigned (or a single shared User-assigned) managed identity
 - Standard networking: optional VNet integration subnet, optional private endpoint - no ASE, no special network policies
 - Standard site config: `always_on`, TLS 1.2, FTPS disabled, HTTP2
-- Standard App Settings: App Insights key, Key Vault references for secrets, no custom environment injection at deploy time
+- Standard App Settings: App Insights connection string, Key Vault references for secrets, no custom environment injection at deploy time
 - No resource-level `lifecycle` overrides beyond `ignore_changes` on `app_settings["WEBSITE_RUN_FROM_PACKAGE"]`
 - No cross-resource dependencies that require orchestrating creates/destroys outside of Terraform's normal graph
 
@@ -1310,7 +1324,7 @@ resource "azurerm_service_plan" "this" {
   name                = "plan-ldo-uks-prd-001"
   resource_group_name = azurerm_resource_group.this.name
   location            = var.location
-  os_type             = "Linux"
+  os_type             = "Windows"   # Standard logic apps support Windows-based plans only
   sku_name            = "WS2"
 
   # Example custom requirement: zone balancing enabled - not exposed by the module
@@ -1333,7 +1347,7 @@ resource "azurerm_logic_app_standard" "this" {
   virtual_network_subnet_id  = azurerm_subnet.integration.id
 
   app_settings = {
-    "APPINSIGHTS_INSTRUMENTATIONKEY"        = azurerm_application_insights.this.instrumentation_key
+    # Connection string only - instrumentation-key ingestion lost support on 31 March 2025
     "APPLICATIONINSIGHTS_CONNECTION_STRING" = azurerm_application_insights.this.connection_string
     "WEBSITE_RUN_FROM_PACKAGE"              = "1"
     # Custom: reference a secret that only this Logic App needs
@@ -1404,7 +1418,7 @@ locals {
 - Requires schema definition to validate incoming requests (protects against malformed payloads)
 - Each HTTP trigger generates a unique callback URL; share this carefully (publish to only trusted callers)
 - Stateless execution makes HTTP triggers ideal for one-shot operations (no run history overhead)
-- Timeout: 120 seconds per request (Consumption) or configurable (Standard)
+- Timeout: a caller waiting on a synchronous Response gets 120 seconds (Consumption) or 225 seconds by default (Standard)
 
 **Avoid:** Using HTTP trigger for scheduled tasks (use Recurrence instead); sending sensitive data in request body without encryption
 
@@ -1450,7 +1464,7 @@ resource "azurerm_logic_app_trigger_http_request" "http_trigger" {
 - Use `time_zone = "UTC"` to avoid DST confusion; if end-user sees times, convert client-side
 - Frequency + interval determine execution: `frequency = "Day"` + `interval = 1` = every day; `frequency = "Hour"` + `interval = 6` = every 6 hours
 - Recurrence runs at the specified time; if Logic App is down, it queues and runs when available
-- Cost: Fixed App Service Plan cost; no per-execution billing
+- Cost: these trigger resources are Consumption-only, so every trigger check and action execution is billed per execution
 
 **Avoid:** Recurrence intervals less than 1 minute (Azure limit); complex schedules (use multiple Logic Apps instead); hardcoded start times that become outdated
 
@@ -1459,14 +1473,15 @@ resource "azurerm_logic_app_trigger_recurrence" "schedule_trigger" {
   name         = "Recurrence_daily_enrichment"
   logic_app_id = local.playbook_workflow_id
   
-  frequency  = "Day"
+  frequency  = "Week"   # weekday selection is only valid on a weekly recurrence
   interval   = 1
   start_time = "2024-01-01T08:00:00Z"  # UTC only
   time_zone  = "UTC"
   
-  # Optional: restrict to business days
+  # Restrict to business days, at 08:00
   schedule {
-    days_of_week = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
+    at_these_hours = [8]
+    on_these_days = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday"]
   }
 }
 ```
@@ -1477,11 +1492,11 @@ resource "azurerm_logic_app_trigger_recurrence" "schedule_trigger" {
 
 **Considerations:**
 - Requires a Sentinel API connection (a V1 `Microsoft.Web/connections` for Consumption - see the connections section for the V1/V2 hosting split)
-- On Consumption this is the default playbook pattern: the `azurerm_logic_app_trigger_custom` below IS the "When a Microsoft Sentinel incident is created" trigger, with auth carried by the module-generated `$connections` parameter
+- On Consumption this is the default playbook pattern: the `azurerm_logic_app_trigger_custom` below IS the connector's "Microsoft Sentinel incident" trigger, with auth carried by the module-generated `$connections` parameter
 - Incident data is passed directly; no schema validation needed (Sentinel defines the structure)
 - Supports filtering by severity, product, or custom analytics rules
 - Fires synchronously; if workflow exceeds 1 hour, incident may be locked or escalated
-- Cost: Included in Standard Logic App plan (no per-incident charges)
+- Cost: billed per execution on Consumption (the trigger and every action in each run)
 
 **Avoid:** Logic Apps that take > 1 hour per incident (design for parallel execution); blocking on external API calls without timeout; hardcoding watchlist IDs or DCE immutable IDs (use Terraform variables instead)
 
@@ -1544,7 +1559,7 @@ resource "azurerm_logic_app_action_custom" "compose_enrichment_context" {
 - Polling interval: 30 seconds (configurable in Standard Logic Apps)
 - Scale horizontally: multiple Logic App instances pull from same queue without duplication
 - Messages auto-complete after processing; set `isSessionEnabled = true` for ordered message groups
-- Cost: Consumed as part of Standard plan; message charges apply
+- Cost: every poll is a billable trigger execution on Consumption (empty polls included), plus Service Bus message charges
 
 **Avoid:** Polling very frequently (< 30s causes unnecessary scaling); processing without error handling (unprocessed messages stay in queue); hardcoding queue names
 
@@ -1808,8 +1823,8 @@ resource "azurerm_logic_app_action_custom" "initialize_variables" {
 **Use when:** Calling external REST APIs, webhooks, or enrichment services. Synchronous calls for data retrieval.
 
 **Considerations:**
-- Timeout: 30 seconds (standard); use `timeout = "PT5M"` for longer operations
-- Retry: Set to 3 attempts with exponential backoff for transient failures
+- Timeout: a single outbound request times out at 120 seconds on Consumption (225 seconds by default on Standard); for longer work have the API return `202` + `Location` so the action polls asynchronously, and cap the total with the action's `limit.timeout` (ISO 8601, e.g. `PT5M`)
+- Retry: the default policy is up to 4 exponential retries; set an explicit count and type so the behaviour is visible in code
 - Headers: Always set `Content-Type`; use parameters for authentication (not hardcoded)
 - Fail-safe: Wrap in Scope block if API failure shouldn't stop entire workflow
 
@@ -1851,7 +1866,7 @@ resource "azurerm_logic_app_action_http" "webhook_call" {
 **Considerations:**
 - Connector must be pre-registered as a `Microsoft.Web/connections` resource (azapi, see the connections section) and declared in the module's `connections` input
 - Each connector has specific operation IDs (e.g., `CreateIssue`, `SendMessage`, `QueryLogs`)
-- Retry: Managed by connector (usually 2 attempts); HTTP actions retry separately
+- Retry: the same default policy as HTTP actions (up to 4 exponential retries) unless the action sets its own `retryPolicy`
 - Output: Connector action output is available to subsequent actions
 
 **Avoid:** Using HTTP for operations that have managed connectors available (maintainability nightmare); hardcoding project keys or queue names
@@ -1974,22 +1989,28 @@ resource "azurerm_logic_app_action_custom" "scope_error_handler" {
   body = jsonencode({
     type = "Scope"
     actions = {
+      # Logs Ingestion API over HTTP with the workflow's managed identity. The Azure Log
+      # Analytics Data Collector connector rides the HTTP Data Collector API, which went
+      # out of support on 14 September 2026 - do not build new playbooks on it.
+      # The identity needs Monitoring Metrics Publisher on the DCR.
       "Log_Analytics_-_Record_the_enrichment_failure" = {
-        type = "ApiConnection"
+        type = "Http"
         inputs = {
-          host = {
-            connection = { name = "@parameters('$connections')['azureloganalyticsdatacollector']['connectionId']" }
+          method = "POST"
+          # DCE ingestion endpoint, DCR immutable id and stream all come from Terraform - not hardcoded
+          uri = "${azurerm_monitor_data_collection_endpoint.this.logs_ingestion_endpoint}/dataCollectionRules/${azurerm_monitor_data_collection_rule.playbook_failures.immutable_id}/streams/Custom-PlaybookFailures_CL?api-version=2023-01-01"
+          headers = { "Content-Type" = "application/json" }
+          authentication = {
+            type     = "ManagedServiceIdentity"
+            audience = "https://monitor.azure.com"
           }
-          method = "post"
-          # Reference DCE immutable ID from Terraform - not hardcoded
-          path = "/api/logs?api-version=2016-04-01&dce=${azurerm_monitor_data_collection_endpoint.this.immutable_id}"
-          body = {
-            TimeGenerated = "@utcNow()"
+          body = [{
+            TimeGenerated = "@{utcNow()}"
             SourceSystem  = "LogicApp"
             Message       = "@{string(outputs('Try_-_Enrich_and_update_the_incident'))}"
             IncidentId    = "@{variables('incident_id')}"
             Severity      = "@{variables('severity')}"
-          }
+          }]
         }
         runAfter = {}
       }
@@ -2106,7 +2127,7 @@ resource "azurerm_role_assignment" "sentinel_responder" {
 
   # principal_id is an attribute of the Logic App, so Terraform infers the dependency.
   # The explicit depends_on is belt-and-braces for the provisioning race condition
-  # described in the Key Vault section above.
+  # described in the Key Vault step of the Dependency Chains example below.
   depends_on = [azurerm_logic_app_standard.this]
 }
 
@@ -2164,7 +2185,7 @@ resource "azurerm_monitor_diagnostic_setting" "logic_app" {
   log_analytics_workspace_id = module.law.workspace_ids["log-ldo-uks-prd-001"]
 
   enabled_log { category_group = "allLogs" }
-  metric { category = "AllMetrics" }
+  enabled_metric { category = "AllMetrics" }   # `metric` is deprecated in azurerm 4.x
 }
 ```
 
@@ -2216,7 +2237,7 @@ resource "azurerm_service_plan" "this" {
   name                = "plan-ldo-uks-prd-001"
   resource_group_name = azurerm_resource_group.this.name
   location            = var.location
-  os_type             = "Linux"
+  os_type             = "Windows"   # Standard logic apps support Windows-based plans only
   sku_name            = "WS1"
   tags                = var.tags
 }
@@ -2233,7 +2254,10 @@ resource "azurerm_role_assignment" "kv_secrets_user" {
   # Chicken-and-egg: the principal_id comes from the Logic App, but we need the
   # role before the Logic App can boot. Terraform creates the Logic App first
   # (because principal_id is its attribute), then creates the role.
-  # This is acceptable - the Logic App will retry KV reads on first workflow run.
+  # Until the role lands, an unresolved reference reads as the literal
+  # "@Microsoft.KeyVault(...)" string. App Service re-fetches references every
+  # 24 hours, on any config change/restart, or on a POST to the site's
+  # config/configreferences/appsettings/refresh endpoint - restart once after apply.
   # If a hard guarantee is needed, use a User-assigned identity whose role
   # assignment can be applied fully before the Logic App is created.
 }
@@ -2254,8 +2278,8 @@ resource "azurerm_logic_app_standard" "this" {
   }
 
   app_settings = {
-    "APPINSIGHTS_INSTRUMENTATIONKEY" = azurerm_application_insights.this.instrumentation_key
-    "DOWNSTREAM_API_KEY"             = "@Microsoft.KeyVault(VaultName=${azurerm_key_vault.this.name};SecretName=downstream-api-key)"
+    "APPLICATIONINSIGHTS_CONNECTION_STRING" = azurerm_application_insights.this.connection_string
+    "DOWNSTREAM_API_KEY"                    = "@Microsoft.KeyVault(VaultName=${azurerm_key_vault.this.name};SecretName=downstream-api-key)"
   }
 
   site_config {
@@ -2294,7 +2318,10 @@ resource "azapi_resource" "sentinel_connection" {
   location  = var.location
   parent_id = "/subscriptions/${var.subscription_id}/resourceGroups/${var.rg_name}"
 
+  schema_validation_enabled = false   # parameterValueType is not in the published schema
+
   body = {
+    kind = "V2"   # Standard Logic App: V2 connection (pairs with the access policy below)
     properties = {
       displayName        = "Microsoft Sentinel - Managed Identity"
       parameterValueType = "Alternative"
@@ -2319,6 +2346,8 @@ resource "azapi_resource" "sentinel_connection_access_policy" {
   name      = azurerm_logic_app_standard.this.identity[0].principal_id
   parent_id = azapi_resource.sentinel_connection.id
   location  = var.location
+
+  schema_validation_enabled = false   # accessPolicies has no published schema
 
   body = {
     properties = {
@@ -2349,24 +2378,30 @@ resource "azurerm_monitor_diagnostic_setting" "logic_app" {
   log_analytics_workspace_id = azurerm_log_analytics_workspace.this.id
 
   enabled_log { category = "WorkflowRuntime" }
-  metric { category = "AllMetrics" }
+  enabled_metric { category = "AllMetrics" }
 
   # Implicit depends_on via target_resource_id
 }
 
 # ── 9. Sentinel Automation Rule ─────────────────────────────────────────────
 resource "azurerm_sentinel_automation_rule" "high_severity_playbook" {
-  name                       = "ar-high-severity-enrich-ldo-uks-prd"
+  # The rule name must be a UUID; derive a stable one from the conventional name
+  # so it never changes between applies.
+  name                       = uuidv5("url", "ar-high-severity-enrich-ldo-uks-prd")
   log_analytics_workspace_id = azurerm_log_analytics_workspace.this.id
   display_name               = "High Severity - Run enrichment playbook"
   order                      = 100
   enabled                    = true
 
-  condition {
-    property  = "IncidentSeverity"
-    operator  = "Equals"
-    values    = ["High"]
-  }
+  # azurerm 4.x takes conditions as JSON (the `condition` block was removed)
+  condition_json = jsonencode([{
+    conditionType = "Property"
+    conditionProperties = {
+      propertyName   = "IncidentSeverity"
+      operator       = "Equals"
+      propertyValues = ["High"]
+    }
+  }])
 
   action_playbook {
     logic_app_id            = local.playbook_workflow_id
@@ -2387,10 +2422,10 @@ resource "azurerm_sentinel_automation_rule" "high_severity_playbook" {
 | Failure | Root cause | Fix |
 |:--|:--|:--|
 | Automation Rule creation fails - Logic App not found | Automation rule was applied before Logic App was fully created | Add `depends_on = [azurerm_logic_app_standard.this]` to the automation rule |
-| Logic App fails to start - cannot read Key Vault secret | Key Vault role assignment not applied before Logic App first boot | Use a User-assigned identity whose role assignment is applied fully before the Logic App is created; or accept the retry behaviour |
+| Logic App fails to start - cannot read Key Vault secret | Key Vault role assignment not applied before Logic App first boot | Use a User-assigned identity whose role assignment is applied fully before the Logic App is created; or restart the app after the role assignment lands (references are otherwise only re-fetched every 24 hours) |
 | Access policy returns 403 on first workflow run | Role assignment not complete when the access policy was created | Add the role assignment resource to the access policy `depends_on` |
 | API connection auth fails - "connection not authorised" | Access policy was not created, or was created before the identity existed | Ensure `depends_on` on the access policy includes both the Logic App and the role assignments |
-| Automation rule silently not triggering | Logic App Contributor role missing on the Logic App itself | Assign `Logic App Contributor` to the Sentinel workspace managed identity on the Logic App resource |
+| Automation rule silently not triggering | Microsoft Sentinel has no permission on the playbook's resource group | Grant Microsoft Sentinel `Microsoft Sentinel Automation Contributor` on that resource group (Sentinel settings > Playbook permissions) |
 
 ### When to use explicit `depends_on` vs attribute references
 
@@ -2418,7 +2453,7 @@ For Standard stateless workflows, enable Application Insights to capture run dat
 
 ```hcl
 app_settings = {
-  "APPINSIGHTS_INSTRUMENTATIONKEY"  = azurerm_application_insights.this.instrumentation_key
+  # Connection string only - instrumentation-key ingestion lost support on 31 March 2025
   "APPLICATIONINSIGHTS_CONNECTION_STRING" = azurerm_application_insights.this.connection_string
 }
 ```
@@ -2501,13 +2536,13 @@ Logic Apps are often the automation that *responds* to incidents (Sentinel playb
 
 ### Standard (single-tenant) - zone redundancy and durable state
 
-- **Availability zones:** run the workflows on a zone-redundant App Service Plan (Workflow Standard WS1-WS3, in a region that supports zones, with `zoneRedundant = true` and at least three instances). The platform spreads instances across zones and survives a single-zone outage with no redeploy.
+- **Availability zones:** run the workflows on a zone-redundant App Service Plan (Workflow Standard WS1-WS3, in a region that supports zones, with `zoneRedundant = true` and at least two instances). The platform spreads instances across zones and survives a single-zone outage with no redeploy.
 - **Runtime state lives in storage:** a Standard Logic App's run history and the state of in-flight **stateful** workflows live in its associated storage account. Make that account **zone-redundant (ZRS)** - GZRS if you need cross-region durability. Losing the storage account loses in-flight runs.
 - **Definitions are code:** `workflow.json` and the Terraform that deploys it are the real recovery artefact. Run history is diagnostic, not a backup.
 
 ### Consumption (multitenant) - redeploy in a paired region
 
-- Consumption Logic Apps are a Microsoft-managed regional service with no zone or storage configuration exposed. DR is **active-passive redeploy**: keep the workflow in source/Terraform and redeploy it into the paired region on a regional failure.
+- Consumption Logic Apps are a Microsoft-managed regional service with no zone or storage configuration exposed; in regions with availability zones they are zone-redundant automatically. DR is **active-passive redeploy**: keep the workflow in source/Terraform and redeploy it into the paired region on a regional failure.
 - Run history is region-bound and is **not** replicated; treat it as lost when a region is gone.
 
 ### Multi-region strategy
@@ -2600,9 +2635,9 @@ double-nest before a ten-minute apply does.
 - **User account API connections in production** - user connections break on password changes, MFA prompts, and when the account is disabled or leaves the organisation. Always use Managed Identity for Microsoft services and Service Principals with Key Vault-stored secrets for external services.
 - **Using `azurerm_resource_group_template_deployment` for API connections** - ARM deployments wrapped in Terraform are opaque: they don't surface the connection state in `terraform plan`, errors are buried in ARM deployment logs, and the deployment JSON is hard to read and review. Use `azapi_resource` instead - it is first-class Terraform, shows in the plan, and can be referenced as a resource.
 - **Not creating connection access policies (Standard/V2)** - for a Standard Logic App, creating the V2 `Microsoft.Web/connections` resource is not sufficient. Without an access policy that maps the Logic App's managed identity to the connection (named by the identity's object id), the connection will fail at runtime with a 403 even though the connection resource exists. The inverse trap on Consumption: V1 connections REJECT access policies (`InvalidApiConnectionAccessPolicy`), so do not cargo-cult the policy across hosting models - Consumption auth lives in the `$connections` connectionProperties.
-- **Not filtering the Sentinel Incident trigger** - the trigger fires on both creation and every update. Without a condition immediately after the trigger, your playbook fires repeatedly on every enrichment, comment, or status change, creating duplicate notifications and potentially closing incidents prematurely.
+- **Not filtering the Sentinel Incident trigger** - an automation rule set to fire on incident updates runs the playbook on every update. Without a condition immediately after the trigger, your playbook fires repeatedly on every enrichment, comment, or status change, creating duplicate notifications and potentially closing incidents prematurely.
 - **Using a module for non-cookie-cutter Logic Apps** - if the Logic App has custom lifecycle rules, unusual networking, per-resource storage, or complex cross-resource dependencies, a module abstraction forces you to work around it. Write the raw resources explicitly - the verbosity is the documentation.
-- **Relying on Consumption Logic App outbound IPs for allowlisting** - the shared IP ranges are large, rotate without notice, and allowlisting them permits all Consumption Logic Apps in the region, not just yours. Use identity-based auth, or switch to Standard with a dedicated IP.
+- **Relying on Consumption Logic App outbound IPs for allowlisting** - the shared IP ranges are large, rotate without notice, and allowlisting them permits all Consumption Logic Apps in the region, not just yours. Use identity-based auth, or switch to Standard with VNet integration and a NAT gateway for a dedicated IP.
 - **Retrying non-idempotent actions** - default retry policies retry Teams notifications and email sends on transient failures, resulting in duplicate messages. Set `retryPolicy: { type: none }` on all actions that have visible side effects.
 - **No `Terminate (Failed)` action in error handlers** - without it, the workflow run reports `Succeeded` even when the error handler fired. Silent failures cannot be alerted on. Always end error scope blocks with `Terminate: Failed`.
 - **Managing workflow JSON through the portal designer** - any portal change will drift from Terraform state and be overwritten on the next `apply`. Manage all workflow logic in code. Use the portal designer for exploration and debugging only.
@@ -2627,9 +2662,9 @@ double-nest before a ten-minute apply does.
 - [Microsoft - Organizational templates](https://learn.microsoft.com/en-us/azure/logic-apps/create-workflows-from-templates?tabs=consumption) - create and share reusable workflow templates
 - [Azure/LogicAppsTemplates](https://github.com/Azure/LogicAppsTemplates) - official Microsoft repository with pre-built Logic Apps templates for common scenarios
 - [Microsoft - Logic Apps limits and configuration](https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-limits-and-config)
-- [Microsoft - Sentinel automation and playbooks](https://learn.microsoft.com/en-us/azure/sentinel/automate-responses-with-playbooks)
+- [Microsoft - Sentinel automation and playbooks](https://learn.microsoft.com/en-us/azure/sentinel/automation/automate-responses-with-playbooks)
 - [Microsoft - Secure access to Logic Apps](https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-securing-a-logic-app)
-- [Microsoft - Handle errors and exceptions](https://learn.microsoft.com/en-us/azure/logic-apps/logic-apps-exception-handling)
+- [Microsoft - Handle errors and exceptions](https://learn.microsoft.com/en-us/azure/logic-apps/error-exception-handling)
 - [Azure/azapi Terraform provider](https://registry.terraform.io/providers/azure/azapi/latest/docs) - used for `Microsoft.Web/connections` and access policies
 - [azapi_resource - Microsoft.Web/connections](https://learn.microsoft.com/en-us/azure/templates/microsoft.web/connections) - ARM schema reference for managed API connection resources
 - [Terraform Standards](/docs/documents/terraform-standards) - module design, provider pinning, and CI/CD patterns

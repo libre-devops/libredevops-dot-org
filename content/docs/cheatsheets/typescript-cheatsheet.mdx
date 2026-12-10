@@ -1,15 +1,17 @@
 ---
 title: TypeScript Cheatsheet
-description: TypeScript setup, core types, generics, async patterns, Next.js App Router, and Vitest testing. Assumes TypeScript 5.x / Next.js 14+ / Node 22+ / pnpm 9+.
+description: TypeScript setup, core types, generics, async patterns, Next.js App Router, and Vitest testing. Assumes TypeScript 7.0 / Next.js 16 / Node 24+ / pnpm 10+.
 ---
 
 # TypeScript Cheat Sheet
 
-TypeScript setup, language fundamentals, and Next.js App Router patterns. Targets TypeScript 5.x and Next.js 14+.
+TypeScript setup, language fundamentals, and Next.js App Router patterns. Targets TypeScript 7.0 and Next.js 16.
 
-> **Versions:** TypeScript 5.x · Next.js 14+ · Node 22+ · pnpm 9+ · Vitest 1.x · pino 8.x+
+> **Versions:** TypeScript 7.0 · Next.js 16 · Node 24+ (26 is Active LTS) · pnpm 10+ · Vitest 5.x · pino 10.x · Zod 4
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
+
+> **TypeScript 7.0 (July 2026)** is the Go-native compiler: `npm install -D typescript` now installs a much faster `tsc`, but it ships no JavaScript API yet (a new one is planned for 7.1). Tools that call the compiler API - typescript-eslint (peer range `<6.1`), ts-node, and Vue/Svelte/Angular/MDX tooling - still need TypeScript 6.0. Install both side by side with npm aliases: `"typescript": "npm:@typescript/typescript6@^6.0.2"` (gives `tsc6` and the 6.0 API) plus `"@typescript/native": "npm:typescript@^7.0.2"` (gives `tsc`). 7.0 keeps 6.0's new defaults (`strict: true`, `module: esnext`, `types: []`) and makes `baseUrl`, `moduleResolution: node`/`node10`, `target: es5` and `esModuleInterop: false` hard errors.
 
 ---
 
@@ -22,22 +24,22 @@ TypeScript setup, language fundamentals, and Next.js App Router patterns. Target
 curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/$(curl -s https://api.github.com/repos/nvm-sh/nvm/releases/latest | grep '"tag_name"' | cut -d'"' -f4)/install.sh | bash
 source ~/.bashrc
 
-# Install and use a Node version
-nvm install 22
-nvm use 22
-nvm alias default 22
+# Install and use a Node version (26 = Active LTS, 24 = Maintenance LTS, 22 EOL April 2027, 20 EOL)
+nvm install 26
+nvm use 26
+nvm alias default 26
 
 # List installed versions
 nvm ls
 
 # Use .nvmrc in a project directory
-echo "22" > .nvmrc
+echo "26" > .nvmrc
 nvm use          # reads .nvmrc automatically
 
 # Install nvm on Windows (nvm-windows) - always fetches the latest release
 $nvmVersion = (Invoke-RestMethod https://api.github.com/repos/coreybutler/nvm-windows/releases/latest).tag_name
 winget install --id CoreyButler.NVMforWindows --version $nvmVersion
-nvm install 22 && nvm use 22
+nvm install 26 && nvm use 26
 ```
 
 ### Project bootstrap
@@ -49,12 +51,13 @@ npx create-next-app@latest my-app --typescript --tailwind --eslint --app --src-d
 # Plain TypeScript project
 mkdir my-lib && cd my-lib
 npm init -y
-npm install -D typescript @types/node ts-node
+npm install -D typescript @types/node tsx
 npx tsc --init
 
-# Run TypeScript without compiling
-npx ts-node src/index.ts
-npx tsx src/index.ts          # faster alternative (no type checking)
+# Run TypeScript without a separate compile step (neither type-checks)
+node src/index.ts             # Node 22.18+/24+ strips types natively - erasable syntax only (no enum, namespace, parameter properties)
+npx tsx src/index.ts          # full TypeScript syntax
+# ts-node needs the TypeScript 6 compiler API, which TypeScript 7 does not ship
 
 # Type-check only (no emit)
 npx tsc --noEmit
@@ -72,6 +75,7 @@ npx tsc --watch
     "module":           "ESNext",
     "moduleResolution": "Bundler",
     "lib":              ["ES2022", "DOM", "DOM.Iterable"],
+    "types":            ["node"],
     "outDir":           "./dist",
     "rootDir":          "./src",
     "strict":           true,
@@ -93,6 +97,8 @@ npx tsc --watch
   "exclude": ["node_modules", "dist"]
 }
 ```
+
+`types` defaults to `[]` from TypeScript 6.0, so list the `@types` packages you rely on (`["*"]` restores the old include-everything behaviour). `Bundler` resolution suits code that a bundler builds (Next.js, Vite). For code that `tsc` emits and Node runs directly, use `"module": "NodeNext"` instead - and note that `tsc` does not rewrite `paths` aliases in emitted JavaScript.
 
 ### Package management
 
@@ -386,7 +392,8 @@ class Config implements Serializable {
 ## Enums & Discriminated Unions
 
 ```typescript
-// Const enum (inlined at compile time - no runtime object)
+// Const enum (inlined by tsc - no runtime object). Single-file transpilers (SWC, esbuild,
+// Babel) can't inline across files, and Node's built-in type stripping rejects all enums.
 const enum Direction {
   Up    = 'UP',
   Down  = 'DOWN',
@@ -496,10 +503,11 @@ export const logger = pino({
     censor: '[REDACTED]',
   },
 
-  // Pretty-print in dev only - in prod, stay as JSON for log shippers
-  transport: process.env.NODE_ENV === 'development'
-    ? { target: 'pino-pretty', options: { colorize: true, translateTime: 'SYS:HH:MM:ss.l' } }
-    : undefined,
+  // Pretty-print in dev only - in prod, stay as JSON for log shippers.
+  // (Conditional spread rather than `transport: undefined`, which exactOptionalPropertyTypes rejects.)
+  ...(process.env.NODE_ENV === 'development' && {
+    transport: { target: 'pino-pretty', options: { colorize: true, translateTime: 'SYS:HH:MM:ss.l' } },
+  }),
 })
 ```
 
@@ -659,7 +667,7 @@ Requires `"target": "ES2022"` (or later) and **not** `"experimentalDecorators": 
 
 ### Pino + Next.js / Edge runtime caveat
 
-`pino` is a Node-only library - it won't run on the Edge runtime (`export const runtime = 'edge'`). For Edge routes, use a lighter logger or write `console.log(JSON.stringify({...}))` directly. The same applies to Cloudflare Workers and Vercel Edge Functions.
+`pino` is a Node-only library - it won't run on the Edge runtime. Next.js 16 deprecates `export const runtime = 'edge'` for routes (Node.js is the default, and `proxy.ts` always runs on Node.js), so this now mainly affects a `middleware.ts` kept on Edge, Cloudflare Workers and Vercel Edge Functions. There, use a lighter logger or write `console.log(JSON.stringify({...}))` directly.
 
 ---
 
@@ -726,11 +734,13 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
 
 ```typescript
 // app/users/[id]/page.tsx - dynamic page (server component)
+// Next.js 15+ passes params/searchParams as Promises; 16 removed synchronous access.
+// `npx next typegen` generates PageProps<'/users/[id]'> / RouteContext helpers for these.
 import { notFound } from 'next/navigation'
 
 interface Props {
-  params:      { id: string }
-  searchParams: { tab?: string }
+  params:       Promise<{ id: string }>
+  searchParams: Promise<{ tab?: string }>
 }
 
 // Generate static params for SSG
@@ -741,14 +751,17 @@ export async function generateStaticParams() {
 
 // Page-level metadata
 export async function generateMetadata({ params }: Props) {
-  const user = await fetchUser(params.id)
+  const { id } = await params
+  const user = await fetchUser(id)
   return { title: user?.name ?? 'Not found' }
 }
 
 export default async function UserPage({ params, searchParams }: Props) {
-  const user = await fetchUser(params.id)
+  const { id }  = await params
+  const { tab } = await searchParams
+  const user = await fetchUser(id)
   if (!user) notFound()
-  return <UserProfile user={user} tab={searchParams.tab} />
+  return <UserProfile user={user} tab={tab} />
 }
 ```
 
@@ -764,17 +777,17 @@ import { z }              from 'zod'
 
 const CreateUserSchema = z.object({
   name:  z.string().min(1).max(100),
-  email: z.string().email(),
+  email: z.email(),                       // Zod 4 top-level format (z.string().email() is deprecated)
   role:  z.enum(['admin', 'user']),
 })
 
 export async function createUser(
   prevState: { error?: string },
   formData: FormData
-) {
+): Promise<{ error?: string }> {
   const parsed = CreateUserSchema.safeParse(Object.fromEntries(formData))
   if (!parsed.success) {
-    return { error: parsed.error.flatten().fieldErrors.name?.[0] ?? 'Invalid input' }
+    return { error: z.flattenError(parsed.error).fieldErrors.name?.[0] ?? 'Invalid input' }
   }
 
   await db.user.create({ data: parsed.data })
@@ -784,10 +797,11 @@ export async function createUser(
 ```
 
 ```typescript
-// app/users/create/page.tsx - form using useFormState
+// app/users/create/page.tsx - form using useActionState (React 19; replaces react-dom's useFormState)
 'use client'
 
-import { useFormState, useFormStatus } from 'react-dom'
+import { useActionState } from 'react'
+import { useFormStatus } from 'react-dom'
 import { createUser } from '../actions'
 
 function SubmitButton() {
@@ -796,7 +810,7 @@ function SubmitButton() {
 }
 
 export default function CreateUserPage() {
-  const [state, action] = useFormState(createUser, {})
+  const [state, action] = useActionState(createUser, {})
   return (
     <form action={action}>
       <input name="name"  required />
@@ -818,41 +832,39 @@ export default function CreateUserPage() {
 // app/api/users/[id]/route.ts
 import { type NextRequest, NextResponse } from 'next/server'
 
-export async function GET(
-  _req: NextRequest,
-  { params }: { params: { id: string } }
-) {
-  const user = await fetchUser(params.id)
+type Ctx = { params: Promise<{ id: string }> }   // or RouteContext<'/api/users/[id]'> from next typegen
+
+export async function GET(_req: NextRequest, { params }: Ctx) {
+  const { id } = await params
+  const user = await fetchUser(id)
   if (!user) return NextResponse.json({ error: 'Not found' }, { status: 404 })
   return NextResponse.json(user)
 }
 
-export async function PATCH(
-  req: NextRequest,
-  { params }: { params: { id: string } }
-) {
+export async function PATCH(req: NextRequest, { params }: Ctx) {
+  const { id } = await params
   const body = await req.json() as Partial<User>
-  const updated = await updateUser(params.id, body)
+  const updated = await updateUser(id, body)
   return NextResponse.json(updated)
 }
 
-export async function DELETE(
-  _req: NextRequest,
-  { params }: { params: { id: string } }
-) {
-  await deleteUser(params.id)
+export async function DELETE(_req: NextRequest, { params }: Ctx) {
+  const { id } = await params
+  await deleteUser(id)
   return new NextResponse(null, { status: 204 })
 }
 ```
 
-### Middleware
+### Proxy (formerly Middleware)
+
+Next.js 16 renamed `middleware.ts` to `proxy.ts` and the exported function to `proxy` (the old names still work but are deprecated). Proxy always runs on the Node.js runtime; keep `middleware.ts` only if you need the Edge runtime.
 
 ```typescript
-// middleware.ts (project root)
+// proxy.ts (project root, or src/ when using --src-dir)
 import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const token = request.cookies.get('session')?.value
 
   if (!token && request.nextUrl.pathname.startsWith('/dashboard')) {
@@ -878,14 +890,29 @@ export const config = {
 async function getPosts(): Promise<Post[]> {
   const res = await fetch('https://api.example.com/posts', {
     next: { revalidate: 60 },   // ISR: revalidate every 60s
-    // next: { tags: ['posts'] } // on-demand revalidation via revalidateTag
+    // next: { tags: ['posts'] } // on-demand: revalidateTag('posts', 'max') - 16 requires the profile arg
     // cache: 'no-store'        // SSR: never cache
   })
   if (!res.ok) throw new Error('Failed to fetch posts')
   return res.json()
 }
 
-// Client component - SWR
+// With Cache Components (cacheComponents: true - the create-next-app default for new
+// App Router projects), cache with 'use cache' + cacheLife/cacheTag instead of fetch options:
+import { cacheLife, cacheTag } from 'next/cache'
+
+async function getPostsCached(): Promise<Post[]> {
+  'use cache'
+  cacheLife('minutes')
+  cacheTag('posts')
+  const res = await fetch('https://api.example.com/posts')
+  if (!res.ok) throw new Error('Failed to fetch posts')
+  return res.json()
+}
+```
+
+```typescript
+// components/post-list.tsx - client component with SWR ('use client' must come before any imports)
 'use client'
 import useSWR from 'swr'
 
@@ -908,9 +935,9 @@ export function PostList() {
 import { z } from 'zod'
 
 const envSchema = z.object({
-  DATABASE_URL:   z.string().url(),
+  DATABASE_URL:   z.url(),                // Zod 4 (z.string().url() is deprecated)
   NEXTAUTH_SECRET: z.string().min(32),
-  AZURE_CLIENT_ID: z.string().uuid().optional(),
+  AZURE_CLIENT_ID: z.uuid().optional(),
 })
 
 const env = envSchema.parse(process.env)
@@ -1063,8 +1090,7 @@ async function runCommand(
   try {
     const result = await execFileAsync(command, args, {
       timeout,
-      encoding: 'utf-8',
-      stdio: ['pipe', 'pipe', 'pipe'],
+      encoding: 'utf-8',   // execFile has no `stdio` option - output is always buffered
     })
     return result
   } catch (error) {
@@ -1121,10 +1147,16 @@ class AppStack extends cdk.Stack {
       natGateways: props.environment === 'prod' ? 2 : 1,
     })
 
-    // ECS Cluster
+    // ECS Cluster (containerInsights: true is deprecated)
     const cluster = new ecs.Cluster(this, 'Cluster', {
       vpc,
-      containerInsights: true,
+      containerInsightsV2: ecs.ContainerInsights.ENABLED,
+    })
+
+    // EC2 launch type needs instances in the cluster, or no task can be placed
+    cluster.addCapacity('DefaultCapacity', {
+      instanceType: new ec2.InstanceType('t3.small'),
+      minCapacity: props.desiredCount,
     })
 
     // Task Definition (EC2 launch type sets cpu/memory at the container level)
@@ -1253,14 +1285,14 @@ import { z } from 'zod'
 const configSchema = z.object({
   NODE_ENV: z.enum(['dev', 'staging', 'prod']).default('dev'),
   PORT: z.coerce.number().default(8080),
-  DATABASE_URL: z.string().url(),
+  DATABASE_URL: z.url(),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   AZURE_SUBSCRIPTION_ID: z.string(),
   REPLICAS: z.coerce.number().default(1),
   DRY_RUN: z
     .string()
     .transform((s) => s === 'true')
-    .default('false'),
+    .default(false),   // Zod 4: the default is the OUTPUT value and skips the transform
 })
 
 type Config = z.infer<typeof configSchema>
@@ -1273,7 +1305,7 @@ export function loadConfig(): Config {
   const result = configSchema.safeParse(process.env)
 
   if (!result.success) {
-    const errors = result.error.flatten()
+    const errors = z.flattenError(result.error)
     throw new Error(`Configuration validation failed:\n${JSON.stringify(errors, null, 2)}`)
   }
 
@@ -1384,7 +1416,7 @@ async function runHealthChecks(appName: string, slot: string): Promise<boolean> 
     } catch (error) {
       lastError = error as Error
       logger.warn({ attempt: i + 1, error: lastError.message }, 'Health check attempt failed')
-      await new Promise((r) => setTimeout(r, 2000 * (i + 1))) // exponential backoff
+      await new Promise((r) => setTimeout(r, 2000 * (i + 1))) // linear backoff: 2s, 4s, 6s...
     }
   }
 
@@ -1438,6 +1470,6 @@ await blueGreenDeploy({
 - 🚨 **Trusting unvalidated JSON from external sources** - `res.json() as User` is a compile-time assertion, not runtime validation. Parse with Zod or a type guard before treating the value as typed.
 - ⚠️ **`console.log` in server-side code** - synchronous, unstructured, and bypasses redaction. Use pino or another structured logger with levels.
 - 🔬 **Untyped `fetch` responses** - wrapping `fetch` with `as SomeType` does not validate the shape at runtime. Use a typed wrapper with Zod parsing or explicit type guards.
-- 🔬 **Numeric `enum`** - numeric enums produce surprising reverse-mappings at runtime (`Direction[0] === 'Up'`). Prefer `const enum` (inlined, no runtime object) or discriminated unions for domain modelling.
+- 🔬 **Numeric `enum`** - numeric enums produce surprising reverse-mappings at runtime (`Direction[0] === 'Up'`). Prefer string-literal unions, `as const` objects or discriminated unions for domain modelling - they are erasable syntax, so they also work with Node's built-in type stripping. `const enum` only avoids the runtime object when `tsc` itself compiles every file.
 - 🔬 **Ignoring settled results in `Promise.allSettled`** - iterating without checking `r.status === 'fulfilled'` silently drops errors. Always handle both `fulfilled` and `rejected` cases.
 - 🔬 **Barrel files with circular re-exports** - `index.ts` that re-exports everything can create circular dependency chains and slow down tree-shaking. Import from the source file directly in performance-sensitive paths.

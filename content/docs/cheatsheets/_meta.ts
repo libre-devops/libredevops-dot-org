@@ -16,6 +16,7 @@ const cheatsheets = {
     'gitlab-cheatsheet':   'GitLab',
     'go-cheatsheet':       'Go',
     'kql-cheatsheet':      'KQL',
+    'ldo-cheatsheet':      'Libre DevOps (ldo)',
     'linux-cheatsheet':    'Linux',
     'nginx-cheatsheet':    'Nginx',
     'powershell-cheatsheet': 'PowerShell',

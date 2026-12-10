@@ -7,9 +7,9 @@ description: Production Bicep reference for Azure - tooling, parameters, modules
 
 Production Bicep patterns for Azure infrastructure. Covers the language, module and private-registry workflows, deployment scopes, secret handling, and the operational concerns around `what-if`, deployment stacks, and CI/CD.
 
-> **Versions:** Bicep CLI 0.30+ / Azure CLI 2.60+ / Az PowerShell 12+. User-defined types and functions require 0.21+, `.bicepparam` files require 0.18+, deployment stacks (`az stack`) reached GA in 2024. Features are called out inline where a minimum version matters.
+> **Versions:** Bicep CLI 0.30+ (current release 0.49) / Azure CLI 2.60+ / Az PowerShell 12+. User-defined types require 0.21+, compile-time imports 0.25+, user-defined functions 0.26+, `.bicepparam` files 0.18+; deployment stacks (`az stack`) reached GA in 2024. Features are called out inline where a minimum version matters.
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -23,9 +23,10 @@ az bicep install
 az bicep upgrade
 az bicep version
 
-# Standalone binary (CI images without Azure CLI) - winget / brew / direct
+# Standalone binary (CI images without Azure CLI, and always for Azure PowerShell,
+# which does not install Bicep or use the Azure CLI copy) - winget / brew / direct
 winget install -e --id Microsoft.Bicep
-brew install bicep
+brew tap azure/bicep && brew install bicep
 ```
 
 ### Core CLI commands
@@ -149,9 +150,11 @@ param tags = {
   managedBy: 'Bicep'
 }
 
-// Pull a secret straight from Key Vault at deploy time (never in source)
+// Pull a secret straight from Key Vault at deploy time (never in source).
+// Scope functions such as subscription() don't exist in a .bicepparam file:
+// pass the vault's subscription ID as a literal (or readEnvironmentVariable()).
 param adminPassword = az.getSecret(
-  subscriptionId,
+  '00000000-0000-0000-0000-000000000000',
   'rg-shared-prd',
   'kv-shared-prd-001',
   'vm-admin-password'
@@ -400,7 +403,7 @@ Modules are reusable Bicep files invoked with the `module` keyword. Each module 
 
 ```bicep
 module networking './modules/networking.bicep' = {
-  name: 'networking-deploy'   // nested deployment name (must be unique per scope)
+  name: 'networking-deploy'   // nested deployment name (optional - Bicep generates one if omitted)
   params: {
     location: location
     vnetCidr: '10.0.0.0/16'
@@ -430,7 +433,8 @@ module spokeRg './modules/resource-group.bicep' = {
 
 module appResources './modules/app.bicep' = {
   name: 'app-resources'
-  scope: resourceGroup('rg-spoke-prd')   // target an existing RG by name
+  scope: resourceGroup('rg-spoke-prd')   // target the RG by name
+  dependsOn: [ spokeRg ]                 // no symbolic reference, so the RG-first ordering must be explicit
   params: { /* ... */ }
 }
 ```
@@ -449,7 +453,7 @@ module envStack './modules/env.bicep' = [
 ]
 ```
 
-> **Rule:** The module `name` is the Azure deployment name at the target scope and must be unique. In loops, suffix it with the loop variable (`'env-${envName}'`) or Azure will collide concurrent deployments.
+> **Rule:** The module `name` is the Azure deployment name at the target scope and must be unique. It is optional in current Bicep (a unique name is generated when you leave it out), but if you set it, suffix it with the loop variable in loops (`'env-${envName}'`) or Azure will collide concurrent deployments.
 
 ---
 
@@ -481,12 +485,13 @@ az bicep publish \
   --file ./modules/key-vault/main.bicep \
   --target br:acrlibredevops.azurecr.io/bicep/modules/key-vault:1.2.0
 
+# Optional: attach a docs link and embed the source for decompile/debug (--with-source, Bicep 0.23+).
 # --force overwrites an existing tag (avoid for released versions)
 az bicep publish \
   --file ./modules/key-vault/main.bicep \
   --target br:acrlibredevops.azurecr.io/bicep/modules/key-vault:1.2.0 \
-  --documentationUri https://github.com/libre-devops/bicep-modules \
-  --with-source   # embeds source for decompile/debug (Bicep 0.23+)
+  --documentation-uri https://github.com/libre-devops/bicep-modules \
+  --with-source
 ```
 
 ### Consume a module from the registry
@@ -620,8 +625,10 @@ param subnets subnetArray
 type skuName = 'Standard_LRS' | 'Standard_GRS' | 'Premium_LRS'
 param storageSku skuName = 'Standard_LRS'
 
-// Reuse a type exported from another file (Bicep 0.23+)
-import { subnetType } from './types.bicep'
+// Reuse a type exported from another file (compile-time imports, Bicep 0.25+).
+// An imported name must not clash with a local declaration.
+import { tagsType } from './types.bicep'
+param tags tagsType
 ```
 
 Export types and functions from a shared file:
@@ -683,7 +690,7 @@ param adminPassword string
 using './main.bicep'
 
 param adminPassword = az.getSecret(
-  subscription().subscriptionId,
+  '00000000-0000-0000-0000-000000000000',   // vault subscription ID - subscription() isn't available here
   'rg-shared-prd',
   'kv-shared-prd-001',
   'sql-admin-password'
@@ -736,12 +743,12 @@ az deployment group what-if \
   --template-file main.bicep \
   --parameters prod.bicepparam
 
-# Gate a pipeline on the result and emit machine-readable output
+# Interactive: run what-if, show the diff, and prompt before applying (not for unattended CI)
 az deployment group create \
   --resource-group rg-app-prd \
   --template-file main.bicep \
   --parameters prod.bicepparam \
-  --confirm-with-what-if          # prompt to confirm the diff before applying
+  --confirm-with-what-if
 ```
 
 `what-if` change types: `Create`, `Delete`, `Modify`, `Deploy`, `NoChange`, `Ignore`. Note that some provider behaviours produce noisy `Modify` lines (properties the API normalises) - treat it as a strong signal, not gospel.
@@ -749,6 +756,7 @@ az deployment group create \
 ### PowerShell equivalents
 
 ```powershell
+# Azure PowerShell shells out to a standalone `bicep` on PATH (see Tooling & CLI)
 New-AzResourceGroupDeployment `
   -ResourceGroupName 'rg-app-prd' `
   -TemplateFile 'main.bicep' `
@@ -763,14 +771,29 @@ New-AzResourceGroupDeployment `
 A **deployment stack** manages a set of resources as one lifecycle unit. The stack tracks every resource it deploys, so removing a resource from the template can **delete** it (true reconciliation - closer to Terraform's behaviour than a plain deployment, which never deletes).
 
 ```bash
-# Create or update a stack at resource-group scope
+# Preview first (recent Azure CLI): stack what-if stores a result resource showing what
+# would be created, changed, detached or deleted. The stack does not need to exist yet.
+az stack-whatif group create \
+  --name whatif-app-prd \
+  --resource-group rg-app-prd \
+  --stack-id "/subscriptions/<sub-id>/resourceGroups/rg-app-prd/providers/Microsoft.Resources/deploymentStacks/stack-app-prd" \
+  --template-file main.bicep \
+  --parameters prod.bicepparam \
+  --action-on-unmanage deleteResources \
+  --deny-settings-mode denyDelete \
+  --retention-interval PT3H
+
+# Create or update a stack at resource-group scope.
+#   --action-on-unmanage deleteResources : delete resources removed from the template
+#   --deny-settings-mode denyDelete      : protect managed resources from out-of-band deletion
+# (A comment after a trailing backslash ends the command, so keep them above.)
 az stack group create \
   --name stack-app-prd \
   --resource-group rg-app-prd \
   --template-file main.bicep \
   --parameters prod.bicepparam \
-  --action-on-unmanage deleteResources \   # delete resources removed from the template
-  --deny-settings-mode denyDelete          # protect managed resources from out-of-band deletion
+  --action-on-unmanage deleteResources \
+  --deny-settings-mode denyDelete
 
 # Inspect
 az stack group show --name stack-app-prd --resource-group rg-app-prd
@@ -795,7 +818,7 @@ az stack group delete \
 | `denyWriteAndDelete` | Block writes and deletes outside the stack |
 | `none` | No protection |
 
-> **Rule:** Use deployment stacks (not plain `az deployment`) when you want reconciliation and drift protection. Plain deployments are additive - they never remove a resource you stopped declaring. Stacks `detach` vs `delete` is the single most important flag to get right; start with `detachAll` until you trust the blast radius.
+> **Rule:** Use deployment stacks (not plain `az deployment`) when you want reconciliation and drift protection. Plain deployments are additive - they never remove a resource you stopped declaring. Stacks `detach` vs `delete` is the single most important flag to get right; start with `detachAll` until you trust the blast radius, and run stack what-if before any change that could delete. Deployment stacks are also Microsoft's recommended replacement for Azure Blueprints, which retires on 31 January 2027.
 
 ---
 
@@ -813,10 +836,10 @@ jobs:
   deploy:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Azure login (OIDC - no stored secret)
-        uses: azure/login@v2
+        uses: azure/login@v3
         with:
           client-id:       ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id:       ${{ secrets.AZURE_TENANT_ID }}

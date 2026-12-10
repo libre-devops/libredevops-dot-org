@@ -1,15 +1,15 @@
 ---
 title: PowerShell Cheatsheet
-description: PowerShell 7+ patterns for Azure automation, DevOps pipelines, scripting, and systems administration. Assumes PowerShell 7.2+ / Az module 12+ / Pester 5.6+.
+description: PowerShell 7+ patterns for Azure automation, DevOps pipelines, scripting, and systems administration. Assumes PowerShell 7.6 LTS / Az module 12+ / Pester 5.6+ or 6.x.
 ---
 
 # PowerShell Cheat Sheet
 
 PowerShell 7+ patterns for Azure automation, DevOps pipelines, scripting, and systems administration. All examples are cross-platform unless noted.
 
-> **Versions:** PowerShell 7.2+ / Az module 12+ / Pester 5.6+ / Microsoft.Graph 2.x. Windows-only cmdlets (`Out-GridView`, registry access, COM objects) are noted inline where they appear.
+> **Versions:** PowerShell 7.6 LTS (examples run on 7.2+, but 7.4 and 7.5 reached end of support on 10 November 2026) / Az module 12+ (install the latest - only the current Az major is supported) / Pester 5.6+ (the examples also pass on Pester 6) / Microsoft.Graph 2.x. Windows-only cmdlets (`Out-GridView`, registry access, COM objects) are noted inline where they appear.
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -194,8 +194,9 @@ $all = & ./deploy.ps1 -Name app *>&1
 # Or redirect by stream:
 &  ./deploy.ps1 -Name app 6>info.log 3>warn.log 2>error.log
 
-# In CI, send everything except real return data to stderr so the agent surfaces it:
-&  ./deploy.ps1 -Name app 4>&2 5>&2 6>&2
+# Streams can only be redirected to the success stream (n>&1) - '4>&2' is a parse error.
+# In CI, merge the diagnostic streams into the output and keep a copy for the run artifacts:
+&  ./deploy.ps1 -Name app -Verbose 3>&1 4>&1 6>&1 | Tee-Object -FilePath deploy.log
 ```
 
 ### Module-level: `PSFramework` if you need more
@@ -262,15 +263,16 @@ No $interpolation here
 # Null-coalescing (PS 7+)
 $value = $env:MY_VAR ?? 'default'
 
-# Null-coalescing assignment
-$config ??= [hashtable]::new()
+# Null-coalescing assignment (@{} is case-insensitive; [hashtable]::new() is not)
+$config ??= @{}
 
 # Ternary
 $label = ($count -gt 10) ? 'many' : 'few'
 
-# Null conditional member access
-$length = $someString?.Length
-$item   = $array?[0]
+# Null conditional member access - braces are required, because '?' is a legal
+# variable-name character: $someString?.Length reads a variable named 'someString?'
+$length = ${someString}?.Length
+$item   = ${array}?[0]
 ```
 
 ### Collections
@@ -340,7 +342,7 @@ $report = Get-AzResource | Select-Object Name, ResourceType,
 
 # ForEach-Object for richer logic
 $report = Get-AzResourceGroup | ForEach-Object {
-    $resources = Get-AzResource -ResourceGroupName $_.ResourceGroupName
+    $resources = @(Get-AzResource -ResourceGroupName $_.ResourceGroupName)   # @() so .Count is safe under strict mode
     [PSCustomObject]@{
         Name      = $_.ResourceGroupName
         Location  = $_.Location
@@ -441,7 +443,7 @@ function Get-DeployStatus {
     param ([Parameter(Mandatory)][string[]]$ResourceGroup)
 
     foreach ($rg in $ResourceGroup) {
-        $resources = Get-AzResource -ResourceGroupName $rg -ErrorAction SilentlyContinue
+        $resources = @(Get-AzResource -ResourceGroupName $rg -ErrorAction SilentlyContinue)
         $obj = [PSCustomObject]@{
             ResourceGroup = $rg
             ResourceCount = $resources.Count
@@ -526,13 +528,14 @@ Every `catch` block receives the current error as `$_` (an `ErrorRecord`). Multi
 ```powershell
 try {
     # Only terminating errors are caught. Convert non-terminating ones first:
-    $rg = Get-AzResourceGroup -Name $Name -ErrorAction Stop
+    $settings = Get-Content -Path $SettingsPath -Raw -ErrorAction Stop | ConvertFrom-Json
     Invoke-RestMethod -Uri 'https://api.example.com/deploy' -ErrorAction Stop
 }
-catch [Microsoft.Azure.Commands.ResourceManager.Cmdlets.SdkModels.Exceptions.PSResourceGroupNotFoundException] {
-    # Specific .NET exception type - catch before the broader clause
-    Write-Warning "RG '$Name' not found - creating it."
-    New-AzResourceGroup -Name $Name -Location 'uksouth'
+catch [System.Management.Automation.ItemNotFoundException] {
+    # Specific .NET exception type - catch before the broader clause.
+    # The type must exist: an unresolvable catch type fails with "Unable to find type".
+    Write-Warning "Settings file '$SettingsPath' not found - using defaults."
+    $settings = [PSCustomObject]@{ Region = 'uksouth' }
 }
 catch [System.Net.Http.HttpRequestException], [System.Net.WebException] {
     # Multiple types in a single catch (PS 3+)
@@ -544,7 +547,7 @@ catch {
     $ex   = $_.Exception
     $type = $ex.GetType().FullName
     $line = $_.InvocationInfo.ScriptLineNumber
-    Write-Error "[$type] at line $line: $ex"
+    Write-Error "[$type] at line ${line}: $ex"   # ${} needed - "$line:" parses as a drive-qualified variable
     throw
 }
 finally {
@@ -734,6 +737,7 @@ function Invoke-MyOperation {
     SupportsPaging,                   # adds -First, -Skip, -IncludeTotalCount
     PositionalBinding = $false        # disable auto-positional parameter binding
 )]
+param ()                              # the attribute must be followed by a param block
 ```
 
 ### Parameter attributes - quick reference
@@ -1022,7 +1026,7 @@ Invoke-ArmApi -ResourceId "/subscriptions/$subId/resourceGroups/$rgName/provider
 ### Start-ThreadJob (parallel, in-process)
 
 ```powershell
-# Requires: Install-Module ThreadJob (built-in PS 7+)
+# Built into PS 7+ (Microsoft.PowerShell.ThreadJob); on Windows PowerShell 5.1: Install-PSResource Microsoft.PowerShell.ThreadJob
 $jobs = 'rg-dev', 'rg-staging', 'rg-prod' | ForEach-Object {
     $rg = $_
     Start-ThreadJob -ScriptBlock {
@@ -1136,7 +1140,7 @@ $ctx = Get-AzContext
 Set-AzContext -Context $ctx
 ```
 
-> **See also:** [Azure - Auth & Context](/docs/cheatsheets/azure-cheatsheet) for Az CLI equivalents and managed identity patterns. [Terraform - Provider & Authentication](/docs/cheatsheets/terraform) for using SPN credentials with the AzureRM provider.
+> **See also:** [Azure - Auth & Context](/docs/cheatsheets/azure-cheatsheet#auth--context) for Az CLI equivalents and managed identity patterns. [Terraform - Provider & Authentication](/docs/cheatsheets/terraform#provider--authentication) for using SPN credentials with the AzureRM provider.
 
 ---
 
@@ -1170,8 +1174,8 @@ Get-AzResource | Where-Object { -not $_.Tags.ContainsKey('Environment') } |
 ### Key Vault secrets
 
 ```powershell
-# Set secret
-$secretValue = ConvertTo-SecureString 'my-super-secret' -AsPlainText -Force
+# Set secret (prompt for it - a plaintext literal ends up in the script and shell history)
+$secretValue = Read-Host -Prompt 'db-password' -AsSecureString
 Set-AzKeyVaultSecret -VaultName 'kv-myapp-prod' -Name 'db-password' -SecretValue $secretValue
 
 # Get secret (as plain text - only in memory)
@@ -1284,12 +1288,12 @@ $cred = New-AzADAppCredential -ApplicationId $app.AppId -EndDate (Get-Date).AddY
 
 # Add federated credential (for GitHub Actions OIDC)
 $fedCred = @{
-    Audiences = @('api://AzureADTokenExchange')
-    Issuer    = 'https://token.actions.githubusercontent.com'
-    Name      = 'github-actions-main'
-    Subject   = 'repo:myorg/myrepo:ref:refs/heads/main'
+    Audience = @('api://AzureADTokenExchange')
+    Issuer   = 'https://token.actions.githubusercontent.com'
+    Name     = 'github-actions-main'
+    Subject  = 'repo:myorg/myrepo:ref:refs/heads/main'
 }
-New-AzADAppFederatedCredential -ApplicationId $app.Id @fedCred
+New-AzADAppFederatedCredential -ApplicationObjectId $app.Id @fedCred   # object ID, not the AppId
 
 # Clean up expired secrets
 Get-AzADAppCredential -ApplicationId $app.AppId |
@@ -1349,7 +1353,8 @@ Get-AzPolicyState -Filter "ComplianceState eq 'NonCompliant'" |
     Format-Table -AutoSize
 
 # Assign built-in policy
-$definition = Get-AzPolicyDefinition -BuiltIn | Where-Object { $_.DisplayName -match 'Require a tag' }
+# Match the exact name - '-match "Require a tag"' returns several definitions and the assignment fails
+$definition = Get-AzPolicyDefinition -BuiltIn | Where-Object { $_.DisplayName -eq 'Require a tag on resources' }
 New-AzPolicyAssignment `
     -Name               'require-env-tag' `
     -DisplayName        'Require Environment tag' `
@@ -1490,7 +1495,7 @@ Invoke-Native { terraform apply tfplan }
 
 ## Pester Testing
 
-> 🛠️ Deeper reference - covers test structure, configuration, mocking patterns, and tag-filtered runs. Assumes Pester 5.6+. For quick test execution, jump to "Pester configuration and running".
+> 🛠️ Deeper reference - covers test structure, configuration, mocking patterns, and tag-filtered runs. Assumes Pester 5.6+; the examples also pass unchanged on Pester 6 (GA July 2026, which supports Windows PowerShell 5.1 and PowerShell 7.4+). For quick test execution, jump to "Pester configuration and running".
 
 ### Basic test structure
 
@@ -1662,9 +1667,9 @@ Import-Csv 'new-indicators.csv' | ForEach-Object {
 # Install multiple modules
 # Install-PSResource uses -Version (a specific version or NuGet range), not -RequiredVersion.
 $modules = @(
-    @{ Name = 'Az';                     Version = '12.0.0' }
+    @{ Name = 'Az';                     Version = '17.1.0' }
     @{ Name = 'Microsoft.Graph';        Version = '[2,3)' }
-    @{ Name = 'Pester';                 Version = '5.6.0' }
+    @{ Name = 'Pester';                 Version = '5.9.2' }
     @{ Name = 'PSScriptAnalyzer' }
 )
 foreach ($mod in $modules) {
@@ -1743,9 +1748,7 @@ Set-Alias -Name 'g'   -Value 'git'
 if (Get-Command kubectl -ErrorAction SilentlyContinue) {
     kubectl completion powershell | Out-String | Invoke-Expression
 }
-if (Get-Command terraform -ErrorAction SilentlyContinue) {
-    terraform -install-autocomplete 2>$null
-}
+# terraform -install-autocomplete only supports bash and zsh - don't run it from a PowerShell profile
 if (Get-Command az -ErrorAction SilentlyContinue) {
     Register-ArgumentCompleter -Native -CommandName az -ScriptBlock {
         param($commandName, $wordToComplete, $cursorPosition)

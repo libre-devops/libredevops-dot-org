@@ -1,15 +1,15 @@
 ---
 title: Go Cheatsheet
-description: Go toolchain, modules, types, concurrency, interfaces, error handling, HTTP, and Azure SDK. Assumes Go 1.22+ / azure-sdk-for-go v1.7+ / golang.org/x/sync v0.7+.
+description: Go toolchain, modules, types, concurrency, interfaces, error handling, HTTP, and Azure SDK. Assumes Go 1.26+ / azidentity v1.15+ / golang.org/x/sync v0.25+.
 ---
 
 # Go Cheat Sheet
 
-Go toolchain, language patterns, and standard library. Targets Go 1.22+ and C# developers moving to Go.
+Go toolchain, language patterns, and standard library. Targets Go 1.26+ (current release: Go 1.27) and C# developers moving to Go.
 
-> **Versions:** Go 1.22+ · azure-sdk-for-go v1.7+ · golang.org/x/sync v0.7+ · Go 1.21+ for `slices`/`maps`/`slog`
+> **Versions:** Go 1.26+ (1.27 current; 1.25 and older are out of support) · azidentity v1.15+ · golang.org/x/sync v0.25+ · Go 1.21+ for `slices`/`maps`/`slog`
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -38,7 +38,7 @@ go env GOPATH GOROOT
 
 ```bash
 # Install goenv (Linux/macOS)
-git clone https://github.com/syndbg/goenv.git ~/.goenv
+git clone https://github.com/go-nv/goenv.git ~/.goenv   # moved from syndbg/goenv
 
 # Add to ~/.bashrc / ~/.zshrc
 export GOENV_ROOT="$HOME/.goenv"
@@ -53,9 +53,9 @@ source ~/.bashrc
 goenv install --list
 
 # Install and activate a version
-goenv install 1.24.0
-goenv global  1.24.0    # default for the machine
-goenv local   1.24.0    # writes .go-version in the current directory
+goenv install 1.27.5
+goenv global  1.27.5    # default for the machine
+goenv local   1.27.5    # writes .go-version in the current directory
 goenv version           # show active version
 
 # List installed versions
@@ -85,6 +85,13 @@ go get -u ./...
 go mod vendor
 go build -mod=vendor ./...
 
+# Tool dependencies (Go 1.24+) - pinned in go.mod via a `tool` directive, no tools.go needed
+go get -tool honnef.co/go/tools/cmd/staticcheck@latest
+go tool staticcheck ./...
+
+# Pin the minimum language version and the toolchain the go command should fetch
+go get go@1.26.0 toolchain@go1.27.5
+
 # Check for vulnerabilities
 go install golang.org/x/vuln/cmd/govulncheck@latest
 govulncheck ./...
@@ -95,13 +102,18 @@ govulncheck ./...
 ```go
 module github.com/org/myapp
 
-go 1.22
+go 1.26.0              // minimum Go version (language semantics + stdlib)
+
+toolchain go1.27.5     // preferred toolchain; older go commands download it (GOTOOLCHAIN=auto)
 
 require (
-    github.com/Azure/azure-sdk-for-go/sdk/azidentity                          v1.7.0
+    github.com/Azure/azure-sdk-for-go/sdk/azidentity                          v1.15.0
     github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources v1.2.0
-    golang.org/x/sync                                                          v0.7.0
+    golang.org/x/sync                                                          v0.25.0
 )
+
+// Tool dependencies (Go 1.24+) - run with `go tool staticcheck`
+tool honnef.co/go/tools/cmd/staticcheck
 
 // Replace a module with a local fork
 replace github.com/some/pkg => ../local-fork
@@ -113,15 +125,15 @@ replace github.com/some/pkg => ../local-fork
 # Build
 go build ./...                           # all packages
 go build -o bin/app ./cmd/app            # named binary
-go build -ldflags="-s -w" -o app ./...  # stripped (smaller binary)
+go build -ldflags="-s -w" -o app ./cmd/app  # stripped (smaller binary); -o with ./... needs a directory
 
 # Cross-compile
 GOOS=linux   GOARCH=amd64 go build -o app-linux   ./cmd/app
 GOOS=darwin  GOARCH=arm64 go build -o app-mac     ./cmd/app
 GOOS=windows GOARCH=amd64 go build -o app.exe     ./cmd/app
 
-# Run
-go run ./cmd/app -- --flag value
+# Run - args after the package go to the program (no `--`: the flag package treats it as end-of-flags)
+go run ./cmd/app --flag value
 
 # Test
 go test ./...
@@ -136,6 +148,10 @@ go test -bench=. -benchmem ./...
 # Static analysis
 go vet ./...
 go install honnef.co/go/tools/cmd/staticcheck@latest && staticcheck ./...
+
+# Modernise code to current idioms (Go 1.26+ go fix runs the "modernizer" analyzers)
+go fix -diff ./...     # preview
+go fix ./...           # apply
 ```
 
 ---
@@ -210,6 +226,10 @@ pt.X = 10    // equivalent to (*pt).X = 10
 // new allocates a zeroed value and returns a pointer
 p2 := new(int)   // *int pointing to 0
 *p2 = 7
+
+// Go 1.26+: new also takes an expression - handy for optional pointer fields
+p4 := new(42)            // *int pointing to 42
+name := new("uksouth")   // *string - replaces helpers such as to.Ptr("uksouth")
 
 // nil pointer - always check before dereferencing
 var p3 *int
@@ -330,7 +350,7 @@ type User struct {
 // Constructor (New* convention)
 func NewUser(name, email string) *User {
     return &User{
-        ID:        uuid.New().String(),
+        ID:        uuid.New().String(),   // github.com/google/uuid, or the stdlib "uuid" package (Go 1.27+)
         Name:      name,
         Email:     email,
         CreatedAt: time.Now().UTC(),
@@ -442,6 +462,11 @@ if errors.As(err, &nfe) {
     fmt.Printf("missing: %s/%s\n", nfe.Resource, nfe.ID)
 }
 
+// errors.AsType (Go 1.26+) - generic, type-safe form of errors.As
+if nfe, ok := errors.AsType[*NotFoundError](err); ok {
+    fmt.Printf("missing: %s/%s\n", nfe.Resource, nfe.ID)
+}
+
 // Sentinel errors
 var (
     ErrNotFound    = errors.New("not found")
@@ -491,10 +516,11 @@ for k, v := range m {
     fmt.Printf("%s: %d\n", k, v)
 }
 
-// maps package (Go 1.21+)
+// maps package (Go 1.21+; Keys/Values return iterators from Go 1.23)
 import "maps"
 cloned := maps.Clone(m)
-keys   := slices.Collect(maps.Keys(m))   // unordered []string
+keys   := slices.Collect(maps.Keys(m))   // unordered []string (Go 1.23+)
+sorted := slices.Sorted(maps.Keys(m))    // sorted []string (Go 1.23+)
 ```
 
 ---
@@ -575,21 +601,18 @@ v := <-ch
 close(ch)
 for v := range ch { fmt.Println(v) }
 
-// WaitGroup
+// WaitGroup - wg.Go (Go 1.25+) does the Add/Done bookkeeping for you
 var wg sync.WaitGroup
 for _, url := range urls {
-    wg.Add(1)
-    go func(u string) {
-        defer wg.Done()
-        fetch(u)
-    }(url)
+    wg.Go(func() { fetch(url) })   // loop vars are per-iteration since Go 1.22 - no capture copy needed
 }
 wg.Wait()
+
+// Pre-1.25 equivalent: wg.Add(1); go func() { defer wg.Done(); fetch(url) }()
 
 // errgroup (golang.org/x/sync) - WaitGroup with error propagation
 g, ctx := errgroup.WithContext(ctx)
 for _, url := range urls {
-    url := url
     g.Go(func() error { return fetch(ctx, url) })
 }
 if err := g.Wait(); err != nil { log.Fatal(err) }
@@ -791,6 +814,15 @@ func readJSON(r *http.Request, dst any) error {
     dec.DisallowUnknownFields()
     return dec.Decode(dst)
 }
+
+// omitzero (Go 1.24+) - omits zero values that omitempty misses, e.g. time.Time{} and empty structs
+type Event struct {
+    At time.Time `json:"at,omitzero"`
+}
+
+// Go 1.27: encoding/json is backed by the new encoding/json/v2 engine (same API, faster
+// unmarshal, some error text differs; opt out with GOEXPERIMENT=nojsonv2).
+// encoding/json/v2 itself is now importable for new code.
 
 // Custom marshaling
 type Duration struct{ time.Duration }
@@ -1056,11 +1088,10 @@ func TestFetch(t *testing.T) {
     })
 }
 
-// Benchmark
+// Benchmark - b.Loop (Go 1.24+) times only the loop body, so no b.ResetTimer() needed
 func BenchmarkSum(b *testing.B) {
     data := make([]int, 10_000)
-    b.ResetTimer()
-    for range b.N {
+    for b.Loop() {
         Sum(data...)
     }
 }
@@ -1142,7 +1173,7 @@ for pager.More() {
     }
 }
 
-// Create resource group
+// Create resource group (Go 1.26+: new("uksouth") also works in place of to.Ptr)
 _, err = rgClient.CreateOrUpdate(ctx, "rg-myapp-prod",
     armresources.ResourceGroup{Location: to.Ptr("uksouth")}, nil)
 
@@ -1182,6 +1213,8 @@ for listPager.More() {
 
 ## Azure Functions Custom Handler
 
+> **Native Go worker:** Azure Functions now has first-class Go support (the Go worker, `github.com/azure/azure-functions-golang-worker`), generally available on the Flex Consumption plan since November 2026 and in preview on Elastic Premium and Dedicated. Microsoft recommends it over custom handlers for new Go apps - see the [Go developer reference](https://learn.microsoft.com/azure/azure-functions/functions-reference-go). Custom handlers still work and remain the route for languages without native support.
+
 Go runs in Azure Functions as a **custom handler** - the Functions runtime forwards triggers to a plain HTTP server you write. No SDK required; just `net/http` and `encoding/json`.
 
 ### Project structure
@@ -1218,7 +1251,7 @@ myfunction/
 }
 ```
 
-`enableForwardingHttpRequest: true` passes the raw HTTP request directly to your server - use this for HTTP triggers. Set it to `false` for non-HTTP triggers (queue, timer, Service Bus) which use the JSON envelope protocol instead.
+`enableForwardingHttpRequest: true` passes the raw HTTP request to your server, at its original path (`/api/<route>`), for functions whose only bindings are an HTTP trigger and an HTTP output. Every other function (queue, timer, Service Bus, or HTTP with extra bindings) still receives the JSON envelope at `/<FunctionName>`, so the setting can stay `true` in a mixed app like this one.
 
 ### function.json - HTTP trigger
 
@@ -1274,7 +1307,7 @@ import (
 // ── HTTP trigger (enableForwardingHttpRequest: true) ─────────────────────────
 // The runtime forwards the raw request; respond as you would any HTTP handler.
 func httpTrigger(w http.ResponseWriter, r *http.Request) {
-    id := r.PathValue("id")   // route parameter defined in function.json
+    id := r.PathValue("id")   // matches {id} in the mux pattern below (route "users/{id}" in function.json)
 
     w.Header().Set("Content-Type", "application/json")
     json.NewEncoder(w).Encode(map[string]string{
@@ -1329,9 +1362,10 @@ func main() {
 
     mux := http.NewServeMux()
 
-    // Route name must match the function folder name
-    mux.HandleFunc("/api/HttpTrigger", httpTrigger)
-    mux.HandleFunc("/QueueTrigger",    queueTrigger)
+    // Forwarded HTTP requests keep their public path: /api/ + the function.json route
+    mux.HandleFunc("/api/users/{id}", httpTrigger)
+    // Envelope (non-HTTP) invocations arrive at /<function folder name>
+    mux.HandleFunc("/QueueTrigger",   queueTrigger)
 
     slog.Info("custom handler listening", "port", port)
     if err := http.ListenAndServe(":"+port, mux); err != nil {

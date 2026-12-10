@@ -1,15 +1,15 @@
 ---
 title: Python Cheatsheet
-description: Comprehensive Python reference - modern tooling, core language, async patterns, Azure SDK, and DevOps automation. Assumes Python 3.10+ / uv 0.4+ / pytest 8.x+.
+description: Comprehensive Python reference - modern tooling, core language, async patterns, Azure SDK, and DevOps automation. Assumes Python 3.11+ / uv 0.7+ / pytest 8.x+.
 ---
 
 # Python Cheat Sheet
 
-Modern Python (3.10+) reference for DevOps and platform engineers. Covers the language deeply, standard-library patterns, Azure SDK, and real automation workflows.
+Modern Python (3.11+) reference for DevOps and platform engineers. Covers the language deeply, standard-library patterns, Azure SDK, and real automation workflows.
 
-> **Versions:** Python 3.10+ · uv 0.4+ · pytest 8.x+ · azure-identity 1.16+ · httpx 0.27+
+> **Versions:** Python 3.11+ (3.10 reached end of life in October 2026; 3.15 is the newest release) · uv 0.7+ · pytest 8.x+ · azure-identity 1.23+ · azure-mgmt-resource 26+ · httpx 0.27+
 >
-> **Last reviewed:** May 2026
+> **Last reviewed:** December 2026
 
 ---
 
@@ -40,13 +40,14 @@ uv pip install -r requirements.txt
 
 # Add to pyproject.toml and install
 uv add requests httpx
-uv add --dev pytest pytest-asyncio ruff mypy
+uv add --dev pytest pytest-asyncio ruff mypy   # goes into [dependency-groups] dev
 
 # Run without activating the venv
 uv run python script.py
 uv run pytest
 
 # Lock and export
+uv lock                                          # write uv.lock (commit it)
 uv pip compile pyproject.toml -o requirements.txt
 ```
 
@@ -66,10 +67,10 @@ deactivate
 name = "my-tool"
 version = "1.0.0"
 description = "Azure automation tooling"
-requires-python = ">=3.10"
+requires-python = ">=3.11"
 dependencies = [
-    "azure-identity>=1.16",
-    "azure-mgmt-resource>=23.0",
+    "azure-identity>=1.23",
+    "azure-mgmt-resource>=26.0",
     "azure-keyvault-secrets>=4.8",
     "azure-storage-blob>=12.20",
     "httpx>=0.27",
@@ -77,7 +78,7 @@ dependencies = [
     "typer>=0.12",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]               # PEP 735 - what `uv add --dev` writes; `uv sync` installs `dev` by default
 dev = [
     "pytest>=8.0",
     "pytest-asyncio>=0.23",
@@ -89,19 +90,24 @@ dev = [
 [project.scripts]
 my-tool = "my_tool.cli:app"
 
+[build-system]                    # without one, uv won't install the package or its scripts
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
 [tool.ruff]
 line-length = 100
-target-version = "py310"
+target-version = "py311"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP"]
 
 [tool.mypy]
-python_version = "3.10"
+python_version = "3.11"
 strict = true
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"   # silences the pytest-asyncio warning
 ```
 
 ### Shell helpers - `mkvenv` / `avenv` 🏠 Personal workflow helpers
@@ -126,7 +132,7 @@ function avenv() {
 
 ## Core Language
 
-### F-strings (3.12 adds `=` debugging)
+### F-strings (3.12 relaxes quoting and nesting - PEP 701)
 
 ```python
 name = "world"
@@ -144,11 +150,14 @@ f"{name=}"                          # "name='world'"
 f"{count * 2 = }"                   # "count * 2 = 84"
 
 # Multiline
-query = (
-    f"SELECT * FROM {table!r} "
-    f"WHERE env = {env!r} "
-    f"LIMIT {limit}"
+resource_id = (
+    f"/subscriptions/{sub_id}"
+    f"/resourceGroups/{rg_name}"
+    f"/providers/Microsoft.Compute/virtualMachines/{vm_name}"
 )
+
+# Never build SQL or shell commands with f-strings - use query parameters / argument lists.
+# 3.14 adds t-strings (t"..." - PEP 750), which return a Template that a library can escape safely.
 ```
 
 ### Comprehensions
@@ -225,8 +234,9 @@ def describe(value):
 ### Type hints (modern style)
 
 ```python
-from __future__ import annotations  # defer evaluation - use in 3.10 and earlier
-from typing import Any, Callable, TypeVar, Generic, Protocol
+from __future__ import annotations  # forward references without quotes - not needed on 3.14+ (PEP 649)
+from collections.abc import Callable
+from typing import Any, TypeVar, Generic, Protocol
 
 # Built-in generics (3.9+ - no need to import from typing)
 def process(items: list[str]) -> dict[str, int]:
@@ -245,8 +255,7 @@ Predicate = Callable[[str], bool]
 Handler   = Callable[[dict[str, Any]], None]
 
 # TypedDict - typed dictionary shape
-from typing import TypedDict
-from typing_extensions import NotRequired  # built-in typing.NotRequired requires Python 3.11+
+from typing import NotRequired, TypedDict   # NotRequired is 3.11+
 
 class VMConfig(TypedDict):
     name: str
@@ -338,7 +347,7 @@ class VMConfig:
 ```python
 from enum import Enum, StrEnum, auto
 
-class Environment(StrEnum):        # StrEnum members compare equal to their string value
+class Environment(StrEnum):        # StrEnum (3.11+) members compare equal to their string value
     PROD    = "prod"
     STAGING = "staging"
     DEV     = "dev"
@@ -371,9 +380,9 @@ from typing import NamedTuple
 class SubnetConfig(NamedTuple):
     name: str
     cidr: str
-    service_endpoints: list[str] = []
+    service_endpoints: tuple[str, ...] = ()   # immutable default - a [] default is shared by every instance
 
-app_subnet = SubnetConfig("app", "10.0.1.0/24", ["Microsoft.KeyVault"])
+app_subnet = SubnetConfig("app", "10.0.1.0/24", ("Microsoft.KeyVault",))
 app_subnet.name        # "app"
 app_subnet._asdict()   # {"name": "app", "cidr": "10.0.1.0/24", ...}
 ```
@@ -537,8 +546,9 @@ config = Config()
 ### `subprocess.run` - execute commands
 
 ```python
-import subprocess
+import os
 import shlex
+import subprocess
 
 # Simple - raises on non-zero exit, captures output
 result = subprocess.run(
@@ -557,7 +567,7 @@ def run(cmd: str, **kwargs) -> subprocess.CompletedProcess:
     return subprocess.run(shlex.split(cmd), text=True, check=True, **kwargs)
 
 # Suppress output
-subprocess.run(["az", "login"], check=True, capture_output=True)
+subprocess.run(["git", "fetch", "--prune"], check=True, capture_output=True)
 
 # Allow failure - check=False
 result = subprocess.run(["git", "diff", "--exit-code"], capture_output=True)
@@ -615,13 +625,13 @@ def make_session(
     *,
     retries: int   = 3,
     backoff: float = 0.5,
-    timeout: int   = 30,
 ) -> requests.Session:
     session = requests.Session()
     retry_cfg = Retry(
         total=retries,
         backoff_factor=backoff,
         status_forcelist=[429, 500, 502, 503, 504],
+        # POST/PATCH aren't idempotent - only retry them if the API de-duplicates requests
         allowed_methods={"GET", "POST", "PUT", "PATCH", "DELETE"},
         raise_on_status=False,
     )
@@ -632,6 +642,7 @@ def make_session(
     return session
 
 session = make_session()
+# requests has no session-wide timeout and waits forever by default - pass timeout= on every call
 r = session.get("https://management.azure.com/subscriptions", timeout=30)
 r.raise_for_status()
 data = r.json()
@@ -673,7 +684,7 @@ data = asyncio.run(fetch_all(["https://api.example.com/a", "https://api.example.
 
 ## FastAPI - Modern API Framework
 
-FastAPI is a modern, fast web framework for building APIs with Python 3.10+ async/await, with automatic OpenAPI (Swagger) docs and request validation via Pydantic.
+FastAPI is a modern, fast web framework for building APIs with Python async/await, with automatic OpenAPI (Swagger) docs and request validation via Pydantic v2. Current releases require Python 3.11+.
 
 ### Basic app with types and routes
 
@@ -737,7 +748,7 @@ if __name__ == "__main__":
 ### Response models and status codes
 
 ```python
-from fastapi import FastAPI, status
+from fastapi import FastAPI, HTTPException, status
 from pydantic import BaseModel
 
 app = FastAPI()
@@ -833,7 +844,7 @@ async def add_process_time_header(request: Request, call_next):
     response = await call_next(request)
     process_time = time.time() - start
     response.headers["X-Process-Time"] = str(process_time)
-    logger.info(f"{request.method} {request.url.path} - {process_time:.3f}s")
+    logger.info("%s %s - %.3fs", request.method, request.url.path, process_time)
     return response
 
 # Global exception handler
@@ -846,6 +857,8 @@ async def value_error_handler(request: Request, exc: ValueError):
 ```
 
 ### Testing with TestClient
+
+`TestClient` needs an HTTP client package. From Starlette 1.2 it prefers `httpx2` (Pydantic's fork of httpx) and emits a deprecation warning when it falls back to `httpx`, so add `httpx2` to your dev dependencies.
 
 ```python
 from fastapi import FastAPI
@@ -913,10 +926,11 @@ async def main() -> None:
         fetch("https://api.example.com/c"),
     )
 
-    # With timeout
+    # With timeout (asyncio.timeout is 3.11+; asyncio.TimeoutError is now an alias of TimeoutError)
     try:
-        result = await asyncio.wait_for(fetch("https://slow.api.com"), timeout=10.0)
-    except asyncio.TimeoutError:
+        async with asyncio.timeout(10):
+            result = await fetch("https://slow.api.com")
+    except TimeoutError:
         print("Timed out")
 
     # Semaphore - limit concurrency (e.g., avoid rate-limit errors)
@@ -937,7 +951,7 @@ asyncio.run(main())
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 def call_api(endpoint: str) -> dict:
-    return session.get(endpoint).json()
+    return session.get(endpoint, timeout=30).json()
 
 endpoints = [f"https://api.example.com/{i}" for i in range(20)]
 
@@ -960,9 +974,12 @@ def cpu_heavy(data: bytes) -> str:
     import hashlib
     return hashlib.sha256(data).hexdigest()
 
-blobs = [b"data1", b"data2", b"data3"]
-with ProcessPoolExecutor() as pool:
-    hashes = list(pool.map(cpu_heavy, blobs))
+# The __main__ guard is required: worker processes re-import the script under the
+# spawn / forkserver start methods (forkserver is the Linux default from 3.14).
+if __name__ == "__main__":
+    blobs = [b"data1", b"data2", b"data3"]
+    with ProcessPoolExecutor() as pool:
+        hashes = list(pool.map(cpu_heavy, blobs))
 ```
 
 ---
@@ -1043,14 +1060,18 @@ for url in urls:
 if errors:
     raise ExceptionGroup("batch processing failed", errors)
 
-# Catch with except*
-try:
-    await asyncio.gather(*tasks)
-except* httpx.HTTPStatusError as eg:
-    for exc in eg.exceptions:
-        print(f"HTTP error: {exc}")
-except* TimeoutError as eg:
-    print(f"{len(eg.exceptions)} requests timed out")
+# Catch with except* - asyncio.TaskGroup (3.11+) raises an ExceptionGroup of every failure
+# (asyncio.gather only raises the first one)
+async def fetch_many(urls: list[str]) -> None:
+    try:
+        async with asyncio.TaskGroup() as tg:
+            for url in urls:
+                tg.create_task(fetch(url))
+    except* httpx.HTTPStatusError as eg:
+        for exc in eg.exceptions:
+            print(f"HTTP error: {exc}")
+    except* TimeoutError as eg:
+        print(f"{len(eg.exceptions)} requests timed out")
 ```
 
 ---
@@ -1072,7 +1093,7 @@ def fibonacci(n: int) -> int:
     return n if n < 2 else fibonacci(n - 1) + fibonacci(n - 2)
 
 # partial - fix some arguments of a function
-from azure.mgmt.resource import ResourceManagementClient
+from azure.mgmt.resource.resources import ResourceManagementClient
 list_in_rg = partial(client.resources.list_by_resource_group, resource_group_name="rg-prod")
 all_resources = list(list_in_rg())
 
@@ -1188,7 +1209,12 @@ def test_save_uses_a_date_prefix() -> None:
 ```python
 # Pass behaviour in as a parameter (with a sensible default) instead of reaching
 # for a module-level singleton. Easy to override in a test or a different context.
-def fetch(url: str, *, http_get: Callable[[str], bytes] = requests.get) -> bytes:
+def http_get_bytes(url: str) -> bytes:
+    r = requests.get(url, timeout=30)
+    r.raise_for_status()
+    return r.content
+
+def fetch(url: str, *, http_get: Callable[[str], bytes] = http_get_bytes) -> bytes:
     return http_get(url)
 ```
 
@@ -1226,8 +1252,10 @@ app.dependency_overrides[get_store] = lambda: FakeStore()
 ```python
 import logging
 import sys
+import time
 
 def configure_logging(level: str = "INFO") -> None:
+    logging.Formatter.converter = time.gmtime   # asctime in UTC, so the trailing "Z" is true
     logging.basicConfig(
         level=getattr(logging, level.upper()),
         format="%(asctime)s  %(levelname)-8s  %(name)s  %(message)s",
@@ -1304,7 +1332,7 @@ for resource in track(resources, description="Processing..."):
 
 ### Structured (JSON) logging - production default
 
-Free-text logs are unparseable at scale. For anything running in containers, App Service, or a serverless function, emit one JSON object per line - any log shipper will pick it up. `python-json-logger` (`pip install python-json-logger`) is the no-fuss option; in Python 3.12+ the standard `logging` library can do it natively via a custom formatter.
+Free-text logs are unparseable at scale. For anything running in containers, App Service, or a serverless function, emit one JSON object per line - any log shipper will pick it up. `python-json-logger` (`pip install python-json-logger`) is the no-fuss option; the standard library has no JSON formatter, but a small custom `logging.Formatter` subclass can do it.
 
 ```python
 import logging
@@ -1511,14 +1539,16 @@ def config() -> Config:
         environment="test",
     )
 
+# Patch the name where your code looks it up (my_tool.azure_client), not where the SDK defines it -
+# `from azure.identity import DefaultAzureCredential` copies the name into your module.
 @pytest.fixture
 def mock_credential():
-    with patch("azure.identity.DefaultAzureCredential") as mock:
+    with patch("my_tool.azure_client.DefaultAzureCredential") as mock:
         yield mock.return_value
 
 @pytest.fixture
 def mock_resource_client(mock_credential):
-    with patch("azure.mgmt.resource.ResourceManagementClient") as mock:
+    with patch("my_tool.azure_client.ResourceManagementClient") as mock:
         client = mock.return_value
         client.resource_groups.list.return_value = []
         yield client
@@ -1575,7 +1605,7 @@ def test_list_resource_groups(mock_resource_client, config):
 
 
 def test_key_vault_secret(config):
-    with patch("azure.keyvault.secrets.SecretClient") as MockKV:
+    with patch("my_tool.secrets.SecretClient") as MockKV:
         mock_secret       = MagicMock()
         mock_secret.value = "super-secret"
         MockKV.return_value.get_secret.return_value = mock_secret
@@ -1610,7 +1640,7 @@ def test_missing_env_var_raises(monkeypatch):
 ```python
 import pytest
 import httpx
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 @pytest.mark.asyncio
 async def test_fetch_all():
@@ -1649,18 +1679,23 @@ def test_load_config(tmp_config: Path) -> None:
 ### All credential types
 
 ```python
+import os
 from azure.identity import (
     DefaultAzureCredential,
     ManagedIdentityCredential,
     WorkloadIdentityCredential,
+    AzurePipelinesCredential,
     ClientSecretCredential,
     AzureCliCredential,
     ChainedTokenCredential,
     EnvironmentCredential,
 )
 
-# ✅ DefaultAzureCredential - tries: env vars → workload identity → managed identity → CLI
-# Best choice for code that must run in both CI and locally (as of 2026)
+# ✅ DefaultAzureCredential - tries: env vars → workload identity → managed identity
+#    → developer tools (VS Code, Azure CLI, Azure PowerShell, azd) → OS broker
+# Convenient for code that runs both locally and in Azure. Once deployed, Microsoft advises a
+# specific credential - or set AZURE_TOKEN_CREDENTIALS=prod (skips developer tools, 1.23+)
+# or to one credential name such as ManagedIdentityCredential (1.24+).
 credential = DefaultAzureCredential()
 
 # System-assigned managed identity (no config needed on the VM/Function)
@@ -1669,10 +1704,22 @@ credential = ManagedIdentityCredential()
 # User-assigned managed identity - must specify client_id
 credential = ManagedIdentityCredential(client_id="your-uami-client-id")
 
-# ✅ OIDC / Workload Identity Federation - GitHub Actions, Azure DevOps, etc.
+# ✅ OIDC / Workload Identity Federation - no secret to store or rotate
 # Current preferred CI/CD auth pattern (as of 2026)
-# Reads AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_FEDERATED_TOKEN_FILE from environment
+# AKS workload identity (or any host that writes a federated token file):
+# reads AZURE_CLIENT_ID, AZURE_TENANT_ID, AZURE_FEDERATED_TOKEN_FILE from environment
 credential = WorkloadIdentityCredential()
+
+# Azure Pipelines - service connection that uses workload identity federation
+credential = AzurePipelinesCredential(
+    tenant_id=os.environ["AZURE_TENANT_ID"],
+    client_id=os.environ["AZURE_CLIENT_ID"],
+    service_connection_id=os.environ["AZURE_SERVICE_CONNECTION_ID"],
+    system_access_token=os.environ["SYSTEM_ACCESSTOKEN"],   # map $(System.AccessToken) in the step env
+)
+
+# GitHub Actions - sign in with azure/login (OIDC) first; AzureCliCredential then uses that session
+credential = AzureCliCredential()
 
 # ⚠️ Service principal with client secret - legacy, avoid in new projects
 credential = ClientSecretCredential(
@@ -1709,6 +1756,7 @@ def get_credential(env: str = "prod") -> TokenCredential:
             return ManagedIdentityCredential(client_id=client_id) if client_id \
                    else ManagedIdentityCredential()
         case "ci":
+            # Federated token file (AKS-style); see above for Azure Pipelines and GitHub Actions
             return WorkloadIdentityCredential()
         case "dev":
             return AzureCliCredential()
@@ -1725,7 +1773,7 @@ def get_credential(env: str = "prod") -> TokenCredential:
 ### Resource groups
 
 ```python
-from azure.mgmt.resource import ResourceManagementClient
+from azure.mgmt.resource.resources import ResourceManagementClient   # required from azure-mgmt-resource 26 (works on older too)
 from azure.identity import DefaultAzureCredential
 import os
 
@@ -1845,26 +1893,30 @@ def sas_url(account_name: str, account_key: str, container: str, blob: str, hour
 
 ### Azure Monitor - query metrics
 
+`azure-monitor-query` 2.0 removed `MetricsQueryClient`. Use `MetricsClient` from `azure-monitor-querymetrics` (or `azure-mgmt-monitor`); it needs the regional metrics endpoint of the region the resources live in.
+
 ```python
-from azure.monitor.query import MetricsQueryClient, MetricAggregationType
+from azure.monitor.querymetrics import MetricsClient, MetricAggregationType
 from datetime import timedelta
 
-metrics_client = MetricsQueryClient(DefaultAzureCredential())
+metrics_client = MetricsClient("https://uksouth.metrics.monitor.azure.com", DefaultAzureCredential())
 
-response = metrics_client.query_resource(
-    resource_id="/subscriptions/.../resourceGroups/rg-prod/providers/Microsoft.Compute/virtualMachines/vm-prod",
+results = metrics_client.query_resources(
+    resource_ids=["/subscriptions/.../resourceGroups/rg-prod/providers/Microsoft.Compute/virtualMachines/vm-prod"],
+    metric_namespace="Microsoft.Compute/virtualMachines",
     metric_names=["Percentage CPU", "Available Memory Bytes"],
     timespan=timedelta(hours=1),
     granularity=timedelta(minutes=5),
     aggregations=[MetricAggregationType.AVERAGE, MetricAggregationType.MAXIMUM],
 )
 
-for metric in response.metrics:
-    print(f"\n{metric.name}")
-    for ts in metric.timeseries:
-        for point in ts.data:
-            if point.average is not None:
-                print(f"  {point.timestamp}  avg={point.average:.1f}")
+for result in results:                       # one result per resource ID
+    for metric in result.metrics:
+        print(f"\n{metric.name}")
+        for ts in metric.timeseries:
+            for point in ts.data:
+                if point.average is not None:
+                    print(f"  {point.timestamp}  avg={point.average:.1f}")
 ```
 
 ### Azure Instance Metadata Service (from inside a VM)
@@ -1892,7 +1944,7 @@ import azure.functions as func
 import logging
 from datetime import datetime, timezone
 from azure.identity import ManagedIdentityCredential
-from azure.mgmt.resource import ResourceManagementClient
+from azure.mgmt.resource.resources import ResourceManagementClient
 import os
 
 app = func.FunctionApp()
@@ -2028,7 +2080,7 @@ pip freeze > requirements.txt
 
 # Compile locked dependencies from pyproject.toml
 uv pip compile pyproject.toml -o requirements.txt
-uv pip compile pyproject.toml --extra dev -o requirements-dev.txt
+uv pip compile pyproject.toml --group dev -o requirements-dev.txt
 ```
 
 ### Sort `variables.tf` or `outputs.tf` alphabetically
