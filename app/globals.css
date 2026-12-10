@@ -1439,6 +1439,14 @@ html:not(.light) .brand-icon--invert {
   background-clip: text;
 }
 
+/* A word in place of a count ("Feed"): smaller type, same line box, so the
+   titles below stay level with the numeric tiles. */
+.section-tile-stat--word {
+  font-size: 1.2rem;
+  line-height: 2.2rem;
+  letter-spacing: -0.01em;
+}
+
 .section-tile-title {
   display: inline-flex;
   align-items: center;
@@ -1927,6 +1935,11 @@ html:not(.light) .brand-icon--invert {
 
   .section-tile-stat {
     font-size: 1.6rem;
+  }
+
+  .section-tile-stat--word {
+    font-size: 1.05rem;
+    line-height: 1.76rem;
   }
 
   .section-tile-title {

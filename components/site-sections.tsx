@@ -56,7 +56,7 @@ export function SectionTiles({ only }: { only?: string[] }) {
                 const body = (
                     <>
                         <span className="section-tile-icon"><Icon size={20} aria-hidden="true" /></span>
-                        <span className="section-tile-stat">{stat}</span>
+                        <span className={/^\d/.test(stat) ? 'section-tile-stat' : 'section-tile-stat section-tile-stat--word'}>{stat}</span>
                         <span className="section-tile-title">
                             {title}
                             {external ? <ArrowUpRight size={15} aria-hidden="true" /> : <ArrowRight size={15} aria-hidden="true" />}
