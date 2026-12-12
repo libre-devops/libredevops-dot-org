@@ -419,7 +419,8 @@ export const PROJECTS: Project[] = [
         icon: 'go',
         language: 'Go',
         repo: 'https://github.com/libre-devops/ldo-go-cli',
-        links: [],
+        install: 'go install github.com/libre-devops/ldo-go-cli/cmd/ldo-go@latest',
+        links: [{ label: 'Releases', href: 'https://github.com/libre-devops/ldo-go-cli/releases' }],
         badge: 'Experimental',
     },
     {
