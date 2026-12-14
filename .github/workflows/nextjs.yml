@@ -57,6 +57,10 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
+      # The naming convention's patterns, and that every example in it follows its own rule.
+      - name: Unit tests
+        run: npm test
+
       - name: Setup uv
         uses: astral-sh/setup-uv@v10.4.2
         with:

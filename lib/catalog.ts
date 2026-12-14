@@ -391,11 +391,14 @@ export const PROJECTS: Project[] = [
     },
     {
         title: 'Azure naming convention',
-        description: 'Best-practice Azure resource abbreviations packaged with terraform-compliance policy files, so naming is checked in the pipeline rather than in review.',
+        description: 'The Azure naming convention as terraform-compliance features generated from its published JSON, so naming is checked in the pipeline rather than in review, and cannot drift from the standard.',
         icon: 'azure',
         language: 'Gherkin',
-        repo: 'https://github.com/libre-devops/azure-naming-convention',
-        links: [{ label: 'Reference', href: '/docs/documents/azure-naming-convention' }],
+        repo: 'https://github.com/libre-devops/terraform-policy-as-code-azure',
+        links: [
+            { label: 'Reference', href: '/docs/documents/azure-naming-convention' },
+            { label: 'JSON', href: 'https://libredevops.org/standards/azure-naming.json' },
+        ],
     },
     {
         title: 'Copilot agents',

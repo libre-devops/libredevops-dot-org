@@ -29,6 +29,8 @@ The most practical approach is to enforce naming at the module level. In Terrafo
 
 For policy-layer enforcement, tools like [terraform-compliance](https://terraform-compliance.com/), Azure Policy, or custom CI checks can catch violations before resources are provisioned.
 
+The convention is also published as JSON at [`/standards/azure-naming.json`](/standards/azure-naming.json): every entry below, the rules for each token, and the `azurerm` resource types that create each Azure resource. Libre DevOps generates its own pipeline checks from that file, so they cannot drift from this page: the terraform-compliance features in [terraform-policy-as-code-azure](https://github.com/libre-devops/terraform-policy-as-code-azure) and the Conftest policies in [terraform-rego-policies](https://github.com/libre-devops/terraform-rego-policies).
+
 ---
 
 ## Contributing
@@ -37,10 +39,10 @@ This list is not exhaustive. Azure has hundreds of resource types and the [CAF a
 
 Some entries cover resource types that cannot be managed by Terraform, included so ARM, Bicep, and Pulumi users have a consistent reference.
 
-To contribute to the main copy:
+The table, the name generator and the JSON all come from one file, [`components/azure-naming-data.ts`](https://github.com/libre-devops/libredevops-dot-org/blob/main/components/azure-naming-data.ts) in the website's repository. To change the convention:
 
-- Create a branch against `main` or raise an issue on [GitHub](https://github.com/libre-devops/azure-naming-convention)
-- Raise a pull request with your changes
+- Raise an issue, or create a branch against `main`, on [GitHub](https://github.com/libre-devops/libredevops-dot-org)
+- Edit that file and raise a pull request with your changes
 
 ---
 

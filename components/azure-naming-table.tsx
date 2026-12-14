@@ -1,6 +1,8 @@
 export interface AzureResource {
     asset: string;
     namespace: string;
+    /** The azurerm resource types that create this ARM type, where Terraform can manage it. */
+    azurerm?: string[];
     abbr: string;
     position: string;
     entropy: string;

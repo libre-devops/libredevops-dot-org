@@ -6,10 +6,12 @@
     "node": ">=22"
   },
   "scripts": {
-    "predev": "node scripts/build-ai-exports.mjs",
+    "predev": "node scripts/build-ai-exports.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs",
     "dev": "NODE_OPTIONS=--max-old-space-size=8192 next dev",
-    "build": "node scripts/fetch-terraform-modules.mjs && node scripts/build-ai-exports.mjs && next build && npx pagefind --site out --output-subdir _pagefind",
+    "build": "node scripts/fetch-terraform-modules.mjs && node scripts/build-ai-exports.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs && next build && npx pagefind --site out --output-subdir _pagefind",
     "modules": "node scripts/fetch-terraform-modules.mjs",
+    "naming": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs",
+    "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/tests/*.test.mjs",
     "serve": "npx serve out",
     "lint": "eslint .",
     "postinstall": "patch-package"
