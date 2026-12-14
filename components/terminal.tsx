@@ -9,7 +9,7 @@ interface Entry { cmd: string; output: string }
 // Shown fully typed on first paint (and to reduced-motion users), so the
 // terminal is never an empty box while the animation warms up.
 const HISTORY: Entry[] = [
-    { cmd: 'ldo az whoami', output: 'Signed in as you · read-only · tenant: contoso' },
+    { cmd: 'ldo az whoami', output: 'Signed in as you · tenant: contoso' },
     { cmd: 'ldo xdr incidents top --severity high -n 5', output: '5 incidents · newest 12 minutes ago' },
 ];
 

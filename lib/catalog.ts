@@ -355,7 +355,7 @@ export interface Project {
 export const PROJECTS: Project[] = [
     {
         title: 'ldo CLI',
-        description: 'A fast, read-only CLI and Python helpers for Entra ID, Defender XDR, Sentinel, Intune, Azure, Microsoft Graph, PIM and Logic Apps. It signs in as you and never changes anything.',
+        description: 'A fast CLI and Python helpers for Entra ID, Defender XDR, Sentinel, Intune, Azure, Microsoft Graph, PIM and Logic Apps. It signs in as you, and reads unless given --write.',
         icon: 'ldo',
         language: 'Python',
         repo: 'https://github.com/libre-devops/ldo-cli',
