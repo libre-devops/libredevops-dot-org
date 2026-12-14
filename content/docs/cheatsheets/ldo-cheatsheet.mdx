@@ -1,13 +1,13 @@
 ---
 title: Libre DevOps CLI & PowerShell Helpers Cheatsheet
-description: The ldo CLI (Python, read-only, signs in as you) and the LibreDevOpsHelpers PowerShell module - install, sign-in and profiles, exit codes, and worked recipes for change-day device checks, SOC triage, device timelines, detection-as-code testing in the Kusto emulator, Sentinel ingestion health, PIM reviews, Logic Apps, Terraform pipelines, temporary firewall rules, and OpenTelemetry logging.
+description: The ldo CLI (Python, signs in as you, reads unless given --write) and the LibreDevOpsHelpers PowerShell module - install, sign-in and profiles, exit codes, and worked recipes for change-day device checks, SOC triage, device timelines, detection-as-code testing in the Kusto emulator, Sentinel ingestion health, PIM reviews, Logic Apps, Terraform pipelines, temporary firewall rules, and OpenTelemetry logging.
 ---
 
 # Libre DevOps CLI & PowerShell Helpers Cheat Sheet
 
 Two tools from the same project, built to agree with each other:
 
-- **`ldo`** - a fast, **read-only** command line (and importable Python library) for day-to-day security and platform work across Entra ID, Defender XDR, Sentinel, Intune, Azure, Graph, PIM, Logic Apps, ServiceNow, Jira and Confluence. It signs in **as you** (through the Azure CLI by default) and can read only what you can.
+- **`ldo`** - a fast command line (and importable Python library) for day-to-day security and platform work across Entra ID, Defender XDR, Sentinel, Intune, Azure, Graph, PIM, Logic Apps, ServiceNow, Jira and Confluence. It signs in **as you** (through the Azure CLI by default) and can do only what you can. It **reads unless told otherwise**: the few commands that change a tenant or a Jira site only say what they would do until they are given `--write`.
 - **`LibreDevOpsHelpers`** - a PowerShell 7 module of `Ldo`-prefixed functions for the **pipeline** side: Terraform end to end, scanners (Checkov, Trivy, TFLint, Conftest), Packer, Docker, temporary firewall rules, Graph with retries, detection-rule gates, Logic App checks, and OpenTelemetry logging.
 
 Where they overlap (JSON and YAML checks, detection-rule checks, Logic App checks, log format) they share test cases, so `ldo yaml check` and `Test-LdoYaml` find the same problems at the same line and column.
