@@ -3,10 +3,12 @@
 import { useMemo, useState } from 'react';
 import { Check, Copy } from 'lucide-react';
 
-import { azurermData } from '@/components/azure-naming-data';
+import { azurermData, namingTokens } from '@/components/azure-naming-data';
 import type { AzureResource } from '@/components/azure-naming-table';
 
-const ENVIRONMENTS = ['poc', 'mvp', 'dev', 'tst', 'stg', 'uat', 'ppd', 'prd'];
+const ENVIRONMENTS: readonly string[] = namingTokens.suffix.values;
+const INFIX = new RegExp(`^${namingTokens.infix.pattern}$`);
+const OUTFIX = new RegExp(`^${namingTokens.outfix.pattern}$`);
 const REGION_HINTS = [
     { code: 'uks', label: 'UK South' },
     { code: 'ukw', label: 'UK West' },
@@ -79,8 +81,8 @@ function checksFor(r: AzureResource, name: string, i: Inputs): Check[] {
     else checks.push({ ok: !/--|^-|-$/.test(name), text: 'No leading, trailing or double hyphens' });
     const standard = tokensOf(r.construct).every((t) => STANDARD_TOKENS.has(t));
     if (standard) checks.push({ ok: /^[a-z0-9-]+$/.test(name), text: 'Lower-case letters, digits and hyphens only' });
-    if (tokensOf(r.construct).includes('infix')) checks.push({ ok: /^[a-z]{2,4}$/.test(i.infix), text: 'Infix is 2-4 lower-case letters' });
-    if (tokensOf(r.construct).includes('outfix')) checks.push({ ok: /^[a-z]{2,3}$/.test(i.region), text: 'Region code is 2-3 lower-case letters' });
+    if (tokensOf(r.construct).includes('infix')) checks.push({ ok: INFIX.test(i.infix), text: 'Infix is 2-4 lower-case letters' });
+    if (tokensOf(r.construct).includes('outfix')) checks.push({ ok: OUTFIX.test(i.region), text: 'Region code is 2-3 lower-case letters' });
     if (tokensOf(r.construct).includes('suffix')) checks.push({ ok: ENVIRONMENTS.includes(i.env), text: 'Environment is an approved stage' });
     return checks;
 }
@@ -224,6 +226,9 @@ export function AzureNameGenerator() {
                 <div className="name-gen-meta">
                     <span>{resource.namespace}</span>
                     <span>Pattern <code>{resource.construct}</code></span>
+                    {resource.azurerm?.length ? (
+                        <span>Terraform {resource.azurerm.map((type) => <code key={type}>{type}</code>)}</span>
+                    ) : null}
                 </div>
                 <ul className="name-gen-checks">
                     {checks.map((c) => (
