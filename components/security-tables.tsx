@@ -17,10 +17,12 @@ export type TableCost =
 /** What happens to the table under ISOC (Integrated Security Operations Center, preview). */
 export type IsocTreatment =
     | '90 days included'
+    | '90 days by workload'
     | '30 days in Defender'
     | 'Free (threat intel)'
-    | 'Billed'
-    | 'Not stated';
+    | 'Expected free'
+    | 'Expected Servers P2 grant'
+    | 'Billed';
 
 export interface SecurityTable {
     /** Table name exactly as it appears in KQL. */
@@ -41,7 +43,7 @@ export interface SecurityTable {
     plans?: string;
     notes?: string;
     status?: 'Preview' | 'Deprecated' | 'Legacy';
-    /** Derived in security-tables-data.ts from Microsoft's ISOC table list. */
+    /** Derived in security-tables-data.ts from Microsoft's ISOC table list and workloads. */
     isoc?: IsocTreatment;
     /** Default retention, derived from where the table lives. */
     retention?: string;
@@ -58,14 +60,20 @@ const COST_STYLE: Record<TableCost, { bg: string; fg: string }> = {
 };
 
 const ISOC_STYLE: Record<IsocTreatment, { bg: string; fg: string }> = {
-    '90 days included':    { bg: 'rgba(46, 160, 67, 0.15)',  fg: '#3fb950' },
-    '30 days in Defender': { bg: 'rgba(56, 139, 253, 0.15)', fg: '#58a6ff' },
-    'Free (threat intel)': { bg: 'rgba(46, 160, 67, 0.15)',  fg: '#3fb950' },
-    'Billed':              { bg: 'rgba(210, 153, 34, 0.15)', fg: '#d29922' },
-    'Not stated':          { bg: 'rgba(125, 133, 144, 0.15)', fg: 'var(--text-tertiary, #7d8590)' },
+    '90 days included':          { bg: 'rgba(46, 160, 67, 0.15)',  fg: '#3fb950' },
+    '90 days by workload':       { bg: 'rgba(46, 160, 67, 0.15)',  fg: '#3fb950' },
+    '30 days in Defender':       { bg: 'rgba(56, 139, 253, 0.15)', fg: '#58a6ff' },
+    'Free (threat intel)':       { bg: 'rgba(46, 160, 67, 0.15)',  fg: '#3fb950' },
+    // Indicated by Microsoft but not yet in its ISOC documentation, so shown as less certain.
+    'Expected free':             { bg: 'rgba(125, 133, 144, 0.15)', fg: 'var(--text-tertiary, #7d8590)' },
+    'Expected Servers P2 grant': { bg: 'rgba(125, 133, 144, 0.15)', fg: 'var(--text-tertiary, #7d8590)' },
+    'Billed':                    { bg: 'rgba(210, 153, 34, 0.15)', fg: '#d29922' },
 };
 
-const ISOC_ORDER: IsocTreatment[] = ['90 days included', '30 days in Defender', 'Free (threat intel)', 'Billed', 'Not stated'];
+const ISOC_ORDER: IsocTreatment[] = [
+    '90 days included', '90 days by workload', '30 days in Defender', 'Free (threat intel)',
+    'Expected free', 'Expected Servers P2 grant', 'Billed',
+];
 
 const th: CSSProperties = {
     textAlign: 'left',

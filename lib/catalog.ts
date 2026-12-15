@@ -324,7 +324,7 @@ export const DOCUMENTS: CatalogItem[] = [
     {
         title: 'Defender XDR & Sentinel Tables',
         href: '/docs/documents/defender-xdr-sentinel-tables',
-        description: 'All 301 Defender XDR and Sentinel security tables plus 70 common custom connector tables: what each holds, where the data comes from, the licence behind it, Sentinel cost, what ISOC changes and default retention.',
+        description: 'All 302 Defender XDR and Sentinel security tables plus 70 common custom connector tables: what each holds, where the data comes from, the licence behind it, Sentinel cost, what ISOC changes and default retention.',
         tags: ['Sentinel', 'KQL', 'Licensing'],
         icon: 'defender',
         category: 'Reference',
@@ -333,7 +333,7 @@ export const DOCUMENTS: CatalogItem[] = [
     {
         title: 'ISOC Cost Estimator',
         href: '/docs/documents/isoc-cost-estimator',
-        description: 'Paste a month of Usage data and compare what Sentinel costs you today, grants and commitment tier included, with what the same data would cost under ISOC.',
+        description: 'Paste a month of Usage data and compare what Sentinel costs you today, grants and commitment tier included, with what the same data would cost under ISOC, at your region\'s prices.',
         tags: ['Sentinel', 'ISOC', 'Cost'],
         icon: 'defender',
         category: 'Reference',
@@ -449,7 +449,7 @@ export const RECENT_UPDATES: RecentUpdate[] = [
     {
         title: 'ISOC Cost Estimator',
         href: '/docs/documents/isoc-cost-estimator',
-        summary: 'Paste your Usage data and compare Sentinel today with ISOC.',
+        summary: 'Paste your Usage data and compare Sentinel today with ISOC, at your region\'s prices.',
         icon: 'defender',
         badge: 'New',
     },

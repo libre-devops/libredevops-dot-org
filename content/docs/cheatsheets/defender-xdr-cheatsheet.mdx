@@ -86,7 +86,7 @@ None of these are on the E5/E7 data grant list - budget for them as billable, an
 | Sentinel health | `SentinelHealth` | `SentinelAudit` is billable |
 | Log Analytics built-ins | `Usage`, `Operation`, `Heartbeat` | |
 
-Free means free **ingestion** into the analytics tier. Analytics retention beyond 90 days is charged for all data, and whether these sources are also free when sent lake-only is not documented.
+Free means free **ingestion** into the analytics tier. Analytics retention beyond 90 days is charged for all data, and whether these sources are also free when sent lake-only is not documented. Under [ISOC](#isoc-integrated-security-operations-center), Microsoft has indicated that these sources stay free, but its ISOC documentation does not yet say so.
 
 ### Microsoft 365 E5 / A5 / F5 / G5 / E7 data grant
 
@@ -105,7 +105,7 @@ Up to **5 MB per user per day** of eligible data ingested into Sentinel, no sign
 - **Not covered:** `AlertInfo` and `UrlClickEvents` (both in the XDR connector), ID Protection risk tables, `MicrosoftGraphActivityLogs`, everything from E7's Entra Suite
 - **On the bill:** a $0 line "Free Benefit - M365 Defender Analysis" (simplified pricing) or "Free Benefit - M365 Defender Data Ingestion" (classic). Usage above the grant is billed at your normal rate
 - **Not documented:** whether the allowance is pooled across workspaces, and whether lake-tier ingestion counts
-- **Lost if you opt into ISOC** (below)
+- **Does not apply under ISOC** (below): Microsoft's transition guide says the benefit does not apply to ISOC usage
 
 ```kusto
 // How much of the grant was used each day
@@ -130,6 +130,7 @@ Usage
 - Eligible tables: `SecurityAlert`, `SecurityBaseline`, `SecurityBaselineSummary`, `SecurityDetection`, `SecurityEvent`, `WindowsFirewall`, `ProtectionStatus`, `Update` / `UpdateSummary` (only when Update Management isn't running), `MDCFileIntegrityMonitoringEvents`, `WindowsEvent` (Security event stream only), `DeviceCustomFileEvents`, `DeviceCustomRegistryEvents`. The Azure Monitor page also lists `LinuxAuditLog`; the Defender for Cloud page does not
 - It applies to Sentinel ingestion on simplified pricing, and to Log Analytics ingestion only on classic pricing
 - In practice this is what pays for `SecurityEvent` from servers - collect the **Common** event set from Defender for Servers P2 machines and most estates stay inside it
+- Under ISOC (below), Microsoft has indicated that the grant still applies, but its ISOC documentation does not yet say so
 
 ## What is there by default
 
@@ -155,7 +156,7 @@ Everything else - Entra diagnostic settings, Azure Activity, Microsoft 365, AMA 
 | Plain Log Analytics workspace (no Sentinel) | 30 days | 2 years | 31 days included in the ingestion price |
 | Sentinel data lake tier | Same as analytics retention when mirrored | 12 years | Lake storage about $0.026/GB-month, billed on 6:1 compressed size |
 | Lake-only tables | 30 days minimum | 12 years | No free retention |
-| ISOC (preview) | 90 days of Defender data included from 15 Nov 2026 | - | The ISOC overview page still says 30 days during preview |
+| ISOC (preview) | 90 days of Defender data included from 15 Nov 2026, by workload | 180 days and beyond, by streaming to the workspace | Extended retention is charged, on new data only; beyond 90 days and up to 180 is billed at the 180-day rate. The ISOC overview page still says 30 days during preview |
 
 - **Sentinel data lake** went GA on 30 September 2025. Analytics-tier data is mirrored to the lake at no extra cost
 - **Lake meters (East US):** ingestion $0.05/GB, data processing $0.10/GB, storage $0.026/GB-month, query $0.005/GB scanned, advanced data insights (notebooks) $0.15 per vCore-hour
@@ -174,12 +175,13 @@ Everything else - Entra diagnostic settings, Azure Activity, Microsoft 365, AMA 
 
 | Commitment tier (GB/day) | 100 | 200 | 300 | 400 | 500 | 1,000 | 2,000 | 5,000 | 10,000 | 25,000 | 50,000 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
-| Per day | $296 | $548 | $800 | $1,037 | $1,265 | $2,480 | $4,800 | $11,550 | $22,240 | $53,450 | $102,600 |
+| Per day | $296 | $548 | $800 | $1,037.33 | $1,265 | $2,480 | $4,800 | $11,550 | $22,240 | $53,450 | $102,600 |
 | Effective $/GB | 2.96 | 2.74 | 2.67 | 2.59 | 2.53 | 2.48 | 2.40 | 2.31 | 2.22 | 2.14 | 2.05 |
 
 - **Simplified pricing** shows as one `sentinel` meter. Workspaces created before July 2023 may still be on **classic** pricing, where Log Analytics ingestion is billed separately
 - You can raise a commitment tier at any time but only lower it every 31 days
 - Prices above are from the Azure Retail Prices API; Microsoft's own pricing page footnotes can lag behind them
+- **Prices differ by region.** Pay-as-you-go is $4.30/GB in East US but $5.38 in UK South and $5.59 in West Europe, and the tiers move with it. The [ISOC cost estimator](/docs/documents/isoc-cost-estimator) has every region's list prices
 
 ## Primary vs secondary workspaces
 
@@ -214,13 +216,15 @@ When Sentinel is onboarded to the Defender portal, **one workspace per tenant is
 
 ISOC is the Defender-portal-native SIEM billing model, in public preview since 23 September 2026, for Microsoft 365 E5, E7 and Defender Suite customers. Tenants without Sentinel can start in the Defender portal; existing Sentinel customers are not moved automatically.
 
-- **Included:** native Defender data - 38 named tables across Defender for Endpoint, Office 365, Identity, Cloud Apps, Cloud and the Entra advanced hunting tables - with up to 90 days retention from 15 November 2026. `AgentsInfo` and `IdentityAccountInfo` stay at 30 days. The [tables reference](/docs/documents/defender-xdr-sentinel-tables) has an *Under ISOC* filter
-- **Free:** threat intelligence ingestion, through TAXII, the upload and STIX APIs, and vendor connectors
+- **Included:** native Defender data, with up to 90 days retention from 15 November 2026. Microsoft names 38 tables across Defender for Endpoint, Office 365, Identity, Cloud Apps, Cloud and the Entra advanced hunting tables, and says the benefit applies at the workload level, so other tables of those workloads (`DeviceInfo`, `DeviceNetworkInfo`) are expected to get it too. `AgentsInfo` and `IdentityAccountInfo` stay at 30 days. The [tables reference](/docs/documents/defender-xdr-sentinel-tables) has an *Under ISOC* filter
+- **Free:** threat intelligence ingestion, through TAXII, the upload and STIX APIs, and vendor connectors. Microsoft's own intelligence needs no ingestion: it is the advanced hunting table `ThreatIntelEntities`. Feeds of your own still go into `ThreatIntelIndicators`; keeping them in the data lake, or past the included retention, is charged as any retention is
 - **SAP:** the Sentinel solution for SAP is included at no extra cost for active production SIDs (November 2026)
-- **Longer retention:** streaming included Defender data starts its retention at 180 days, charged, and new data only - there is no backfill
-- **Everything else:** $2.40/GB pay-as-you-go from 1 October 2026 (from Microsoft's announcement; not yet in the pricing API)
-- **The catch:** opting in is **tenant-wide and permanent**, and it removes commitment tiers, negotiated discounts and the 5 MB/user/day E5/E7 grant
-- **Decide with numbers:** take last month's billable GB from `Usage`, subtract what the grant covered, and compare your effective $/GB with $2.40 - the [ISOC cost estimator](/docs/documents/isoc-cost-estimator) does this table by table. Large commitment tiers (2,000 GB/day and up are already at or below $2.40) usually lose out by moving
+- **Longer retention:** streaming included Defender data to the workspace starts its retention at 180 days, charged, and new data only - there is no backfill. Beyond 90 days and up to 180 is billed at the 180-day rate. The price list's meter for it, *Defender Extended Retention*, is half the pay-as-you-go price ($1.20/GB in United States regions)
+- **Everything else:** pay-as-you-go from 1 October 2026, priced by region: **$2.40/GB** in United States regions, **$2.88** in European regions (20% more; the UK, Switzerland and Norway included), **$3.12** everywhere else (30% more) and $3.00 in US Government regions. The Azure Retail Prices API lists it as *Microsoft Defender ISOC*
+- **Not yet documented:** Microsoft has indicated that the data sources that are free in Sentinel (`AzureActivity`, `OfficeActivity` and the like) stay free under ISOC, and that the Defender for Servers Plan 2 grant still applies, but its ISOC documentation does not yet say so. The price list does have a $0 *Free Data Ingestion* meter for ISOC
+- **The catch:** opting in converts every Sentinel workspace in the tenant and **cannot be undone**. There are no commitment tiers, the 5 MB/user/day E5/E7 grant does not apply, and a discount negotiated for Sentinel does not carry over: agree one for ISOC with your account team before you move
+- **Before you move:** tenants that onboarded to the Sentinel data lake before 23 September 2026 cannot opt in yet; table retention has to be on a value ISOC supports (90 or 180 days, not 120 or 150); and a dedicated cluster's commitment is still charged, with ISOC usage not counting toward it. ISOC usage does count toward a Microsoft Azure Consumption Commitment (MACC)
+- **Decide with numbers:** take last month's billable GB from `Usage`, subtract what the grant covered, and compare your effective $/GB with the ISOC price for your region - the [ISOC cost estimator](/docs/documents/isoc-cost-estimator) does this table by table, at your region's prices. Large commitment tiers usually lose out by moving: in East US, 2,000 GB/day and up are already at or below $2.40
 
 ## Security Copilot and Microsoft Perception
 

@@ -1,15 +1,15 @@
 ---
 title: ISOC Cost Estimator
-description: Compare what your Sentinel data costs today with what it would cost under ISOC. Paste a month of Usage data, add your E5/E7 users and Defender for Servers machines, and see the difference table by table.
+description: Compare what your Sentinel data costs today with what it would cost under ISOC, at your region's prices. Paste a month of Usage data, add your E5/E7 users and Defender for Servers machines, and see the difference table by table.
 ---
 
 import { IsocEstimator } from '@/components/isoc-estimator'
 
 # ISOC Cost Estimator
 
-**ISOC** (Integrated Security Operations Center) is the Defender-portal billing model for Microsoft 365 E5, E7 and Defender Suite tenants, in public preview. It includes 38 Defender tables at no charge with 90 days retention, makes threat intelligence free, and bills everything else at a flat price per GB. In return it drops commitment tiers, negotiated discounts and the 5 MB per user per day E5/E7 data grant. According to Microsoft's announcement, opting in is **tenant-wide and permanent**, so price it with your own numbers first.
+**ISOC** (Integrated Security Operations Center) is the Defender-portal billing model for Microsoft 365 E5, E7 and Defender Suite tenants, in public preview. It keeps Defender data in advanced hunting at no charge, with 90 days of retention for the workloads it covers, makes threat intelligence free to ingest, and bills everything else at a flat price per GB that depends on your region. In return there are no commitment tiers, a discount negotiated for Sentinel does not carry over, and the 5 MB per user per day E5/E7 data grant does not apply. Microsoft's transition guide says opting in converts **every Sentinel workspace in the tenant and cannot be undone**, so price it with your own numbers first.
 
-> **Last reviewed:** December 2026. Prices are East US list prices in USD. ISOC is in preview: its $2.40/GB comes from Microsoft's announcement and is not yet in the pricing API, so check both before you decide. Everything runs in your browser; nothing you paste is sent anywhere.
+> **Last reviewed:** December 2026. Prices are Microsoft's list prices in US dollars for the region you choose, from the Azure Retail Prices API. ISOC is in preview, and two things the estimate assumes are not yet in Microsoft's ISOC documentation (see [Under ISOC](#under-isoc)), so check before you decide. Everything runs in your browser; nothing you paste is sent anywhere.
 
 <IsocEstimator />
 
@@ -17,7 +17,9 @@ import { IsocEstimator } from '@/components/isoc-estimator'
 
 ## How the estimate works
 
-**Sentinel today.** Each table is matched against the [Defender XDR & Sentinel tables reference](/docs/documents/defender-xdr-sentinel-tables):
+### Sentinel today
+
+Each table is matched against the [Defender XDR & Sentinel tables reference](/docs/documents/defender-xdr-sentinel-tables):
 
 | Table is | Cost today |
 |:--|:--|
@@ -26,25 +28,39 @@ import { IsocEstimator } from '@/components/isoc-estimator'
 | On the Defender for Servers P2 grant list | Shares a pool of 500 MB per protected machine per day; only the overflow is billed |
 | Anything else, including custom `_CL` tables | Billed |
 
-The billed total is then priced on your plan: $4.30/GB pay-as-you-go, or a commitment tier where anything above the tier is charged at the tier's effective rate per GB. "Cheapest for this volume" picks whichever plan costs least. Your discount is taken off the result.
+The billed total is then priced on your plan: pay-as-you-go, or a commitment tier where anything above the tier is charged at the tier's effective rate per GB. "Cheapest for this volume" picks whichever plan costs least. Your Sentinel discount is taken off the result.
 
-**Unit prices** start at Microsoft's list prices: Sentinel pay-as-you-go, each commitment tier and the announced ISOC price. Edit any of them to match your region, currency or agreement; *Reset to Microsoft prices* puts them back.
+### Unit prices
 
-**Under ISOC:**
+The prices start at Microsoft's list prices for the region you choose: Sentinel pay-as-you-go, each commitment tier, ISOC pay-as-you-go and ISOC's Defender extended retention. Both products are priced by region:
+
+| Region | ISOC pay-as-you-go | Defender extended retention | Sentinel pay-as-you-go, for comparison |
+|:--|:--|:--|:--|
+| United States | $2.40/GB | $1.20/GB | $4.30 in East US, up to $5.59 in West US |
+| Europe (the UK, Switzerland and Norway included) | $2.88/GB, 20% more | $1.44/GB | $5.16 in North Europe, $5.38 in UK South, $5.59 in West Europe |
+| Rest of the world | $3.12/GB, 30% more | $1.56/GB | $5.16 in Canada Central, $6.24 in Australia East |
+
+A region is listed when the price list has every one of those prices for it. That leaves out the US Government regions (ISOC pay-as-you-go is $3.00/GB there, with no extended retention price yet) and a few newer regions: pick the nearest, or type the prices in. Edit any price to match your currency or agreement; *Reset to Microsoft prices* puts the region's back.
+
+### Under ISOC
 
 | Table is | Cost under ISOC |
 |:--|:--|
-| One of the 38 included Defender tables | Nothing |
-| Threat intelligence (`ThreatIntelIndicators`, `ThreatIntelObjects`) | Nothing |
-| A Defender table that ISOC does not include, such as `DeviceInfo` | Billed if you keep streaming it to the workspace. Tick the box to stop streaming and use its 30 days in advanced hunting instead |
-| Free in Sentinel today, or on the Servers P2 grant list | **Not stated by Microsoft.** Shown as a range: free at the low end, billed at the high end |
-| Anything else | Billed at the ISOC price |
+| A native Defender table: one of the 38 Microsoft names as included, or another table of the same workloads, such as `DeviceInfo` | Nothing, once you stop streaming it to the workspace and hunt in Defender instead, which is the step Microsoft's transition guide gives. Tick the box to keep streaming it for longer retention: it is then billed at the Defender extended retention price |
+| Threat intelligence (`ThreatIntelIndicators`, `ThreatIntelObjects`) | Nothing: ingestion is free through every method |
+| Free in Sentinel today, such as `AzureActivity`, `OfficeActivity` and `SecurityAlert` | Nothing, **assumed**. Microsoft has indicated that these stay free, but its ISOC documentation does not yet say so |
+| On the Defender for Servers P2 grant list, such as `SecurityEvent` | Shares the same pool of 500 MB per machine per day, with only the overflow billed, **assumed**. Microsoft has indicated that the grant still applies, but its ISOC documentation does not yet say so |
+| Anything else, including the Entra logs that the E5/E7 grant covers today | Billed at the ISOC pay-as-you-go price |
+
+Both assumptions are one tick box, on by default. Untick it to see what rests on them: the estimate becomes a range, with the low end as above and the high end billing all of that data at the ISOC price.
+
+A discount on Sentinel does not carry over. Microsoft's guidance is to review ISOC discounts with your account team and renegotiate before you move, so *Discount on ISOC* is a field of its own, starting at 0.
 
 Months are 365 / 12 days. The per-table cost today spreads your plan's cost over the billed GB, so it shows each table's share rather than a figure from your invoice.
 
 ## What it leaves out
 
-- **Retention** beyond the free period. Both models charge for it, and streaming included Defender data under ISOC starts its retention at 180 days, charged
+- **Retention beyond the included period.** Both models charge for it. Under ISOC, Defender data you want for longer than Defender keeps it is streamed to the workspace: its retention then starts at 180 days, for new data only, and anything beyond 90 days and up to 180 is billed at the 180-day rate. Microsoft's price list has a meter for this, *Defender Extended Retention*, at half the pay-as-you-go price. The documentation does not spell out how the meter is applied, so the tick box charges it on every GB of Defender data you keep streaming; storage past 180 days is on top
 - **Basic and data lake tables.** `Usage` reports their volume, but they are priced lower than analytics data. Leave them out of the paste, or expect both totals to be overstated
 - **Licences.** ISOC needs Microsoft 365 E5, E7 or Defender Suite, which this assumes you already have. Security Copilot, Perception and other add-ons are not included
 - **Classic pricing.** Workspaces created before July 2023 may still pay for Log Analytics and Sentinel separately; this estimator uses the single simplified price
@@ -52,10 +68,16 @@ Months are 365 / 12 days. The per-table cost today spreads your plan's cost over
 
 ## Before you opt in
 
-- **It cannot be undone**, according to the announcement, and it applies to the whole tenant, not one workspace
+- **It cannot be undone**, and it converts every Sentinel workspace in the tenant, not one
 - **Existing Sentinel customers are not moved automatically.** Nothing changes until you opt in
-- **Large commitment tiers rarely gain.** From 2,000 GB/day the effective rate is already $2.40/GB or less, before any discount
+- **Some tenants cannot opt in yet:** those that onboarded to the Sentinel data lake before 23 September 2026
+- **Agree a discount first.** One negotiated for Sentinel does not carry over, and there are no commitment tiers to fall back on
+- **ISOC usage counts toward a Microsoft Azure Consumption Commitment** (MACC)
+- **A dedicated cluster keeps working, and keeps charging.** ISOC usage does not count toward the cluster's commitment, and any unused commitment is still billed
+- **Align table retention first.** ISOC supports specific retention values; a table set to another, such as 120 or 150 days, has to be moved to one it supports, such as 90 or 180
+- **Large commitment tiers rarely gain.** In East US the 2,000 GB/day tier is already $2.40/GB, the ISOC price there, before any discount
 - **Commitment tiers can only be lowered every 31 days**, so plan the timing if you are on one
-- **Check what you stream.** The largest savings come from the Defender tables ISOC includes; the largest risk is tables that are free or granted today and whose treatment under ISOC is not yet stated
+- **Check what you stream.** The largest savings come from the Defender tables; the largest risk is the data that is free or granted today, whose treatment under ISOC Microsoft has indicated but not yet documented
+- **Microsoft's own threat intelligence needs no ingestion.** It is the advanced hunting table `ThreatIntelEntities`. Feeds of your own still go into `ThreatIntelIndicators`, free to ingest under ISOC through every method; keeping them in the data lake, or past the included retention, is charged as any retention is
 
-Sources: [ISOC data, billing and retention](https://learn.microsoft.com/en-us/defender-xdr/integrated-security-operations-data-billing-retention) and [Microsoft Sentinel billing](https://learn.microsoft.com/en-us/azure/sentinel/billing) on Microsoft Learn, the Azure Retail Prices API, and the [Defender XDR cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet#isoc-integrated-security-operations-center).
+Sources: [ISOC data, billing and retention](https://learn.microsoft.com/en-us/defender-xdr/integrated-security-operations-data-billing-retention), [Transition an existing Microsoft Sentinel deployment to ISOC](https://learn.microsoft.com/en-us/azure/sentinel/transition-existing-sentinel-deployment), [Query threat intelligence in Microsoft Defender](https://learn.microsoft.com/en-us/defender-xdr/query-threat-intelligence) and [Microsoft Sentinel billing](https://learn.microsoft.com/en-us/azure/sentinel/billing) on Microsoft Learn, Microsoft's [ISOC pricing page](https://www.microsoft.com/en-us/security/pricing/integrated-security-operations-center), the [Azure Retail Prices API](https://learn.microsoft.com/en-us/rest/api/cost-management/retail-prices/azure-retail-prices), and the [Defender XDR cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet#isoc-integrated-security-operations-center).
