@@ -4,8 +4,8 @@ import type { IsocTreatment, SecurityTable } from './security-tables';
 // Scope: every Defender XDR advanced hunting table, every table in Azure Monitor's "Security"
 // category, the security-relevant Azure audit tables, and the most common custom (_CL) tables that
 // Content hub connectors create. Custom tables are open-ended, so that last group is not exhaustive.
-// Sources: Microsoft Learn schema, table reference, data connector, billing, retention and ISOC
-// pages (checked December 2026).
+// Sources: Microsoft Learn schema, table reference, data connector, billing, retention, ISOC and
+// threat intelligence pages (checked December 2026).
 const rows: SecurityTable[] = [
   { table: "DeviceProcessEvents", group: "Defender for Endpoint", home: "Defender XDR", description: "Process creation with command lines, hashes and parent process", source: "Defender for Endpoint sensor on onboarded devices. Streams to Sentinel with the Defender XDR connector (Connect events).", licence: "Defender for Endpoint P2 (M365 E5/E7, Defender Suite)", cost: "E5/E7 grant", plans: "Analytics, Lake", notes: "Usually the largest Device* table - filter or use lake-only if cost bites" },
   { table: "DeviceNetworkEvents", group: "Defender for Endpoint", home: "Defender XDR", description: "Network connections and related events (inbound, outbound, listening)", source: "Defender for Endpoint sensor on onboarded devices. Streams to Sentinel with the Defender XDR connector (Connect events).", licence: "Defender for Endpoint P2 (M365 E5/E7, Defender Suite)", cost: "E5/E7 grant", plans: "Analytics, Lake" },
@@ -158,6 +158,7 @@ const rows: SecurityTable[] = [
   { table: "ThreatIntelIndicators", group: "Sentinel", home: "Log Analytics", description: "STIX indicators - IPs, domains, URLs, hashes with confidence and validity", source: "Threat intelligence connectors (TAXII, Upload API, Defender Threat Intelligence, partners).", licence: "Microsoft Sentinel", cost: "Billable", plans: "Analytics, Basic", notes: "Replaced ThreatIntelligenceIndicator" },
   { table: "ThreatIntelObjects", group: "Sentinel", home: "Log Analytics", description: "Other STIX objects - threat actors, attack patterns, relationships", source: "Threat intelligence connectors.", licence: "Microsoft Sentinel", cost: "Billable", plans: "Analytics, Basic" },
   { table: "ThreatIntelligenceIndicator", group: "Sentinel", home: "Log Analytics", description: "Old threat intelligence indicator table", source: "Legacy TI connectors.", licence: "Microsoft Sentinel", cost: "Billable", notes: "Ingestion stopped after 31 July 2025 - migrate queries to ThreatIntelIndicators", status: "Deprecated" },
+  { table: "ThreatIntelEntities", group: "Sentinel", home: "Defender XDR", description: "Microsoft's built-in threat intelligence - indicators of compromise, threat actors and malicious infrastructure, as STIX objects", source: "Built into advanced hunting, under the Threat intelligence schema group. Nothing to connect or ingest.", licence: "Defender XDR", cost: "Not exportable", notes: "Microsoft's own intelligence only: to add other feeds, ingest them into ThreatIntelIndicators and ThreatIntelObjects. Documented on its own page, not yet in the advanced hunting schema reference" },
   { table: "BehaviorAnalytics", group: "Sentinel", home: "Log Analytics", description: "UEBA-enriched user activity with anomaly insights", source: "Sentinel UEBA.", licence: "Microsoft Sentinel", cost: "Billable", plans: "Analytics only" },
   { table: "UserPeerAnalytics", group: "Sentinel", home: "Log Analytics", description: "Top 20 peers per user, used by UEBA to judge \"unusual for this user\"", source: "Sentinel UEBA.", licence: "Microsoft Sentinel", cost: "Billable", plans: "Analytics only" },
   { table: "Anomalies", group: "Sentinel", home: "Log Analytics", description: "Records from ML anomaly analytics rules", source: "Active Anomaly analytics rules.", licence: "Microsoft Sentinel", cost: "Billable", plans: "Analytics, Basic, Lake" },
@@ -381,8 +382,8 @@ const rows: SecurityTable[] = [
   { table: "SplunkAlertInfo_CL", group: "Custom tables (_CL)", home: "Log Analytics", description: "Splunk alerts sent to Sentinel by a Logic App", source: "Microsoft's Splunk alert ingestion sample (Azure-Sentinel repo, Tools/SplunkAlertIngestion): a Logic App sending to the Logs ingestion API through a DCR.", licence: "Splunk Enterprise or Splunk Cloud", cost: "Billable", plans: "Analytics, Basic, Lake", notes: "Example name from Microsoft's 2025 guide: you choose the table name, which must end in _CL. There is no Content hub connector for Splunk" },
 ];
 
-// ISOC (Integrated Security Operations Center, preview): the Defender tables Microsoft lists as
-// included with up to 90 days of retention from 15 November 2026
+// ISOC (Integrated Security Operations Center, preview): the Defender tables Microsoft names as
+// currently included with up to 90 days of retention from 15 November 2026
 // (learn.microsoft.com/defender-xdr/integrated-security-operations-data-billing-retention).
 const ISOC_90_DAYS = new Set([
     'AlertEvidence', 'AlertInfo',
@@ -402,8 +403,22 @@ const ISOC_90_DAYS = new Set([
 // Named by Microsoft as staying at 30 days under ISOC.
 const ISOC_30_DAY_EXCEPTIONS = new Set(['AgentsInfo', 'IdentityAccountInfo']);
 
-// Threat intelligence ingestion is free under ISOC through every method.
-const THREAT_INTEL = new Set(['ThreatIntelIndicators', 'ThreatIntelObjects', 'ThreatIntelligenceIndicator']);
+// The same page says the 90 days apply "at the workload level", and that a table added to an
+// included workload gets them too unless it says otherwise. These are the groups here that belong
+// to the workloads it lists: alerts, behaviours, Defender for Cloud, Cloud Apps, Endpoint, Identity
+// and Office 365, and Microsoft Entra. Vulnerability Management, Exposure Management and Purview
+// are not among them.
+const ISOC_WORKLOAD_GROUPS = new Set([
+    'Alerts and incidents', 'Defender for Cloud', 'Defender for Cloud Apps', 'Defender for Endpoint',
+    'Defender for Identity', 'Defender for Office 365', 'Teams (Defender for Office 365)', 'Entra ID',
+]);
+
+// Threat intelligence costs nothing to ingest under ISOC, through every method, and Microsoft's own
+// (ThreatIntelEntities) is built into advanced hunting with nothing to ingest.
+const THREAT_INTEL = new Set(['ThreatIntelEntities', 'ThreatIntelIndicators', 'ThreatIntelObjects', 'ThreatIntelligenceIndicator']);
+
+// Microsoft's page for the table gives no retention for it.
+const RETENTION_NOT_GIVEN = new Set(['ThreatIntelEntities']);
 
 // Native advanced hunting tables that Sentinel also writes to the workspace (home "Both").
 const ALSO_NATIVE_IN_DEFENDER = new Set(['IdentityInfo']);
@@ -416,15 +431,23 @@ const NINETY_DAYS_FREE = new Set(['AzureActivity', 'Usage']);
 
 function isocFor(row: SecurityTable): IsocTreatment {
     if (ISOC_90_DAYS.has(row.table)) return '90 days included';
-    if (isNativeDefender(row)) return '30 days in Defender';
     if (THREAT_INTEL.has(row.table)) return 'Free (threat intel)';
-    if (row.cost === 'Free' || row.cost === 'Servers P2 grant') return 'Not stated';
+    if (isNativeDefender(row)) {
+        const byWorkload = ISOC_WORKLOAD_GROUPS.has(row.group) && !ISOC_30_DAY_EXCEPTIONS.has(row.table);
+        return byWorkload ? '90 days by workload' : '30 days in Defender';
+    }
+    // Microsoft has indicated that what is free or granted in Sentinel stays so under ISOC, but its
+    // ISOC documentation does not yet say so: hence "expected".
+    if (row.cost === 'Free') return 'Expected free';
+    if (row.cost === 'Servers P2 grant') return 'Expected Servers P2 grant';
     return 'Billed';
 }
 
 function retentionFor(row: SecurityTable, isoc: IsocTreatment): string {
+    if (RETENTION_NOT_GIVEN.has(row.table)) return 'Not stated';
     if (isNativeDefender(row)) {
         if (isoc === '90 days included') return '30 days; 90 under ISOC';
+        if (isoc === '90 days by workload') return '30 days; 90 under ISOC by workload';
         if (ISOC_30_DAY_EXCEPTIONS.has(row.table)) return '30 days, also under ISOC';
         return '30 days (advanced hunting)';
     }

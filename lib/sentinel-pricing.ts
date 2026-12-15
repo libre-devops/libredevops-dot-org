@@ -1,49 +1,66 @@
-// Microsoft Sentinel and ISOC prices used by the ISOC cost estimator. Keep in step with the
-// "Sentinel pricing" and "ISOC" sections of the Defender XDR cheatsheet.
+// Microsoft Sentinel and ISOC list prices used by the ISOC cost estimator, for each Azure region,
+// in US dollars. The numbers are generated: `npm run prices` (scripts/fetch-sentinel-prices.mjs)
+// refreshes lib/generated/sentinel-prices.json from the Azure Retail Prices API. After a refresh,
+// keep the "Sentinel pricing" and "ISOC" sections of the Defender XDR cheatsheet in step.
 
-export const PRICING_CHECKED = 'December 2026';
-export const PRICING_REGION = 'East US, USD, simplified pricing (analytics tier)';
+import generated from './generated/sentinel-prices.json';
+import type { CommitmentTier } from './isoc-estimate';
 
-/** Pay-as-you-go, per GB. Azure Retail Prices API. */
-export const PAYG_PER_GB = 4.3;
+/** Where a region is, as ISOC prices it. */
+export type PriceBand = 'us' | 'europe' | 'row' | 'usgov';
 
-export interface CommitmentTier {
-    gbPerDay: number;
-    perDay: number;
-    promo?: boolean;
+export interface RegionPrices {
+    /** The region's ARM name, such as `uksouth`. */
+    region: string;
+    name: string;
+    band: PriceBand;
+    /** Sentinel pay-as-you-go, per GB (simplified pricing, analytics tier). */
+    payg: number;
+    /** Sentinel commitment tiers, per day, in the order of TIER_SIZES. */
+    tiers: number[];
+    /** ISOC pay-as-you-go, per GB, for data it does not include. */
+    isoc: number;
+    /** ISOC's "Defender Extended Retention" meter, per GB: Defender data streamed to the workspace. */
+    isocRetention: number;
 }
 
-/** Billed per day; usage above the tier is charged at the tier's effective per-GB rate. */
-export const COMMITMENT_TIERS: CommitmentTier[] = [
-    { gbPerDay: 50, perDay: 161.25, promo: true },
-    { gbPerDay: 100, perDay: 296 },
-    { gbPerDay: 200, perDay: 548 },
-    { gbPerDay: 300, perDay: 800 },
-    { gbPerDay: 400, perDay: 1037 },
-    { gbPerDay: 500, perDay: 1265 },
-    { gbPerDay: 1000, perDay: 2480 },
-    { gbPerDay: 2000, perDay: 4800 },
-    { gbPerDay: 5000, perDay: 11550 },
-    { gbPerDay: 10000, perDay: 22240 },
-    { gbPerDay: 25000, perDay: 53450 },
-    { gbPerDay: 50000, perDay: 102600 },
-];
+/** Commitment tier sizes, in GB per day. */
+export const TIER_SIZES: number[] = generated.tiers;
+
+/** The 50 GB/day tier is promotional. */
+export const PROMO_TIER_GB = 50;
 
 export const PROMO_NOTE = 'sign up by 31 December 2026; the price is held to 31 March 2027';
 
-/** Microsoft 365 E5/E7 (and Defender Suite) data grant, per licensed user per day. */
-export const E5_GRANT_GB_PER_USER = 0.005;
+// The JSON's `band` is read as a string; the generator only ever writes one of the four bands.
+export const REGIONS = generated.regions as RegionPrices[];
 
-/** Defender for Servers Plan 2 data grant, per protected machine per day, pooled across machines. */
-export const P2_GRANT_GB_PER_MACHINE = 0.5;
+export const DEFAULT_REGION = 'eastus';
 
-/** ISOC pay-as-you-go for data it does not include. From Microsoft's announcement, not yet in the pricing API. */
-export const ISOC_PER_GB = 2.4;
+/** The groups of the region list, in the order shown. A band with no region yet is not shown. */
+export const BANDS: { band: PriceBand; label: string }[] = [
+    { band: 'us', label: 'United States' },
+    { band: 'europe', label: 'Europe' },
+    { band: 'row', label: 'Rest of the world' },
+    { band: 'usgov', label: 'US Government' },
+];
 
-export const DAYS_PER_MONTH = 365 / 12;
+/** The month the prices were read from Microsoft's price list, such as "December 2026". */
+export const PRICING_CHECKED = new Date(`${generated.checked}T00:00:00Z`)
+    .toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
-/** Daily cost of `gb` billable GB on a commitment tier. */
-export function tierCost(tier: CommitmentTier, gb: number): number {
-    if (gb <= tier.gbPerDay) return tier.perDay;
-    return tier.perDay + (gb - tier.gbPerDay) * (tier.perDay / tier.gbPerDay);
+/** A region's prices, or East US's for a name that is not listed. */
+export function pricesFor(region: string): RegionPrices {
+    const found = REGIONS.find((r) => r.region === region) ?? REGIONS.find((r) => r.region === DEFAULT_REGION);
+    if (!found) throw new Error('lib/generated/sentinel-prices.json has no prices for East US');
+    return found;
+}
+
+/** A region's commitment tiers, billed per day. */
+export function commitmentTiers(prices: RegionPrices): CommitmentTier[] {
+    return TIER_SIZES.map((gbPerDay, i) => ({
+        gbPerDay,
+        perDay: prices.tiers[i],
+        ...(gbPerDay === PROMO_TIER_GB ? { promo: true } : {}),
+    }));
 }

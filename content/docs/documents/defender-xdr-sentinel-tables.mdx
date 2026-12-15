@@ -10,7 +10,7 @@ import { securityTables } from '@/components/security-tables-data'
 
 A single reference for the tables you query in **Defender XDR advanced hunting** and in a **Microsoft Sentinel** (Log Analytics) workspace: what each one is, how data gets into it, which licence produces it, what it costs to keep in Sentinel, what changes under **ISOC**, and how long it is kept by default.
 
-**What is covered (371 tables):** all 66 Defender XDR advanced hunting tables, all 239 tables in Azure Monitor's *Security* category, the security-relevant audit tables from other Azure services (Key Vault, Application Gateway, Arc Kubernetes, Cloud HSM and so on), and 70 of the most common **custom tables** (`_CL`) that Content hub connectors create. The custom tables are a selection, not the full set - see [Custom tables](#custom-tables).
+**What is covered (372 tables):** all 67 Defender XDR advanced hunting tables (the 66 in Microsoft's schema reference, and `ThreatIntelEntities`, which has a page of its own), all 239 tables in Azure Monitor's *Security* category, the security-relevant audit tables from other Azure services (Key Vault, Application Gateway, Arc Kubernetes, Cloud HSM and so on), and 70 of the most common **custom tables** (`_CL`) that Content hub connectors create. The custom tables are a selection, not the full set - see [Custom tables](#custom-tables).
 
 > **Last reviewed:** December 2026. Microsoft renames tables, moves them between preview and GA, and changes the free-data lists several times a year. The [Defender XDR cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet#which-licence-gives-you-what) covers licensing, workspaces and retention in more depth.
 
@@ -46,11 +46,13 @@ ISOC (Integrated Security Operations Center) is in preview for Microsoft 365 E5,
 
 | Value | Meaning |
 |:--|:--|
-| **90 days included** | On Microsoft's list of included Defender data (38 tables): no ingestion charge, and up to **90 days** of retention included from 15 November 2026. Defender for Cloud tables reach a full 90 days of history by 3 January 2027 |
-| **30 days in Defender** | Native Defender data that is not on that list - for example `DeviceInfo`, the `DeviceTvm*` and exposure graph tables. Still in advanced hunting for 30 days. `AgentsInfo` and `IdentityAccountInfo` are named as staying at 30 days |
-| **Free (threat intel)** | Threat intelligence ingestion is free under ISOC through every method: TAXII, the upload and STIX APIs, and vendor connectors |
-| **Billed** | Ingested into the ISOC workspace and charged. Microsoft's announcement says opting in removes the 5 MB per user per day E5/E7 grant, so this includes `SigninLogs` and the other grant tables |
-| **Not stated** | Free or covered by the Defender for Servers P2 grant today. Microsoft's ISOC pages don't say whether that still applies in an ISOC workspace |
+| **90 days included** | Named on Microsoft's list of included Defender data (38 tables): no ingestion charge, and up to **90 days** of retention included from 15 November 2026. Defender for Cloud tables reach a full 90 days of history by 3 January 2027 |
+| **90 days by workload** | Native Defender data of a workload on that list (alerts, behaviours, Defender for Cloud, Cloud Apps, Endpoint, Identity and Office 365, and Microsoft Entra) that the list does not name - for example `DeviceInfo` and `DeviceNetworkInfo`. Microsoft says the 90 days apply at the workload level, apart from the two exceptions below, and that a table added to an included workload gets them too, so these are expected to have them |
+| **30 days in Defender** | Native Defender data that stays in advanced hunting for 30 days: `AgentsInfo` and `IdentityAccountInfo`, which Microsoft names as exceptions, and the tables of workloads that are not on its list, such as the `DeviceTvm*`, exposure graph and Purview tables |
+| **Free (threat intel)** | Threat intelligence ingestion is free under ISOC through every method: TAXII, the upload and STIX APIs, and vendor connectors. Microsoft's own intelligence, `ThreatIntelEntities`, is built into advanced hunting with nothing to ingest |
+| **Expected free** | Free to ingest in Sentinel today. Microsoft has indicated that these stay free under ISOC, but its ISOC documentation does not yet say so |
+| **Expected Servers P2 grant** | Covered by the Defender for Servers P2 grant today. Microsoft has indicated that the grant still applies under ISOC, but its ISOC documentation does not yet say so |
+| **Billed** | Ingested into the ISOC workspace and charged at ISOC's pay-as-you-go price for the region. Microsoft's transition guide says the 5 MB per user per day E5/E7 grant does not apply to ISOC usage, so this includes `SigninLogs` and the other grant tables |
 
 ### Default retention
 
@@ -58,8 +60,11 @@ ISOC (Integrated Security Operations Center) is in preview for Microsoft 365 E5,
 |:--|:--|
 | **30 days (advanced hunting)** | Native Defender XDR data. Advanced hunting always keeps 30 days at no extra cost. A copy streamed to Sentinel also defaults to 30 days; keeping it 31-90 days costs ingestion but no storage |
 | **30 days; 90 under ISOC** | As above, and on the ISOC list: up to 90 days included. Streaming these tables under ISOC starts their retention at 180 days, charged, and only for new data |
+| **30 days; 90 under ISOC by workload** | As above, for a table of an included workload that the list does not name: the 90 days are expected, because Microsoft applies them at the workload level |
+| **30 days, also under ISOC** | `AgentsInfo` and `IdentityAccountInfo`, which Microsoft names as staying at 30 days |
 | **30 days; up to 90 free with Sentinel** | Log Analytics keeps 30 days by default. In a Sentinel workspace, retention up to 90 days is free. Analytics retention goes to 2 years and total (lake) retention to 12 years. Basic-plan tables keep 30 days in total by default |
 | **90 days (free)** | `AzureActivity` and `Usage` keep 90 days at no charge in any workspace |
+| **Not stated** | `ThreatIntelEntities`: Microsoft's page for the table gives no retention |
 
 Microsoft's own pages disagree on the Sentinel default: one says Sentinel keeps analytics data 30 days by default, the tier comparison on the same page says 90. Check *Defender portal > Microsoft Sentinel > Configuration > Tables* for what your workspace actually has.
 
@@ -84,7 +89,8 @@ Connectors for non-Microsoft products usually write to **custom tables**, whose 
 - **Key Vault and NSG logs still land in `AzureDiagnostics`** even though resource-specific tables are documented for some of them
 - **Use `Timestamp`, not `TimeGenerated`, for XDR tables in Sentinel** - `TimeGenerated` is overwritten when events arrive more than 48 hours late
 - **ISOC covers Entra sign-ins through the Defender tables, not the workspace tables.** `EntraIdSignInEvents`, `EntraIdSpnSignInEvents` and `GraphAPIAuditEvents` are included; `SigninLogs`, `AuditLogs` and the other diagnostic-setting tables are not on the list and lose the E5/E7 grant
-- **Not every Defender table gets ISOC's 90 days.** The list covers the event tables; `DeviceInfo`, `DeviceNetworkInfo`, `DeviceFileCertificateInfo`, the vulnerability management and exposure graph tables are not on it
+- **ISOC's 90 days go by workload, not only by the list.** The 38 named tables are the event tables. `DeviceInfo`, `DeviceNetworkInfo` and `DeviceFileCertificateInfo` belong to a listed workload, so they are expected to get the 90 days too; the vulnerability management, exposure graph and Purview tables belong to none, and `AgentsInfo` and `IdentityAccountInfo` are named as staying at 30
+- **`ThreatIntelEntities` is Microsoft's intelligence, not yours.** It is built into advanced hunting with nothing to ingest. Feeds you add yourself still go to `ThreatIntelIndicators` and `ThreatIntelObjects` in the workspace
 - **To price a move to ISOC,** paste your `Usage` data into the [ISOC cost estimator](/docs/documents/isoc-cost-estimator); it uses this page's classifications
 - **The ISOC overview page still says 30 days included** "during this phase of the preview". The ISOC data and retention page, updated the same day, says 90 days from 15 November 2026. This page follows the more specific one
 

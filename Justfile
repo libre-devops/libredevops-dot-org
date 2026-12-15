@@ -30,6 +30,11 @@ preview: build
 diagrams:
     cd architecture && uv sync --quiet && for f in *.py; do [ "$f" = "diagram_post.py" ] && continue; echo "rendering $f"; uv run python "$f"; done
 
+# Refresh the Sentinel and ISOC list prices the ISOC cost estimator uses, from the Azure Retail
+# Prices API. Not part of the build: review the diff, and the Defender XDR cheatsheet's prices.
+prices:
+    npm run prices
+
 # Type check
 typecheck:
     npx tsc --noEmit
