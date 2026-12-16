@@ -27,10 +27,8 @@ export interface RegionPrices {
 /** Commitment tier sizes, in GB per day. */
 export const TIER_SIZES: number[] = generated.tiers;
 
-/** The 50 GB/day tier is promotional. */
+/** The 50 GB/day tier is promotional. Its sign-up and price dates are in lib/sentinel-promo.ts. */
 export const PROMO_TIER_GB = 50;
-
-export const PROMO_NOTE = 'sign up by 31 December 2026; the price is held to 31 March 2027';
 
 // The JSON's `band` is read as a string; the generator only ever writes one of the four bands.
 export const REGIONS = generated.regions as RegionPrices[];

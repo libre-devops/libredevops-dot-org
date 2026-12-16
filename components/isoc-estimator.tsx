@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState } from 'react';
+import { useMemo, useState, useSyncExternalStore } from 'react';
 import { Check, Copy } from 'lucide-react';
 
 import type { SecurityTable } from '@/components/security-tables';
@@ -13,6 +13,7 @@ import {
     P2_GRANT_GB_PER_MACHINE,
     estimate,
     parseUsage,
+    type AmbiguousNumber,
     type CommitmentTier,
     type EstimateSettings,
     type PlanChoice,
@@ -22,11 +23,11 @@ import {
     BANDS,
     DEFAULT_REGION,
     PRICING_CHECKED,
-    PROMO_NOTE,
     REGIONS,
     commitmentTiers,
     pricesFor,
 } from '@/lib/sentinel-pricing';
+import { PROMO_DATES, promoDate, promoStage, type PromoStage } from '@/lib/sentinel-promo';
 
 const USAGE_QUERY = `// Average GB per day for each table over the last 30 days
 Usage
@@ -41,7 +42,8 @@ const BY_NAME = new Map<string, SecurityTable>(securityTables.map((t) => [t.tabl
 /** What the form holds: the estimate's settings, with the region and the prices as edited. */
 interface Settings extends Omit<EstimateSettings, 'tiers'> {
     region: string;
-    promo: boolean;
+    /** The promotional tier's tick box, or null while it is as the promotion's dates leave it. */
+    promo: boolean | null;
     /** Unit prices, starting at Microsoft's for the region; editable for another currency or an agreement. */
     tierPrices: Record<number, number>;
 }
@@ -65,11 +67,36 @@ function pricesEdited(s: Settings): boolean {
         Object.entries(list.tierPrices).some(([gb, price]) => s.tierPrices[Number(gb)] !== price);
 }
 
-/** Commitment tiers on offer in the region, at the prices in the form. */
-const tiersFor = (s: Settings): CommitmentTier[] =>
+/** Commitment tiers on offer in the region, at the prices in the form, with the promotional tier if it counts. */
+const tiersFor = (s: Settings, promo: boolean): CommitmentTier[] =>
     commitmentTiers(pricesFor(s.region))
-        .filter((t) => s.promo || !t.promo)
+        .filter((t) => promo || !t.promo)
         .map((t) => ({ ...t, perDay: s.tierPrices[t.gbPerDay] ?? t.perDay }));
+
+// ---------------------------------------------------------------- promotional tier
+
+const PROMO_SIGN_UP_BY = promoDate(PROMO_DATES.signUpBy);
+const PROMO_PRICE_HELD_TO = promoDate(PROMO_DATES.priceHeldTo);
+
+// Where today falls among the promotion's dates, by the visitor's clock. The page is built once, so
+// the build and the hydration render cannot know the day: until the browser says, it is null and
+// the tier is left out. The day only changes at midnight, so there is nothing to subscribe to.
+const noopSubscribe = () => () => {};
+const promoStageNow = (): PromoStage | null => promoStage(new Date());
+const promoStageUnknown = (): PromoStage | null => null;
+
+// ---------------------------------------------------------------- paste warning
+
+/** What to say under the paste box about numbers read as thousands that could be decimals. */
+function ambiguousNote(numbers: AmbiguousNumber[]): string {
+    const named = numbers.slice(0, 10).map((n) => `${n.table} (${n.text})`);
+    if (numbers.length > named.length) named.push(`${numbers.length - named.length} more`);
+    const list = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0];
+    const { text } = numbers[0];
+    return `Check the comma in ${list}: it could be a thousands separator or a decimal point, and nothing else in the paste says which. `
+        + `It was read as a thousands separator, so ${text} is ${text.replace(',', '')} GB a day, not ${text.replace(',', '.')}. `
+        + 'If it is a decimal point, change it to a dot.';
+}
 
 /** How a row's ISOC treatment reads in the table, with what is billed where that is only part of it. */
 function isocLabel(r: RowResult): string {
@@ -139,7 +166,7 @@ export function IsocEstimator() {
         users: 3000,
         machines: 250,
         plan: 'auto',
-        promo: true,
+        promo: null,
         discount: 0,
         isocDiscount: 0,
         ...listPrices(DEFAULT_REGION),
@@ -157,8 +184,17 @@ export function IsocEstimator() {
     const msHint = (microsoft: string, current: number, base: number) =>
         current === base ? `Microsoft: ${microsoft}` : `Edited - Microsoft: ${microsoft}`;
 
+    // While sign-up is open the promotional tier counts unless unticked; once it has closed, only
+    // if ticked; and once the price is no longer held, it is not on offer at all.
+    const stage = useSyncExternalStore(noopSubscribe, promoStageNow, promoStageUnknown);
+    const promoOffered = stage === 'open' || stage === 'closed';
+    const promoOn = promoOffered && (s.promo ?? stage === 'open');
+
     const parsed = useMemo(() => parseUsage(text, BY_NAME), [text]);
-    const est = useMemo(() => (parsed.rows.length ? estimate(parsed.rows, { ...s, tiers: tiersFor(s) }) : null), [parsed, s]);
+    const est = useMemo(
+        () => (parsed.rows.length ? estimate(parsed.rows, { ...s, tiers: tiersFor(s, promoOn) }) : null),
+        [parsed, s, promoOn],
+    );
 
     // ISOC minus today, per month. A range when some tables' ISOC treatment is not assumed.
     const diffLow = est ? (est.isocLow - est.todayPerDay) * DAYS_PER_MONTH : 0;
@@ -201,9 +237,12 @@ export function IsocEstimator() {
                     <span className="tool-hint" aria-live="polite">
                         {parsed.rows.length
                             ? `Read ${parsed.rows.length} tables, ${gbFmt(est?.totalGb ?? 0)} per day${parsed.skipped ? `; skipped ${parsed.skipped} line${parsed.skipped === 1 ? '' : 's'} that had no table name and number` : ''}.`
-                            : 'Tab-separated, CSV or plain columns all work. Nothing you paste leaves your browser.'}
+                            : 'Tab-separated, CSV (commas or semicolons) or plain columns all work, with a dot or a comma as the decimal point. Nothing you paste leaves your browser.'}
                     </span>
                 </div>
+                {parsed.ambiguous.length > 0 && (
+                    <p className="isoc-est-warning" role="status">{ambiguousNote(parsed.ambiguous)}</p>
+                )}
             </section>
 
             <section className="isoc-est-step">
@@ -231,7 +270,7 @@ export function IsocEstimator() {
                         <select value={s.plan} onChange={(e) => set('plan', e.target.value as PlanChoice)}>
                             <option value="auto">Cheapest for this volume</option>
                             <option value="payg">Pay-as-you-go (${s.paygPrice.toFixed(2)}/GB)</option>
-                            {tiersFor(s).map((t) => (
+                            {tiersFor(s, promoOn).map((t) => (
                                 <option key={t.gbPerDay} value={`tier-${t.gbPerDay}`}>
                                     {t.gbPerDay.toLocaleString('en-GB')} GB/day tier (${dollars(t.perDay)}/day){t.promo ? ' promo' : ''}
                                 </option>
@@ -266,7 +305,7 @@ export function IsocEstimator() {
                     <details className="isoc-est-tiers">
                         <summary>Commitment tier prices ($ per day)</summary>
                         <div className="tool-grid">
-                            {commitmentTiers(region).map((t) => {
+                            {commitmentTiers(region).filter((t) => promoOffered || !t.promo).map((t) => {
                                 const price = s.tierPrices[t.gbPerDay] ?? t.perDay;
                                 return (
                                     <NumberField
@@ -283,13 +322,17 @@ export function IsocEstimator() {
                     </details>
                 </div>
                 <div className="isoc-est-checks">
-                    <label className="tool-inline">
-                        <input type="checkbox" checked={s.promo} onChange={(e) => set('promo', e.target.checked)} />
-                        Include the 50 GB/day promotional tier ({PROMO_NOTE})
-                    </label>
+                    {promoOffered && (
+                        <label className="tool-inline">
+                            <input type="checkbox" checked={promoOn} onChange={(e) => set('promo', e.target.checked)} />
+                            {stage === 'open'
+                                ? `Include the 50 GB/day promotional tier (sign up by ${PROMO_SIGN_UP_BY}; the price is held to ${PROMO_PRICE_HELD_TO})`
+                                : `Include the 50 GB/day promotional tier: sign-up closed on ${PROMO_SIGN_UP_BY}, so tick this only if you are already on the tier (the price is held to ${PROMO_PRICE_HELD_TO})`}
+                        </label>
+                    )}
                     <label className="tool-inline">
                         <input type="checkbox" checked={s.assumeFreeAndServersGrant} onChange={(e) => set('assumeFreeAndServersGrant', e.target.checked)} />
-                        Under ISOC, assume the data sources that are free today stay free and the Defender for Servers P2 grant still applies (Microsoft has indicated both, but its ISOC documentation does not yet say so)
+                        Under ISOC, assume the tables that are free today but not yet documented as included (SecurityAlert, SecurityIncident and the rest) stay free, and the Defender for Servers P2 grant still applies (Microsoft has indicated both, but its ISOC documentation does not yet say so)
                     </label>
                     <label className="tool-inline">
                         <input type="checkbox" checked={s.keepDefenderStreaming} onChange={(e) => set('keepDefenderStreaming', e.target.checked)} />
@@ -310,10 +353,13 @@ export function IsocEstimator() {
                         <div className="isoc-est-card">
                             <span className="isoc-est-card-label">Under ISOC</span>
                             <strong>{range(est.isocLow * DAYS_PER_MONTH, est.isocHigh * DAYS_PER_MONTH)}<small>/month</small></strong>
-                            <span>{range(est.isocLow, est.isocHigh)} a day at ${s.isocPrice.toFixed(2)}/GB{isocOff}</span>
+                            <span>
+                                {range(est.isocLow, est.isocHigh)} a day at ${s.isocPrice.toFixed(2)}/GB
+                                {est.isocStreamedGb > 0 ? `, Defender data at $${s.isocRetentionPrice.toFixed(2)}/GB` : ''}{isocOff}
+                            </span>
                             <span>
                                 {range(est.isocLowGb, est.isocHighGb, gbFmt)}/day billed
-                                {est.isocStreamedGb > 0 ? `, ${gbFmt(est.isocStreamedGb)} of it Defender data at $${s.isocRetentionPrice.toFixed(2)}/GB` : ''}
+                                {est.isocStreamedGb > 0 ? `, ${gbFmt(est.isocStreamedGb)} of it Defender data` : ''}
                             </span>
                         </div>
                         <div className={`isoc-est-card ${verdict.tone}`}>
@@ -334,10 +380,10 @@ export function IsocEstimator() {
                             <li>The {est.cheapest.label} would cost {money((est.plan.perDay - est.cheapest.perDay) * (1 - s.discount / 100) * DAYS_PER_MONTH)} a month less than your current plan for this volume.</li>
                         )}
                         {expected && s.assumeFreeAndServersGrant && (
-                            <li>The ISOC figure assumes that data sources free today (such as <code>AzureActivity</code> and <code>OfficeActivity</code>) stay free and that the Servers P2 grant still covers its tables (such as <code>SecurityEvent</code>). Microsoft has indicated both, but its ISOC documentation does not yet say so: untick the box above to see the range without them.</li>
+                            <li>The ISOC figure assumes that tables free today but not yet documented as included (such as <code>SecurityAlert</code> and <code>SecurityIncident</code>) stay free and that the Servers P2 grant still covers its tables (such as <code>SecurityEvent</code>). Microsoft has indicated both, but its ISOC documentation does not yet say so: untick the box above to see the range without them.</li>
                         )}
                         {est.isocHigh > est.isocLow && (
-                            <li>The ISOC range comes from what Microsoft&apos;s ISOC documentation does not yet say: whether data sources free today stay free, and whether the Servers P2 grant still applies. The low end assumes both; the high end bills all of that data at ${s.isocPrice.toFixed(2)}/GB{isocOff}.</li>
+                            <li>The ISOC range comes from what Microsoft&apos;s ISOC documentation does not yet say: whether tables free today that it does not name as included (such as <code>SecurityAlert</code> and <code>SecurityIncident</code>) stay free, and whether the Servers P2 grant still applies. The low end assumes both; the high end bills all of that data at ${s.isocPrice.toFixed(2)}/GB{isocOff}.</li>
                         )}
                         {est.isocStreamedGb > 0 && (
                             <li>Defender tables kept streaming to the workspace are billed at ISOC&apos;s Defender extended retention price, ${s.isocRetentionPrice.toFixed(2)}/GB{isocOff}. Untick the box above to hunt in Defender with the retention it includes, which costs nothing.</li>

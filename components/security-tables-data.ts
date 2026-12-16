@@ -400,6 +400,12 @@ const ISOC_90_DAYS = new Set([
     'EntraIdSignInEvents', 'EntraIdSpnSignInEvents', 'GraphAPIAuditEvents',
 ]);
 
+// Microsoft's advanced hunting overview (learn.microsoft.com/defender-xdr/advanced-hunting-overview)
+// gives ISOC customers 90 days of included retention for "supported Microsoft Defender data, Azure
+// Activity data, and Office 365 Activity data". These are the workspace tables that data lands in.
+// The list of 38 does not name them, and unlike the Defender tables there is nothing to stream.
+const ISOC_ACTIVITY_DATA = new Set(['AzureActivity', 'OfficeActivity']);
+
 // Named by Microsoft as staying at 30 days under ISOC.
 const ISOC_30_DAY_EXCEPTIONS = new Set(['AgentsInfo', 'IdentityAccountInfo']);
 
@@ -430,14 +436,14 @@ const isNativeDefender = (row: SecurityTable) =>
 const NINETY_DAYS_FREE = new Set(['AzureActivity', 'Usage']);
 
 function isocFor(row: SecurityTable): IsocTreatment {
-    if (ISOC_90_DAYS.has(row.table)) return '90 days included';
+    if (ISOC_90_DAYS.has(row.table) || ISOC_ACTIVITY_DATA.has(row.table)) return '90 days included';
     if (THREAT_INTEL.has(row.table)) return 'Free (threat intel)';
     if (isNativeDefender(row)) {
         const byWorkload = ISOC_WORKLOAD_GROUPS.has(row.group) && !ISOC_30_DAY_EXCEPTIONS.has(row.table);
         return byWorkload ? '90 days by workload' : '30 days in Defender';
     }
-    // Microsoft has indicated that what is free or granted in Sentinel stays so under ISOC, but its
-    // ISOC documentation does not yet say so: hence "expected".
+    // Microsoft has indicated that what else is free or granted in Sentinel stays so under ISOC, but
+    // its ISOC documentation does not yet say so: hence "expected".
     if (row.cost === 'Free') return 'Expected free';
     if (row.cost === 'Servers P2 grant') return 'Expected Servers P2 grant';
     return 'Billed';

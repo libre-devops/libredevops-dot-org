@@ -18,12 +18,19 @@ test('the reference has every table once', () => {
     assert.equal(byName.size, securityTables.length);
 });
 
-test('the 38 tables Microsoft names are included for 90 days', () => {
-    assert.equal(withTreatment('90 days included').length, 38);
+test('the 38 Defender tables Microsoft names are included for 90 days', () => {
+    assert.equal(withTreatment('90 days included').filter((t) => byName.get(t).home !== 'Log Analytics').length, 38);
     for (const table of ['DeviceProcessEvents', 'EmailEvents', 'IdentityLogonEvents', 'CloudAppEvents', 'AlertInfo', 'EntraIdSignInEvents']) {
         assert.equal(isoc(table), '90 days included', table);
         assert.equal(retention(table), '30 days; 90 under ISOC', table);
     }
+});
+
+test('Azure Activity and Office 365 Activity data is included too, as the workspace tables they are', () => {
+    assert.deepEqual(withTreatment('90 days included').filter((t) => byName.get(t).home === 'Log Analytics').sort(),
+        ['AzureActivity', 'OfficeActivity']);
+    for (const table of ['AzureActivity', 'OfficeActivity']) assert.equal(byName.get(table).cost, 'Free', table);
+    assert.equal(retention('AzureActivity'), '90 days (free)');
 });
 
 test('an unnamed table of a listed workload gets the 90 days by workload', () => {
@@ -49,9 +56,9 @@ test('threat intelligence is free, and Microsoft\'s own table is native to Defen
     assert.deepEqual([own.home, own.cost, own.retention], ['Defender XDR', 'Not exportable', 'Not stated']);
 });
 
-test('what is free or granted in Sentinel today is expected to stay so, and says it is only expected', () => {
+test('what else is free or granted in Sentinel today is expected to stay so, and says it is only expected', () => {
     assert.deepEqual(withTreatment('Expected free').sort(),
-        ['AzureActivity', 'Heartbeat', 'OfficeActivity', 'Operation', 'SecurityAlert', 'SecurityIncident', 'SentinelHealth', 'Usage']);
+        ['Heartbeat', 'Operation', 'SecurityAlert', 'SecurityIncident', 'SentinelHealth', 'Usage']);
     for (const table of withTreatment('Expected free')) assert.equal(byName.get(table).cost, 'Free', table);
     assert.equal(withTreatment('Expected Servers P2 grant').length, 13);
     for (const table of withTreatment('Expected Servers P2 grant')) assert.equal(byName.get(table).cost, 'Servers P2 grant', table);
