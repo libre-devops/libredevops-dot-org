@@ -64,8 +64,23 @@ SecurityIncident\tfalse\t0.1`;
 
 // ---------------------------------------------------------------- parsing
 
-function splitLine(line: string, delimiter: string | RegExp): string[] {
-    if (delimiter !== ',') return line.split(delimiter).map((c) => c.trim());
+type Delimiter = '\t' | ';' | ',' | RegExp;
+
+/**
+ * What separates the columns: a tab (copied from Log Analytics), a semicolon (CSV from Excel where
+ * the comma is the decimal point), a comma, or spaces. A comma inside quotes, or between two
+ * digits ("3,8"), is part of a number, so it does not make the paste comma-separated.
+ */
+function delimiterOf(lines: string[]): Delimiter {
+    if (lines.some((l) => l.includes('\t'))) return '\t';
+    const unquoted = lines.map((l) => l.replace(/"[^"]*"/g, '""'));
+    if (unquoted.some((l) => l.includes(';'))) return ';';
+    if (unquoted.some((l) => /(^|\D),|,(\D|$)/.test(l))) return ',';
+    return /\s+/;
+}
+
+function splitLine(line: string, delimiter: Delimiter): string[] {
+    if (delimiter !== ',' && delimiter !== ';') return line.split(delimiter).map((c) => c.trim());
     const cells: string[] = [];
     let cur = '';
     let quoted = false;
@@ -73,7 +88,7 @@ function splitLine(line: string, delimiter: string | RegExp): string[] {
         const ch = line[i];
         if (ch === '"') {
             if (quoted && line[i + 1] === '"') { cur += '"'; i++; } else quoted = !quoted;
-        } else if (ch === ',' && !quoted) {
+        } else if (ch === delimiter && !quoted) {
             cells.push(cur.trim());
             cur = '';
         } else cur += ch;
@@ -82,19 +97,88 @@ function splitLine(line: string, delimiter: string | RegExp): string[] {
     return cells;
 }
 
-const toNumber = (s: string) => {
-    const n = Number(s.replace(/[",\s]/g, ''));
+type Separator = ',' | '.';
+
+/** Digits grouped in threes by `sep`, as a thousands separator groups them: 1,234 or 1.234.567. */
+const grouped = (text: string, sep: Separator) =>
+    (sep === ',' ? /^[1-9]\d{0,2}(,\d{3})+$/ : /^[1-9]\d{0,2}(\.\d{3})+$/).test(text);
+
+/** The number in `text`, with `decimal` as its decimal point and the other separator grouping thousands. */
+function numberWith(text: string, decimal: Separator): number {
+    const thousands: Separator = decimal === ',' ? '.' : ',';
+    const [whole, ...fraction] = text.split(decimal);
+    if (text === '' || fraction.length > 1) return NaN;
+    if (whole.includes(thousands) && !grouped(whole, thousands)) return NaN;
+    const n = Number([whole.split(thousands).join(''), ...fraction].join('.'));
     return Number.isFinite(n) ? n : NaN;
-};
+}
+
+/** A pasted number, and what its own separators say before the rest of the paste is looked at. */
+interface PastedNumber {
+    text: string;
+    /** The separator it can only be using as its decimal point: "3,8", "0,812", "1.234,5", "46.5". */
+    decimal?: Separator;
+    /** The separator of a number such as "1,234", which reads as thousands or as a decimal point. */
+    open?: Separator;
+}
+
+function pastedNumber(cell: string): PastedNumber {
+    const text = cell.replace(/["\s]/g, '');
+    // Anything but digits and separators (1e3, a name, true) is left for Number to accept or refuse.
+    if (!/^[\d.,]*\d[\d.,]*$/.test(text)) return { text };
+    const comma = text.lastIndexOf(',');
+    const dot = text.lastIndexOf('.');
+    if (comma < 0 && dot < 0) return { text };
+    let decimal: Separator;
+    if (comma >= 0 && dot >= 0) {
+        // Both: the last one is the decimal point, and the other groups thousands.
+        decimal = comma > dot ? ',' : '.';
+    } else {
+        const sep: Separator = comma >= 0 ? ',' : '.';
+        const single = text.indexOf(sep) === text.lastIndexOf(sep);
+        // One separator with three digits after it, and up to three before: thousands or a decimal.
+        if (single && grouped(text, sep)) return { text, open: sep };
+        // Several of the one separator can only be grouping (1,234,567). One with anything other
+        // than three digits after it, or with a 0 or four digits before, can only be a decimal point.
+        decimal = single ? sep : sep === ',' ? '.' : ',';
+    }
+    return Number.isNaN(numberWith(text, decimal)) ? { text } : { text, decimal };
+}
+
+/** A number the paste leaves open: its table, and the number as it was pasted. */
+export interface AmbiguousNumber {
+    table: string;
+    text: string;
+}
+
+export interface ParsedUsage {
+    rows: UsageRow[];
+    skipped: number;
+    /**
+     * Numbers such as "1,234" in a paste that never shows which of the comma and the dot is its
+     * decimal point. They are read as thousands (1234), and the estimator says so under the box.
+     */
+    ambiguous: AmbiguousNumber[];
+}
 
 /**
- * Reads the Usage query output pasted as TSV (Log Analytics copy), CSV (export) or space-separated
- * text. `tables` is the tables reference by lower-case name, which says what each table is.
+ * Reads the Usage query output pasted as TSV (Log Analytics copy), CSV with commas or semicolons
+ * (export) or space-separated text. `tables` is the tables reference by lower-case name, which says
+ * what each table is.
+ *
+ * Numbers may use a comma as the decimal point, as German and French locales show them. A number
+ * with both separators has the last one as its decimal point: "1,234.5" and "1.234,5" are both
+ * 1234.5. For the rest, the paste is read as a whole, since the query rounds to three decimals and
+ * so "1,234" alone could be either: if any number can only be using a decimal comma ("3,8"), every
+ * comma in the paste is a decimal point, and a dot before exactly three digits groups thousands
+ * unless a number such as "46.5" shows the paste uses decimal dots too. With no decimal comma
+ * anywhere, "1,234" is read as thousands, and reported as ambiguous unless a decimal dot elsewhere
+ * settles it.
  */
-export function parseUsage(text: string, tables: Map<string, SecurityTable>): { rows: UsageRow[]; skipped: number } {
+export function parseUsage(text: string, tables: Map<string, SecurityTable>): ParsedUsage {
     const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
-    if (!lines.length) return { rows: [], skipped: 0 };
-    const delimiter: string | RegExp = lines.some((l) => l.includes('\t')) ? '\t' : lines.some((l) => l.includes(',')) ? ',' : /\s+/;
+    if (!lines.length) return { rows: [], skipped: 0, ambiguous: [] };
+    const delimiter = delimiterOf(lines);
 
     let nameCol = 0;
     let gbCol = -1;
@@ -108,30 +192,44 @@ export function parseUsage(text: string, tables: Map<string, SecurityTable>): { 
         start = 1;
     }
 
-    const merged = new Map<string, UsageRow>();
-    let skipped = 0;
-    for (const line of lines.slice(start)) {
+    const isNumber = (cell: string) => {
+        const n = pastedNumber(cell);
+        return !Number.isNaN(numberWith(n.text, n.decimal ?? n.open ?? '.'));
+    };
+    const read = lines.slice(start).map((line) => {
         const cells = splitLine(line, delimiter).map((c) => c.replace(/^"|"$/g, ''));
-        const name = cells[nameCol];
-        let gb = gbCol >= 0 ? toNumber(cells[gbCol] ?? '') : NaN;
-        if (gbCol < 0) {
-            const firstNumber = cells.find((c, i) => i !== nameCol && !Number.isNaN(toNumber(c)) && c !== '');
-            gb = firstNumber === undefined ? NaN : toNumber(firstNumber);
-        }
-        let billable: boolean | null = null;
+        const gbCell = gbCol >= 0 ? cells[gbCol] : cells.find((c, i) => i !== nameCol && isNumber(c));
         const billCell = billCol >= 0 ? cells[billCol] : cells.find((c) => /^(true|false)$/i.test(c));
-        if (billCell && /^(true|false)$/i.test(billCell)) billable = billCell.toLowerCase() === 'true';
+        const billable = billCell && /^(true|false)$/i.test(billCell) ? billCell.toLowerCase() === 'true' : null;
+        return { name: cells[nameCol], number: pastedNumber(gbCell ?? ''), billable };
+    });
+
+    // The paste decides, not the cell: one decimal comma anywhere makes every comma a decimal point.
+    const decimalComma = read.some((r) => r.number.decimal === ',');
+    const decimalDot = read.some((r) => r.number.decimal === '.');
+    const valueOf = (n: PastedNumber) => {
+        if (n.open === ',') return numberWith(n.text, decimalComma ? ',' : '.');
+        if (n.open === '.') return numberWith(n.text, decimalComma && !decimalDot ? ',' : '.');
+        return numberWith(n.text, n.decimal ?? '.');
+    };
+
+    const merged = new Map<string, UsageRow>();
+    const ambiguous: AmbiguousNumber[] = [];
+    let skipped = 0;
+    for (const { name, number, billable } of read) {
+        const gb = valueOf(number);
         if (!name || Number.isNaN(gb) || gb < 0 || !/^[A-Za-z][\w.]*$/.test(name)) {
             skipped++;
             continue;
         }
+        if (number.open === ',' && !decimalComma && !decimalDot) ambiguous.push({ table: name, text: number.text });
         const key = name.toLowerCase();
         const row = merged.get(key) ?? { table: name, billableGb: 0, freeGb: 0, known: tables.get(key) };
         if (billable === false) row.freeGb += gb;
         else row.billableGb += gb;
         merged.set(key, row);
     }
-    return { rows: [...merged.values()], skipped };
+    return { rows: [...merged.values()], skipped, ambiguous };
 }
 
 // ---------------------------------------------------------------- costing
@@ -197,8 +295,9 @@ export interface EstimateSettings {
     /** Under ISOC, keep streaming the native Defender tables to the workspace for retention past what is included. */
     keepDefenderStreaming: boolean;
     /**
-     * Assume what Microsoft has indicated but its ISOC documentation does not yet say: data sources
-     * that are free in Sentinel stay free, and the Defender for Servers Plan 2 grant still applies.
+     * Assume what Microsoft has indicated but its ISOC documentation does not yet say: the data
+     * sources that are free in Sentinel and that it does not name as included (SecurityAlert,
+     * SecurityIncident and the rest) stay free, and the Defender for Servers Plan 2 grant still applies.
      */
     assumeFreeAndServersGrant: boolean;
 }
@@ -223,6 +322,9 @@ function isocOf(r: UsageRow): IsocRowTreatment {
 /** The GB a day that ISOC bills for one row, at the low and the high end, and whether at the retention price. */
 function isocBilled(r: UsageRow, isoc: IsocRowTreatment, p2Overflow: number, s: EstimateSettings) {
     const gb = r.billableGb + r.freeGb;
+    // Azure Activity and Office 365 Activity data is included too, in the workspace it already lands
+    // in: there is nothing to stream, so nothing to bill either way.
+    if (isoc === '90 days included' && r.known?.home === 'Log Analytics') return { low: 0, high: 0, streamed: false };
     if (NATIVE_DEFENDER.has(isoc)) {
         // Included in Defender: it costs something only when it is still streamed to the workspace.
         const streamed = s.keepDefenderStreaming ? gb : 0;

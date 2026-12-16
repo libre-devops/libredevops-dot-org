@@ -48,7 +48,9 @@ const row = (est, table) => est.results.find((r) => r.table === table);
 //                               ThreatIntelIndicators 0.7)
 //   Unknown               4.5  (FirewallLogs_CL)
 //   Free                  2.2  (OfficeActivity 1.6, AzureActivity 0.3, SecurityAlert 0.2,
-//                               SecurityIncident 0.1)
+//                               SecurityIncident 0.1). Under ISOC the first two, 1.9 GB, are
+//                               documented as included; the other two, 0.3 GB, are only expected
+//                               to stay free.
 // With 3,000 users the E5/E7 pool is 15 GB, so 92.6 GB overflows; with 250 machines the Servers P2
 // pool is 125 GB, so SecurityEvent is covered. Billed today: 92.6 + 53.1 + 4.5 = 150.2 GB.
 // Under ISOC the Defender tables cost nothing and the E5/E7 grant is gone, so what is billed is
@@ -93,7 +95,10 @@ test('what each kind of table costs under ISOC', () => {
     assert.deepEqual(cost('DeviceNetworkEvents'), ['90 days included', 0]);
     assert.deepEqual(cost('DeviceInfo'), ['90 days by workload', 0]);
     assert.deepEqual(cost('ThreatIntelIndicators'), ['Free (threat intel)', 0]);
-    assert.deepEqual(cost('OfficeActivity'), ['Expected free', 0]);
+    assert.deepEqual(cost('OfficeActivity'), ['90 days included', 0]);
+    assert.deepEqual(cost('AzureActivity'), ['90 days included', 0]);
+    assert.deepEqual(cost('SecurityAlert'), ['Expected free', 0]);
+    assert.deepEqual(cost('SecurityIncident'), ['Expected free', 0]);
     assert.deepEqual(cost('SecurityEvent'), ['Expected Servers P2 grant', 0]);
     assert.equal(row(est, 'SigninLogs').isoc, 'Billed'); // the E5/E7 grant does not apply under ISOC
     close(row(est, 'SigninLogs').isocLow, 9.12, 'SigninLogs'); // 3.8 x 2.40
@@ -145,18 +150,34 @@ test('the Servers P2 grant is pooled, and only its overflow is billed, today and
 test('with the assumption off, the free and granted data is a range', () => {
     const est = estimate(EXAMPLE, settings('eastus', { assumeFreeAndServersGrant: false }));
     close(est.isocLow, 182.4, 'low end'); // as assumed: 76.0 x 2.40
-    // The high end bills SecurityEvent and the free sources too: (76.0 + 46.5 + 2.2) x 2.40.
-    close(est.isocHighGb, 124.7, 'high end GB');
-    close(est.isocHigh, 299.28, 'high end');
-    assert.deepEqual([row(est, 'OfficeActivity').isocLow, row(est, 'SecurityEvent').isocLow], [0, 0]);
-    close(row(est, 'OfficeActivity').isocHigh, 3.84, 'OfficeActivity high end'); // 1.6 x 2.40
+    // The high end bills SecurityEvent, SecurityAlert and SecurityIncident too:
+    // 76.0 + 46.5 + 0.2 + 0.1 = 122.8 GB, x 2.40.
+    close(est.isocHighGb, 122.8, 'high end GB');
+    close(est.isocHigh, 294.72, 'high end');
+    assert.deepEqual([row(est, 'SecurityAlert').isocLow, row(est, 'SecurityEvent').isocLow], [0, 0]);
+    close(row(est, 'SecurityAlert').isocHigh, 0.48, 'SecurityAlert high end'); // 0.2 x 2.40
     close(row(est, 'SecurityEvent').isocHigh, 111.6, 'SecurityEvent high end'); // 46.5 x 2.40
+});
+
+test('Azure Activity and Office 365 Activity data is included, whatever is assumed or streamed', () => {
+    for (const changes of [{}, { assumeFreeAndServersGrant: false }, { keepDefenderStreaming: true }]) {
+        const est = estimate(EXAMPLE, settings('eastus', changes));
+        for (const table of ['AzureActivity', 'OfficeActivity']) {
+            const r = row(est, table);
+            assert.deepEqual([r.isoc, r.isocLow, r.isocHigh, r.streamed], ['90 days included', 0, 0, false], table);
+        }
+    }
+    // UK South with the assumption off: the low end is 76.0 x 2.88 = 218.88 and the high end
+    // 122.8 x 2.88 = 353.664, where it was 124.7 x 2.88 = 359.136 while the 1.9 GB was billed.
+    const uk = estimate(EXAMPLE, settings('uksouth', { assumeFreeAndServersGrant: false }));
+    close(uk.isocLow, 218.88, 'UK South low end');
+    close(uk.isocHigh, 353.664, 'UK South high end');
 });
 
 test('with the assumption off, the low end still bills what overflows the Servers P2 grant', () => {
     const est = estimate(EXAMPLE, settings('eastus', { machines: 50, assumeFreeAndServersGrant: false }));
     close(est.isocLow, 234, 'low end'); // (76.0 + 21.5) x 2.40
-    close(est.isocHigh, 299.28, 'high end'); // the grant not applying at all: 124.7 x 2.40
+    close(est.isocHigh, 294.72, 'high end'); // the grant not applying at all: 122.8 x 2.40
 });
 
 test('Defender tables kept streaming are billed at the extended retention price', () => {
@@ -221,4 +242,107 @@ test('pasted results are read as tabs, commas or plain columns', () => {
     assert.deepEqual(plain.rows.map((r) => [r.table, r.billableGb]), [['Syslog', 1.5]]);
     assert.equal(plain.skipped, 1);
     assert.equal(tabs.rows[0].known.table, 'Syslog');
+});
+
+// ---------------------------------------------------------------- numbers as pasted
+
+/** What a paste was read as: each table with its billable and free GB a day. */
+const read = (text) => parseUsage(text, TABLES).rows.map((r) => [r.table, r.billableGb, r.freeGb]);
+/** The tables a paste was flagged for, with the number as pasted. */
+const flagged = (text) => parseUsage(text, TABLES).ambiguous.map((a) => [a.table, a.text]);
+
+test('a decimal comma in quoted CSV is a decimal point, not a thousands separator', () => {
+    // The report: de-DE and fr-FR show 3.8 as "3,8", which used to be read as 38.
+    assert.deepEqual(read('"SigninLogs","True","3,8"'), [['SigninLogs', 3.8, 0]]);
+    assert.deepEqual(flagged('"SigninLogs","True","3,8"'), []);
+    assert.deepEqual(read('"DataType","IsBillable","GBPerDay"\n"SigninLogs","True","3,8"\n"Syslog","True","12,35"'),
+        [['SigninLogs', 3.8, 0], ['Syslog', 12.35, 0]]);
+});
+
+test('tab-separated results take a dot or a comma as the decimal point', () => {
+    assert.deepEqual(read('DataType\tIsBillable\tGBPerDay\nSecurityEvent\ttrue\t46.5\nSigninLogs\ttrue\t3.8'),
+        [['SecurityEvent', 46.5, 0], ['SigninLogs', 3.8, 0]]);
+    assert.deepEqual(read('DataType\tIsBillable\tGBPerDay\nSecurityEvent\ttrue\t46,5\nSigninLogs\ttrue\t3,8'),
+        [['SecurityEvent', 46.5, 0], ['SigninLogs', 3.8, 0]]);
+});
+
+test('semicolon-separated CSV is read, quoted or not, with decimal commas', () => {
+    assert.deepEqual(read('DataType;IsBillable;GBPerDay\nSigninLogs;True;3,8\nOfficeActivity;False;1,6'),
+        [['SigninLogs', 3.8, 0], ['OfficeActivity', 0, 1.6]]);
+    assert.deepEqual(read('"DataType";"IsBillable";"GBPerDay"\n"SigninLogs";"True";"3,8"\n"Syslog";"True";"1.234,5"'),
+        [['SigninLogs', 3.8, 0], ['Syslog', 1234.5, 0]]);
+    assert.deepEqual(read('SigninLogs;true;3.8'), [['SigninLogs', 3.8, 0]]);
+});
+
+test('True, False, true and false all say whether a row is billable', () => {
+    // Syslog is 1 + 4 = 5 billable and 2 + 8 = 10 free.
+    assert.deepEqual(read('DataType\tIsBillable\tGBPerDay\nSyslog\tTrue\t1\nSyslog\tFalse\t2\nSyslog\ttrue\t4\nSyslog\tfalse\t8'),
+        [['Syslog', 5, 10]]);
+    assert.deepEqual(read('"Syslog","True","1"\n"AuditLogs","False","2"\n"SigninLogs","true","4"\n"Heartbeat","false","8"'),
+        [['Syslog', 1, 0], ['AuditLogs', 0, 2], ['SigninLogs', 4, 0], ['Heartbeat', 0, 8]]);
+});
+
+test('with a comma and a dot, the last one is the decimal point', () => {
+    assert.deepEqual(read('"Syslog","true","1,234.5"'), [['Syslog', 1234.5, 0]]);
+    assert.deepEqual(read('"Syslog","true","1.234,5"'), [['Syslog', 1234.5, 0]]);
+    assert.deepEqual(read('Syslog\ttrue\t1,234,567.25'), [['Syslog', 1234567.25, 0]]);
+    assert.deepEqual(read('Syslog\ttrue\t1.234.567,25'), [['Syslog', 1234567.25, 0]]);
+    assert.deepEqual(flagged('"Syslog","true","1,234.5"\n"AuditLogs","true","1.234,5"'), []);
+});
+
+test('a space grouping thousands, as fr-FR writes them, is dropped', () => {
+    // French groups with a narrow no-break space (U+202F), or a no-break space (U+00A0) in older exports.
+    assert.deepEqual(read('Syslog\ttrue\t1\u202F234,5\nAuditLogs\ttrue\t2\u00A0500'), [['Syslog', 1234.5, 0], ['AuditLogs', 2500, 0]]);
+});
+
+test('one decimal comma makes every comma in the paste a decimal point', () => {
+    // "1,234" alone could be 1234 or 1.234, but "3,8" can only be 3.8, and the paste has one locale.
+    const mixed = 'DataType\tIsBillable\tGBPerDay\nSigninLogs\ttrue\t3,8\nSyslog\ttrue\t1,234';
+    assert.deepEqual(read(mixed), [['SigninLogs', 3.8, 0], ['Syslog', 1.234, 0]]);
+    assert.deepEqual(flagged(mixed), []);
+    // It does not matter which row comes first.
+    assert.deepEqual(read('Syslog\ttrue\t1,234\nSigninLogs\ttrue\t3,8'), [['Syslog', 1.234, 0], ['SigninLogs', 3.8, 0]]);
+    // A comma after a 0, or after more than three digits, cannot be grouping thousands either.
+    assert.deepEqual(read('AuditLogs\ttrue\t0,812\nSyslog\ttrue\t1,234'), [['AuditLogs', 0.812, 0], ['Syslog', 1.234, 0]]);
+    assert.deepEqual(read('SecurityEvent\ttrue\t1234,567\nSyslog\ttrue\t1,234'), [['SecurityEvent', 1234.567, 0], ['Syslog', 1.234, 0]]);
+});
+
+test('in a paste with decimal commas, a dot before three digits groups thousands', () => {
+    // As de-DE shows 1234 and 3.8: "1.234" and "3,8".
+    assert.deepEqual(read('SecurityEvent\ttrue\t1.234\nSigninLogs\ttrue\t3,8'), [['SecurityEvent', 1234, 0], ['SigninLogs', 3.8, 0]]);
+    // Unless the paste shows decimal dots as well: then a dot stays a decimal point.
+    assert.deepEqual(read('SecurityEvent\ttrue\t1.234\nSigninLogs\ttrue\t3,8\nSyslog\ttrue\t46.5'),
+        [['SecurityEvent', 1.234, 0], ['SigninLogs', 3.8, 0], ['Syslog', 46.5, 0]]);
+    // With no comma anywhere, a dot is the decimal point: this is what the query returns.
+    assert.deepEqual(read('SecurityEvent\ttrue\t1.234\nSyslog\ttrue\t12.345'), [['SecurityEvent', 1.234, 0], ['Syslog', 12.345, 0]]);
+    assert.deepEqual(flagged('SecurityEvent\ttrue\t1.234\nSyslog\ttrue\t12.345'), []);
+});
+
+test('a paste whose only commas come before exactly three digits is read as thousands, and flagged', () => {
+    const paste = 'DataType\tIsBillable\tGBPerDay\nSecurityEvent\ttrue\t1,234\nSyslog\ttrue\t12\nAuditLogs\tfalse\t2,500';
+    assert.deepEqual(read(paste), [['SecurityEvent', 1234, 0], ['Syslog', 12, 0], ['AuditLogs', 0, 2500]]);
+    assert.deepEqual(flagged(paste), [['SecurityEvent', '1,234'], ['AuditLogs', '2,500']]);
+    assert.deepEqual(flagged('"SecurityEvent","True","1,234"'), [['SecurityEvent', '1,234']]);
+    // A decimal dot elsewhere settles it: the paste writes decimals with a dot, so the comma groups.
+    const settled = 'SecurityEvent\ttrue\t1,234\nSyslog\ttrue\t46.5';
+    assert.deepEqual(read(settled), [['SecurityEvent', 1234, 0], ['Syslog', 46.5, 0]]);
+    assert.deepEqual(flagged(settled), []);
+    // Several commas can only be grouping, so there is nothing to flag.
+    assert.deepEqual(read('SecurityEvent\ttrue\t1,234,567'), [['SecurityEvent', 1234567, 0]]);
+    assert.deepEqual(flagged('SecurityEvent\ttrue\t1,234,567'), []);
+});
+
+test('plain columns keep a comma inside a number', () => {
+    assert.deepEqual(read('SigninLogs true 3,8\nSyslog false 12,35'), [['SigninLogs', 3.8, 0], ['Syslog', 0, 12.35]]);
+    assert.deepEqual(read('Syslog true 1,234.5'), [['Syslog', 1234.5, 0]]);
+});
+
+test('a line with no number, or with one that is not a number, is skipped', () => {
+    const parsed = parseUsage('DataType\tIsBillable\tGBPerDay\nSyslog\ttrue\t\nAuditLogs\ttrue\t1,2,3\nSigninLogs\ttrue\t3.8', TABLES);
+    assert.deepEqual(parsed.rows.map((r) => [r.table, r.billableGb]), [['SigninLogs', 3.8]]);
+    assert.equal(parsed.skipped, 2);
+});
+
+test('the example has nothing to flag', () => {
+    assert.deepEqual(parseUsage(EXAMPLE_USAGE, TABLES).ambiguous, []);
 });

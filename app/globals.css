@@ -2218,6 +2218,16 @@ html:not(.light) .brand-icon--invert {
   margin-top: 0.6rem;
 }
 
+.isoc-est-step > .isoc-est-warning {
+  margin: 0.6rem 0 0 !important;
+  padding: 0.5rem 0.75rem;
+  border-radius: 8px;
+  border: 1px solid rgba(210, 153, 34, 0.55);
+  background: rgba(210, 153, 34, 0.1);
+  font-size: 0.8rem;
+  color: var(--text-primary);
+}
+
 .isoc-est-checks {
   display: flex;
   flex-direction: column;
