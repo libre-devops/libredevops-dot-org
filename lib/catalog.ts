@@ -427,6 +427,18 @@ export const PROJECTS: Project[] = [
         badge: 'Experimental',
     },
     {
+        title: 'My SOC Shift',
+        description: "A Windows app in C# on .NET 10 that runs a SOC analyst's daily checks as runbooks, in one window: PIM, Defender XDR incidents and hunts, Entra users, Conditional Access and Jira. It signs in as you, and reads unless you choose to change something. An experiment and a proof of concept, finished and released: download it from Releases and give it a try. A Microsoft Store listing is on its way.",
+        icon: 'windows',
+        language: 'C#',
+        repo: 'https://github.com/libre-devops/my-soc-shift',
+        links: [
+            { label: 'Releases', href: 'https://github.com/libre-devops/my-soc-shift/releases' },
+            { label: 'Privacy', href: 'https://github.com/libre-devops/my-soc-shift/blob/main/PRIVACY.md' },
+        ],
+        badge: 'Experimental',
+    },
+    {
         title: 'libredevops.org',
         description: 'This site: Next.js and Nextra, statically exported to GitHub Pages, with Pagefind search. Corrections and new pages are welcome as pull requests.',
         icon: 'github',
