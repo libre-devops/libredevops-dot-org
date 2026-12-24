@@ -2012,6 +2012,11 @@ tfpolicy test --policies=policies --tests=tests
 Invoke-LdoTfPolicyCheck -PolicyPath policies -TestPath tests
 ```
 
+```bash
+# The same without PowerShell
+ldo terraform policy check policies --tests tests
+```
+
 > **See also:** [Terraform Policy Standards](/docs/documents/terraform-policy-standards) for how to write them, and why a passing test is not enough.
 
 ---
