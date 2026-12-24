@@ -64,6 +64,7 @@ The command line never sees a plan. `terraform plan` does have a `-policies` fla
 | `tfpolicy` | Validates policies and runs their tests | 0.5.0. `brew install hashicorp/tap/tfpolicy`, or a zip from [releases.hashicorp.com](https://releases.hashicorp.com/tfpolicy/) checked against its SHA-256 sums. There is no build for Windows on Arm |
 | `terraform` | Formats the files | 1.17+ |
 | [LibreDevOpsHelpers](https://www.powershellgallery.com/packages/LibreDevOpsHelpers) | `Invoke-LdoTfPolicyCheck` runs every check on this page | 3.8.0+, PowerShell 7 |
+| [`ldo`](https://github.com/libre-devops/ldo-cli) or [`ldo-go`](https://github.com/libre-devops/ldo-go-cli) | `ldo terraform policy check` runs the same checks without PowerShell | 0.21.0+, in Python or Go |
 | [`libre-devops/terraform-azure/policy`](https://github.com/libre-devops/terraform-azure) | The same checks as a GitHub action | v1.1.0+ |
 
 > **Rule:** Fix the `tfpolicy` version in CI and move it on by hand. A new release can change what a policy means: read its notes and run every test before you do.
@@ -412,7 +413,7 @@ When one policy always fails with another, such as 30 days as a mandatory floor 
 
 ## The Rules tfpolicy Does Not Check
 
-`Invoke-LdoTfPolicyLint` reads the files and fails on these. Leave one out by name (`-ExcludeRule`) when there is a reason, and write the reason beside it.
+`Invoke-LdoTfPolicyLint` and `ldo terraform policy lint` read the files and fail on these. Leave one out by name (`-ExcludeRule`, `--exclude`) when there is a reason, and write the reason beside it.
 
 | Rule | What it asks for |
 |:--|:--|
@@ -435,6 +436,21 @@ When one policy always fails with another, such as 30 days as a mandatory floor 
 ## CI/CD
 
 No check needs credentials, so they can all run on every pull request. The runner has to reach the provider registry, which `tfpolicy` asks for the schemas each time.
+
+A runner that cannot reach the registry needs a mirror. `tfpolicy` follows `provider_installation` in Terraform's own CLI configuration, so a mirror that Terraform already uses works here too, with one catch: `tfpolicy` reads the index files beside the packages. `terraform providers mirror` writes them. A plugin cache, or a folder of unpacked providers, has none, and ends in `Could not acquire provider schema`.
+
+```bash
+terraform providers mirror /opt/terraform/providers   # In a folder whose required_providers name what the policies read
+```
+
+```hcl
+# ~/.terraformrc, or the file TF_CLI_CONFIG_FILE names
+provider_installation {
+  filesystem_mirror {
+    path = "/opt/terraform/providers"
+  }
+}
+```
 
 ```yaml
 name: Policy
@@ -473,6 +489,13 @@ Install-Module LibreDevOpsHelpers -Scope CurrentUser
 Install-LdoTfPolicy -Version 0.5.0          # Checks the download against its SHA-256 sum
 Invoke-LdoTfPolicyCheck -PolicyPath policies -TestPath tests
 Format-LdoTfPolicy -PolicyPath policies -TestPath tests      # Fixes the format in place
+```
+
+Or with `ldo` or `ldo-go`, which take the same commands and need `tfpolicy` and `terraform` on the PATH:
+
+```bash
+ldo terraform policy check policies --tests tests
+ldo terraform policy fmt policies --tests tests      # Fixes the format in place
 ```
 
 > **Rule:** The policy checks fail the build. A policy may be advisory about your infrastructure, but its tests are never advisory about the policy.
@@ -527,6 +550,7 @@ How many policy sets an organisation can have, and whether a set can follow a re
 - [VCS setup for Terraform policy](https://developer.hashicorp.com/terraform/cloud-docs/policy-enforcement/manage-policy-sets/vcs/terraform-policy-vcs) - connect a repository to a policy set
 - [Policy enforcement levels](https://developer.hashicorp.com/terraform/cloud-docs/policy-enforcement/manage-policy-sets#policy-enforcement-levels) - who can override what
 - [LibreDevOpsHelpers](https://github.com/libre-devops/powershell-helpers) - the functions named on this page
+- [ldo](https://github.com/libre-devops/ldo-cli) and [ldo-go](https://github.com/libre-devops/ldo-go-cli) - the same checks as commands
 - [terraform-azure](https://github.com/libre-devops/terraform-azure) - the GitHub action
 - [terraform-rego-policies](https://github.com/libre-devops/terraform-rego-policies) - Conftest policies for the plan, in any pipeline
 - [Terraform Standards](/docs/documents/terraform-standards) - the modules these policies describe
