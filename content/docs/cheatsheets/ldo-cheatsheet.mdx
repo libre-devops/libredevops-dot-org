@@ -14,7 +14,7 @@ Where they overlap (JSON and YAML checks, detection-rule checks, Logic App check
 
 > **Source of truth:** the GitHub repositories - [libre-devops/ldo-cli](https://github.com/libre-devops/ldo-cli) (docs under `docs/`) and [libre-devops/powershell-helpers](https://github.com/libre-devops/powershell-helpers) (`Get-Help <Command> -Full` for every function). This page is a field guide to what they are useful for; when the two disagree, the repo wins.
 >
-> **Versions:** `ldo` 0.21.0 (PyPI `libre-devops-helpers`, Python 3.11+) · `LibreDevOpsHelpers` 3.8.1 (PowerShell Gallery, PowerShell 7.2+)
+> **Versions:** `ldo` 0.21.1 (PyPI `libre-devops-helpers`, Python 3.11+) · `LibreDevOpsHelpers` 3.8.1 (PowerShell Gallery, PowerShell 7.2+)
 >
 > **Last reviewed:** December 2026
 
@@ -45,7 +45,7 @@ pipx install libre-devops-helpers        # the same, with pipx
 uv tool upgrade libre-devops-helpers     # later, to the newest release
 
 # Pin a release straight from GitHub (CI, reproducible builds)
-uv tool install git+https://github.com/libre-devops/ldo-cli@v0.21.0
+uv tool install git+https://github.com/libre-devops/ldo-cli@v0.21.1
 
 # Or the container image, which carries the Azure CLI
 podman run --rm -it ghcr.io/libre-devops/ldo-cli:latest --help
