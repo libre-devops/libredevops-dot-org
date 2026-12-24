@@ -1,0 +1,533 @@
+---
+title: Terraform Policy Standards
+description: Standards for writing, testing and rolling out Terraform policy with tfpolicy - repository layout, provider ranges, conditions that fail on null, azapi and Microsoft Graph bodies, tests that prove every rule, the checks tfpolicy leaves to you, CI/CD and policy sets. Targets tfpolicy 0.5 and Terraform 1.17+.
+---
+
+import { AiExport } from '@/components/ai-export'
+
+# Terraform Policy Standards
+
+An opinionated set of standards for writing Terraform policies that catch what they say they catch. Terraform policy is HashiCorp's policy language for Terraform: HCL files that say what a resource, module or provider has to look like, tested with the `tfpolicy` command line and enforced by HCP Terraform or Terraform Enterprise. This page covers where policies run, how to write and test them, the checks `tfpolicy` leaves to you, and how to bring them in without breaking anybody's pipeline.
+
+> **Scope:** tfpolicy 0.5 and Terraform 1.17+, with the `azurerm` 5, `azapi`, `azuread` and `msgraph` providers. The language is young and still changes between releases. The behaviour described here is that of tfpolicy 0.5.0; check it again when you upgrade.
+>
+> **Grounding:** [Terraform policy](https://developer.hashicorp.com/terraform/policy) · [Writing policies](https://developer.hashicorp.com/terraform/policy/write) · [HCP Terraform policy enforcement](https://developer.hashicorp.com/terraform/cloud-docs/policy-enforcement) · [Terraform Standards](/docs/documents/terraform-standards).
+
+---
+
+<AiExport topic="terraform-policy" />
+
+## Why standards?
+
+`tfpolicy` is quiet about most mistakes. A policy that can never fail, a test that never ran and a folder with nothing in it all end with exit code 0. A security policy that does nothing is worse than none, because people stop looking. So everything here serves one question: would this policy fail if the thing it guards against happened?
+
+- A condition asks for the good value, so a missing value fails instead of passing
+- Every condition has a test that breaks without it
+- Attribute names are checked against the provider's schema, not hidden behind `core::try`
+- A new policy warns first and stops runs later
+
+> **Rule:** A policy is finished when a test fails without it. `tfpolicy test` cannot tell you that, so check it separately (see [Prove every condition](#prove-every-condition)).
+
+---
+
+## Where a Policy Runs
+
+| Step | What it judges | What it needs |
+|:--|:--|:--|
+| `tfpolicy validate` | The policies: syntax, types, and the attributes they read against the provider's schema, at the lowest and the highest version you allow | The provider registry; no credentials |
+| `tfpolicy test` | The policies, against resources you write by hand (mocks) | The same |
+| A run in HCP Terraform or Terraform Enterprise, with the folder in a policy set | The real plan | Terraform 1.17+, and agents 1.28.10+ if you run your own |
+
+The command line never sees a plan. `terraform plan` does have a `-policies` flag, but it only works with an HCP Terraform organisation that includes Terraform policy. Without one, `terraform plan -policies=policies` reports an error and still exits 0, and `terraform apply -auto-approve -policies=policies` goes on to create the resources. Only `terraform init -policies=policies` stops with exit code 1.
+
+> **Rule:** Never use `terraform plan -policies` on its own as a gate in a pipeline. If you do use the flag, give it to `terraform init` first, so that the job stops when the policies cannot be judged.
+
+### Which tool for which rule
+
+| The rule | Where it goes |
+|:--|:--|
+| This input is wrong, whoever calls the module | A `validation` block on the variable |
+| This must hold once everything is applied | A `check` block or a `postcondition` |
+| This setting is known to be bad | Trivy in CI |
+| Our own rule on the plan, in any pipeline | Conftest, for example with [terraform-rego-policies](https://github.com/libre-devops/terraform-rego-policies) |
+| Our own rule on the plan, in HCP Terraform | Terraform policy |
+| This must hold however the resource was made | Azure Policy |
+
+> **Rule:** Terraform policy adds to Azure Policy and does not replace it. It sees only what goes through Terraform in a workspace with the policy set attached.
+
+---
+
+## Tooling & Versions
+
+| Tool | Purpose | Notes |
+|:--|:--|:--|
+| `tfpolicy` | Validates policies and runs their tests | 0.5.0. `brew install hashicorp/tap/tfpolicy`, or a zip from [releases.hashicorp.com](https://releases.hashicorp.com/tfpolicy/) checked against its SHA-256 sums. There is no build for Windows on Arm |
+| `terraform` | Formats the files | 1.17+ |
+| [LibreDevOpsHelpers](https://www.powershellgallery.com/packages/LibreDevOpsHelpers) | `Invoke-LdoTfPolicyCheck` runs every check on this page | 3.8.0+, PowerShell 7 |
+| [`libre-devops/terraform-azure/policy`](https://github.com/libre-devops/terraform-azure) | The same checks as a GitHub action | v1.1.0+ |
+
+> **Rule:** Fix the `tfpolicy` version in CI and move it on by hand. A new release can change what a policy means: read its notes and run every test before you do.
+
+`tfpolicy` comes under HashiCorp's own licence agreement, not an open source one. Download it where you need it, and do not put it in an image you publish.
+
+---
+
+## Repository Layout
+
+```
+terraform-azurerm-storage-account/
+├── policies/
+│   └── storage_account.policy.hcl
+├── tests/
+│   ├── storage_account.policytest.hcl
+│   └── defaults.tftest.hcl          # terraform test, side by side
+└── README.md                        # lists every policy
+```
+
+- **`policies/` is flat.** `tfpolicy` does not look in subfolders, and says nothing about the files it leaves out.
+- **One subject per file**, named in snake_case, with a test file of the same name. In a module, name it after the repository without `terraform-` and `azurerm-` (`storage_account`, `azapi_storage_account`), so that the files of several modules can sit in one folder.
+- **The endings are exact**: `.policy.hcl` and `.policytest.hcl`, in lower case. A file called `storage.policytests.hcl` is skipped without a word.
+- **`tests/` can be shared with `terraform test`.** Each tool ignores the other's files, and so do `terraform fmt`, `terraform validate`, tflint, Trivy and terraform-docs.
+
+### A folder is one scope
+
+Every file in a folder shares its inputs, its file-level locals and its provider versions. Two files that declare the same input, the same file-level local, or the same type and label stop the run with an error. Policies copied from several modules end up in one folder, the one the policy set reads, so names have to be unique across all of them.
+
+> **Rule:** Keep locals inside the policy that uses them, and make each label unique for its resource type. Policies that others will copy, such as those in a module, declare no inputs and no file-level locals, so they can sit beside anybody else's.
+
+---
+
+## Writing Policies
+
+One file, start to finish:
+
+```hcl
+# policies/storage_account.policy.hcl
+policy {
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = ">= 5.5.0, < 6.0.0"
+    }
+  }
+}
+
+resource_policy "azurerm_storage_account" "https_only" {
+  enforcement_level = "advisory"
+
+  enforce {
+    condition     = attrs.https_traffic_only_enabled == true
+    error_message = "Set https_traffic_only_enabled to true, so that the account refuses plain HTTP."
+  }
+}
+
+resource_policy "azurerm_storage_account" "network_denied_by_default" {
+  enforcement_level = "advisory"
+
+  locals {
+    denied_by_rules   = core::anytrue([for rules in attrs.network_rules : rules.default_action == "Deny"])
+    public_access_off = attrs.public_network_access == "Disabled"
+  }
+
+  enforce {
+    # True as soon as one of them is, even while the plan does not know the other.
+    condition     = core::anytrue([local.public_access_off, local.denied_by_rules])
+    error_message = "Set default_action to Deny in network_rules, or set public_network_access to Disabled."
+  }
+}
+```
+
+### One requirement, one policy
+
+Name a policy after what it asks for (`https_only`, `shared_keys_off`), not after the resource. With one requirement each, a team can raise, drop or exempt one policy without touching the rest, and a failure names the thing that is wrong.
+
+### Say the level
+
+| Level | When it fails |
+|:--|:--|
+| `advisory` | The run warns and goes on |
+| `mandatory_overridable` | The run stops, and somebody with permission can let it through |
+| `mandatory` | The run stops. This is the default when you leave the level out |
+
+> **Rule:** Write `enforcement_level` on every policy, and start every new one as `advisory`. Left out, a policy is mandatory from its first day.
+
+### Give the provider a closed range
+
+`tfpolicy validate` checks the attributes a policy reads at the lowest and at the highest version of the range, so the range is a claim that gets tested: an attribute that arrived in 5.5.0 fails against `>= 5.0.0`.
+
+> **Rule:** Give each provider a source and a version with a floor and a ceiling (`>= 5.5.0, < 6.0.0`). In a module, use the module's own constraint. Write out `~> 5.5` as a range: `tfpolicy` warns about the short form.
+
+### Ask for the good value
+
+A resource that leaves a setting out may give the policy `null`. Compare with the value you want, and null fails. Compare with the value you fear, and null passes.
+
+```hcl
+# ✅ Fails on false and on null
+condition = attrs.https_traffic_only_enabled == true
+
+# ❌ Null passes, because null != false is true
+condition = attrs.https_traffic_only_enabled != false
+```
+
+### Guard with a conditional, not with `&&`
+
+`&&` and `||` always evaluate both sides, so a null check on the left does not protect the right. A conditional does. The same goes for filters.
+
+```hcl
+# ✅ The function runs only when there is a value
+condition = attrs.min_tls_version != null ? core::contains(["TLS1_2", "TLS1_3"], attrs.min_tls_version) : false
+
+# ❌ An error when the value is null: core::contains runs anyway
+condition = attrs.min_tls_version != null && core::contains(["TLS1_2", "TLS1_3"], attrs.min_tls_version)
+```
+
+### Read schema attributes directly
+
+`core::try` returns its fallback for any error, and a misspelt name is an error.
+
+```hcl
+# ❌ Misspelt, so it always takes the fallback, and an account on TLS 1.0 passes. validate says nothing
+condition = core::try(attrs.min_tls_versoin, "TLS1_2") == "TLS1_2"
+```
+
+Nor does `core::try` replace null: `core::try(attrs.network_rules, [])` is null when the attribute is null.
+
+> **Rule:** Use `core::try` only for values that have no schema, which means `azapi` and `msgraph` bodies, and give it a fallback that fails.
+
+### Treat nested blocks as lists
+
+An `azurerm` nested block is a list of objects, even when only one is allowed. Loop over it rather than index it, and mind the empty case:
+
+- `tfpolicy validate` does not check a name read from the variable of a `for`. `tfpolicy test` does, through the mock that carries it, so every nested name needs a test that reads it.
+- `core::anytrue([])` is false, so "at least one block says Deny" fails when there is no block. That is usually what you want.
+- `core::alltrue([])` is true, so "every rule is closed" passes when there are no rules. If there have to be some, say so in a second `enforce` block.
+- A list or set from the provider never equals a list you write out. Convert both sides: `core::toset(attrs.audiences) == core::toset(["api://AzureADTokenExchange"])`.
+
+### Use a filter for scope only
+
+A `filter` picks the resources a policy is about. It must not mention the setting being judged, or the bad ones are skipped rather than failed.
+
+```hcl
+# ✅ Which resources: key vaults, among everything azapi can create
+filter = core::startswith(core::lower(attrs.type), "microsoft.keyvault/vaults@")
+
+# ❌ An account with keys left on is skipped, not reported
+filter = attrs.shared_access_key_enabled == false
+```
+
+It is also the place to leave out what cannot have the setting, such as Cassandra accounts in a policy on continuous backup.
+
+### Write `azapi` and Microsoft Graph policies with more care
+
+The body of an `azapi_resource` or an `msgraph_resource` has no schema here, so nothing catches a property that is misspelt in the policy and in its mocks alike. Check each name, capital letters included, against the reference of the API.
+
+```hcl
+# policies/federated_credential.policy.hcl
+policy {
+  required_providers {
+    azapi = {
+      source  = "Azure/azapi"
+      version = ">= 2.12.0, < 3.0.0"
+    }
+  }
+}
+
+resource_policy "azapi_resource" "federated_credential_audience" {
+  enforcement_level = "advisory"
+
+  # Azure compares resource types without case.
+  filter = core::startswith(core::lower(attrs.type), "microsoft.managedidentity/userassignedidentities/federatedidentitycredentials@")
+
+  locals {
+    audiences = core::toset(core::try(attrs.body.properties.audiences, []))
+  }
+
+  enforce {
+    condition     = local.audiences == core::toset(["api://AzureADTokenExchange"])
+    error_message = "Set audiences to api://AzureADTokenExchange alone, so that a token issued for something else cannot be exchanged for this identity."
+  }
+}
+```
+
+- Filter `azapi` on `attrs.type` up to the `@`, in lower case, so that any API version matches.
+- Filter `msgraph` on the start of `attrs.url`, without its leading slash and in lower case.
+- Read one property at a time. `core::try(attrs.body.properties, null)` has no answer while any part of the body is unknown, such as the id of another new resource. To ask only whether something is there, compare inside: `core::try(attrs.body.properties.encryption != null, false)`.
+- In a loop over a list in the body, put each property of the item in a `core::try` of its own. The next item may not have it, and that is an error.
+- Test with a body that leaves the property out, as well as one that sets it wrong.
+
+### Judge what the configuration sets
+
+Some arguments are filled in by the provider when you leave them out, such as `network_rules` on a storage account. For a new resource, the plan does not know them yet, and HCP Terraform judges the policy after the apply, when the resource already exists. Neither `!= null` nor `core::try` helps, because the answer to both is unknown too.
+
+When a policy accepts either of two settings, or asks for both, one of them may be enough to settle it. `core::anytrue` and `core::alltrue` answer as soon as it does. `||`, `&&` and a conditional wait for everything they read.
+
+```hcl
+# ✅ Passes in the plan when public access is off, whatever the rules turn out to be
+condition = core::anytrue([local.public_access_off, local.denied_by_rules])
+
+# ❌ No answer in the plan while the rules are unknown
+condition = local.public_access_off || local.denied_by_rules
+```
+
+> **Rule:** Base a policy on arguments the configuration sets. Where it needs a computed one as well, combine the two with `core::anytrue` or `core::alltrue`.
+
+### Leave `operations` out
+
+By default a policy judges resources being created, updated and left as they are, but not those being deleted. So a new mandatory policy can stop a run over a resource nobody touched. That is the point of a standard that holds everywhere, and the reason to start as advisory.
+
+- List `["create", "update"]` only when existing resources are exempt on purpose.
+- A rule about deletion is a policy of its own, with `operations = ["delete"]`. It reads `prior_attrs`, because `attrs` is null by then.
+- Never write `operations = []`: it judges everything, deletions included.
+
+### Look up other resources from the parent
+
+`core::getresources(type, filter)` returns the other resources in the plan. To ask that every key vault has a diagnostic setting, write the policy on the vault and fail when the lookup finds nothing. Written on the diagnostic setting, it never runs for a vault without one.
+
+The id of a new resource is not known at plan, so a lookup by id is settled only after the first apply. Say so in a comment.
+
+### Give inputs a type, a description and a default
+
+- `tfpolicy validate` cannot be given values, so an input without a default fails it.
+- An environment variable with exactly the input's name replaces its default, on a laptop, in CI and in a workspace. `approved_storage_replication_types` is safe; `region` is not.
+- A misspelt `--input` name is ignored without a word, and the default is used.
+
+### Policies for modules and providers
+
+`module_policy` and `provider_policy` judge the source and version, and run when Terraform initialises, before anything is downloaded. Name a registry module in full, host included; the short form matches nothing and passes.
+
+```hcl
+# policies/module_versions.policy.hcl
+module_policy "registry.terraform.io/libre-devops/storage-account/azurerm" "shared_keys_off_by_default" {
+  enforcement_level = "advisory"
+
+  enforce {
+    condition     = meta.version != null ? core::semverconstraint(meta.version, ">= 5.2.0") : false
+    error_message = "Use version 5.2.0 or later, the first with shared keys off by default."
+  }
+}
+```
+
+### Write messages for the person who broke the rule
+
+They see the message in a run they did not expect to fail. Name the argument, say what to set, and say why in a few words. In a module, name the module's input as well when it is called something else, because that is what they can change. Where breaking the rule can be right, say when: "Ignore this if the account serves a public website."
+
+Do not put a value in the text with a template: if the value is null, the message is an error too. `core::valuetostring(attrs.min_tls_version)` prints `(null)` instead.
+
+> **Rule:** Every `enforce` block has an `error_message` that names the argument and the value to set. "Storage account is not compliant" sends people to read the policy.
+
+### Call nothing outside
+
+`tfpolicy validate` and `tfpolicy test` start any plugin a policy declares and make every `core::gethttprequest` call for real. Leave plugins, HTTP calls and data sources out of any policy that others will copy.
+
+---
+
+## Testing
+
+A test file holds resources written by hand, called mocks. `expect_failure = true` marks one that must break a policy.
+
+```hcl
+# tests/storage_account.policytest.hcl
+policytest {
+  targets = ["storage_account.policy.hcl"]
+}
+
+# What the module builds when only the required inputs are given.
+resource "azurerm_storage_account" "module_defaults" {
+  attrs = {
+    https_traffic_only_enabled = true
+    public_network_access      = "Enabled"
+    network_rules              = [{ default_action = "Deny" }]
+  }
+}
+
+# With public access off, no rules are needed.
+resource "azurerm_storage_account" "public_access_disabled" {
+  attrs = {
+    https_traffic_only_enabled = true
+    public_network_access      = "Disabled"
+    network_rules              = []
+  }
+}
+
+resource "azurerm_storage_account" "http_allowed" {
+  expect_failure = true
+  attrs = {
+    https_traffic_only_enabled = false
+    public_network_access      = "Enabled"
+    network_rules              = [{ default_action = "Deny" }]
+  }
+}
+
+resource "azurerm_storage_account" "open_to_every_network" {
+  expect_failure = true
+  attrs = {
+    https_traffic_only_enabled = true
+    public_network_access      = "Enabled"
+    network_rules              = []
+  }
+}
+```
+
+- **Name the policy file in `targets`**, in full. The path starts at the policies folder, and a shortened name can match other files as well.
+- **Break one thing per failing mock** and keep everything else compliant. `expect_failure` is met by any policy that fails, so a mock with two faults hides one of them.
+- **Write every attribute the policies read.** One left out of a mock is an error, where a real plan has null. To test null, write null. Inside a nested block a missing one is null without a word, so write out the value a bad mock is about. An attribute the provider does not have is an error too.
+- **Cover the edges**: null, an empty list, no block, and the exact limit.
+- **For a policy with a filter**, add one bad resource that the filter picks and one that it must leave alone.
+- **Set `meta = { operation = "no-op" }`** to test an unchanged resource, in lower case. It is never assumed, and `"NO-OP"` is ignored.
+- Functions and inputs cannot be used in a test file. File-level locals can.
+
+### What passes without a word
+
+Each of these ends with exit code 0:
+
+| What happened | What catches it |
+|:--|:--|
+| The folder has no policies, or has them only in a subfolder | `Invoke-LdoTfPolicyCheck` stops |
+| There are no tests, even when a policy is not valid | `Invoke-LdoTfPolicyCheck` stops |
+| A mock is skipped, or of a type that no policy covers | The proof below, unless another mock does its job |
+| A policy has no `enforce` block | The rule `enforce_missing` |
+| Another policy met `expect_failure`, not the one you meant | The proof below |
+| A file name is nearly right | The rule `file_not_read` |
+| `--policies` is given twice, and only the last one counts | Give it once |
+| `--input-file` names a file that is not there, or `--input` an input that is not | Keep to defaults, and set values in the test file |
+
+Run both commands. `tfpolicy test` checks only what the mocks reach, while `tfpolicy validate` also checks the attributes they do not, at both ends of the provider range.
+
+### Prove every condition
+
+A passing test shows that the policy and the mock agree. It does not show that the test would notice if the policy were gone. To know that, break the policy on purpose, in a copy:
+
+1. Set a condition to `true`. A test must now fail: the bad mock got through.
+2. Set it to `false`. A test must fail: the good mock was refused. A ban, whose condition is `false` already, has nothing to let through.
+3. Set a filter to `true`. A test must fail: a resource that is out of scope was judged.
+4. Do the same for each condition and each filter, one at a time.
+
+If every test still passes, that condition or filter is not tested. `Invoke-LdoTfPolicyTest` does all of this in a scratch copy, and names the policy and the line.
+
+When one policy always fails with another, such as 30 days as a mandatory floor and 90 days as advice, no mock can show the first one failing alone. Give one of them a file and tests of its own.
+
+> **Rule:** CI fails when a condition or a filter can be changed without a test noticing.
+
+---
+
+## The Rules tfpolicy Does Not Check
+
+`Invoke-LdoTfPolicyLint` reads the files and fails on these. Leave one out by name (`-ExcludeRule`) when there is a reason, and write the reason beside it.
+
+| Rule | What it asks for |
+|:--|:--|
+| `enforce_missing` | A policy has an `enforce` block, or it does nothing |
+| `error_message_missing` | An `enforce` block has an `error_message` |
+| `enforcement_level_missing` | A policy says its `enforcement_level` |
+| `provider_missing` | A file with resource or provider policies names its providers |
+| `provider_version_open` | A provider has a source, and a version with a lowest and a highest |
+| `input_incomplete` | An input has a type, a description and a default |
+| `name_not_snake_case` | Policies, inputs, locals and mocks are named in snake_case |
+| `targets_missing` | A test file says which policies it tests |
+| `target_unknown` | A target is the whole name of a policy file that is there |
+| `mock_repeated` | Two mocks of one type in a file do not share a name |
+| `mock_never_runs` | A mock that expects a failure is not skipped |
+| `file_not_read` | A file named much like a policy or a test is HCL with the exact ending |
+| `file_unreadable` | A policy or test file is HCL that can be read |
+
+---
+
+## CI/CD
+
+No check needs credentials, so they can all run on every pull request. The runner has to reach the provider registry, which `tfpolicy` asks for the schemas each time.
+
+```yaml
+name: Policy
+
+on:
+  push: { branches: [main] }
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  policy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+          terraform_wrapper: false
+
+      # Format, the rules above, provider schemas, tests, and proof that the tests notice.
+      - name: Terraform policies
+        # Pin third-party actions to a full commit SHA, never a branch or tag.
+        uses: libre-devops/terraform-azure/policy@ff5486222197655c028c9398ac763d4ae592d8ca # v1.1.0
+        with:
+          policies-path: policies
+          tests-path: tests
+```
+
+The same checks anywhere PowerShell 7 runs:
+
+```powershell
+Install-Module LibreDevOpsHelpers -Scope CurrentUser
+Install-LdoTfPolicy -Version 0.5.0          # Checks the download against its SHA-256 sum
+Invoke-LdoTfPolicyCheck -PolicyPath policies -TestPath tests
+Format-LdoTfPolicy -PolicyPath policies -TestPath tests      # Fixes the format in place
+```
+
+> **Rule:** The policy checks fail the build. A policy may be advisory about your infrastructure, but its tests are never advisory about the policy.
+
+---
+
+## Rolling Out
+
+### Policies in a module
+
+A Libre DevOps module carries policies for the resources it manages, in `policies/`. They state the module's own secure defaults, and catch the same resource made another way or with a default turned off. They are all advisory, and the module plans and applies the same without them, so nobody who uses the module has to do anything.
+
+- When a change adds or alters a secure default, the policy and its tests change with it.
+- The README lists every policy and what it asks for.
+- Adding or changing an advisory policy is a minor release.
+- Leave out rules the provider already enforces, and matters of cost or taste. A policy that cannot fail is noise, and one that people switch off teaches them to switch off the rest.
+
+### Policies in your organisation
+
+1. **Copy** the `policies/` folder of a module, at a release tag, into a repository of your own. A policy set follows a branch, so pointing it at somebody else's repository lets their next push change your runs.
+2. **Attach** the set to one project first, one whose providers are inside the ranges the policies were checked at, and read the warnings. They are the list of things to fix or to accept.
+3. **Raise** `enforcement_level` to `mandatory_overridable`, then to `mandatory`, one policy at a time, once it has been quiet for a while.
+4. **Compare** when you move the module to a new version, and copy again.
+
+How many policy sets an organisation can have, and whether a set can follow a repository, depends on its HCP Terraform plan. A set holds one framework only, so Sentinel or OPA policies stay in sets of their own.
+
+> **Rule:** Raise a level in a pull request of its own, with the policy named in the title. It is the change that can stop everybody else's work.
+
+---
+
+## Anti-patterns
+
+- 🚨 **`terraform plan -policies` as the only gate** - without an HCP Terraform organisation that includes Terraform policy it judges nothing and exits 0. Check policies with `tfpolicy`, and plans with Conftest or a policy set.
+- 🚨 **`!=` in a condition** - null passes. Ask for the good value with `==`.
+- 🚨 **`core::try` around a schema attribute** - a misspelt name passes `validate`, passes the tests, and passes every resource. Read it directly.
+- 🚨 **A failing mock with several faults** - one policy meets `expect_failure` for all of them, and a dead policy goes unnoticed. One fault per mock.
+- 🚨 **A new policy as `mandatory`** - it judges what already exists, so it stops runs that have nothing to do with it. Start as `advisory`, and never leave the level out.
+- ⚠️ **`x != null && f(x)`** - both sides run, so it is an error on null. Use `x != null ? f(x) : false`.
+- ⚠️ **`||` between two settings** - there is no answer while one of them is unknown. Use `core::anytrue`.
+- ⚠️ **A filter on the setting being judged** - the bad resources are skipped, not failed. Filter on what the resource is.
+- ⚠️ **`core::alltrue` over a list that may be empty** - it is true. Check the length as well when there must be one.
+- ⚠️ **Policies in subfolders** - `tfpolicy` ignores them and exits 0. Keep the folder flat.
+- ⚠️ **File-level locals in policies that others copy** - two files with the same name stop the run. Keep locals inside the policy.
+- 🔬 **An input named like an environment variable** - the variable replaces the default. Use long, specific names.
+- 🔬 **A policy for something the provider already refuses** - it can never fail. Delete it.
+
+---
+
+## See Also
+
+- [Terraform policy](https://developer.hashicorp.com/terraform/policy) - the language, and [how to install `tfpolicy`](https://developer.hashicorp.com/terraform/policy/install)
+- [VCS setup for Terraform policy](https://developer.hashicorp.com/terraform/cloud-docs/policy-enforcement/manage-policy-sets/vcs/terraform-policy-vcs) - connect a repository to a policy set
+- [Policy enforcement levels](https://developer.hashicorp.com/terraform/cloud-docs/policy-enforcement/manage-policy-sets#policy-enforcement-levels) - who can override what
+- [LibreDevOpsHelpers](https://github.com/libre-devops/powershell-helpers) - the functions named on this page
+- [terraform-azure](https://github.com/libre-devops/terraform-azure) - the GitHub action
+- [terraform-rego-policies](https://github.com/libre-devops/terraform-rego-policies) - Conftest policies for the plan, in any pipeline
+- [Terraform Standards](/docs/documents/terraform-standards) - the modules these policies describe
+- [CI/CD Standards](/docs/documents/cicd-standards) - where the checks sit in a pipeline

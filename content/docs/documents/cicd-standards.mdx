@@ -210,6 +210,7 @@ Only the build and test steps change per language; every other stage is identica
 | Language | Lint / format | Test | Build artifact |
 |:--|:--|:--|:--|
 | **Terraform** | `terraform fmt -check`, `tflint` | `terraform test`, `terraform validate` | `terraform plan -out` (the plan is the artifact) |
+| **[Terraform policy](/docs/documents/terraform-policy-standards)** | `Invoke-LdoTfPolicyLint` | `tfpolicy validate`, `tfpolicy test` | The policy folder at a release tag |
 | **Python** | `ruff check`, `ruff format --check` | `pytest`, `mypy --strict` | wheel / container via `uv build` |
 | **TypeScript/Node** | `eslint`, `prettier --check` | `vitest`/`jest`, `tsc --noEmit` | bundle / container via `npm run build` |
 | **.NET** | `dotnet format --verify-no-changes` | `dotnet test` | `dotnet publish` / container |

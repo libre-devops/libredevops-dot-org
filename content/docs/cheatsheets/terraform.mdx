@@ -1993,6 +1993,27 @@ run "diagnostic_setting_references_law" {
 }
 ```
 
+### Test Terraform policies with `tfpolicy`
+
+Policies (`.policy.hcl`) and their tests (`.policytest.hcl`) are HashiCorp's policy language for HCP Terraform. The command line checks them against mocks rather than a plan. It needs no credentials, only a way to the provider registry.
+
+```bash
+brew install hashicorp/tap/tfpolicy
+
+# Syntax, types, and the attributes the policies read, against the provider's schema
+tfpolicy validate --policies=policies
+
+# The tests. Also exits 0 when there are none, or when a test proves nothing
+tfpolicy test --policies=policies --tests=tests
+```
+
+```powershell
+# Both of the above, plus format, the standard, and proof that the tests notice a broken policy
+Invoke-LdoTfPolicyCheck -PolicyPath policies -TestPath tests
+```
+
+> **See also:** [Terraform Policy Standards](/docs/documents/terraform-policy-standards) for how to write them, and why a passing test is not enough.
+
 ---
 
 ## Multiple Providers

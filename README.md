@@ -101,8 +101,9 @@ content/docs/               # MDX content rendered by Nextra
                             # Security, Terraform, TypeScript, Windows
   documents/                # Reference docs: Azure naming convention, Defender XDR &
                             # Sentinel tables, ISOC cost estimator, plus the Libre
-                            # DevOps standards (Terraform, CI/CD, PowerShell, Bash,
-                            # Python, Logging, Azure Logic Apps, Copilot agents)
+                            # DevOps standards (Terraform, Terraform policy, CI/CD,
+                            # PowerShell, Bash, Python, Logging, Azure Logic Apps,
+                            # Copilot agents)
   terraform-modules.mdx     # Terraform module catalogue
 
 lib/

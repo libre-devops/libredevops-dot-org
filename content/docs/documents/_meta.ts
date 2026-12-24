@@ -10,6 +10,7 @@ const documents = {
     'logging-standards':         'Logging Standards',
     'powershell-standards':      'PowerShell Standards',
     'python-standards':          'Python Standards',
+    'terraform-policy-standards': 'Terraform Policy Standards',
     'terraform-standards':       'Terraform Standards',
 }
 
