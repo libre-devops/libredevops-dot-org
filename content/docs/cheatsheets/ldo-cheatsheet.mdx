@@ -14,7 +14,7 @@ Where they overlap (JSON and YAML checks, detection-rule checks, Logic App check
 
 > **Source of truth:** the GitHub repositories - [libre-devops/ldo-cli](https://github.com/libre-devops/ldo-cli) (docs under `docs/`) and [libre-devops/powershell-helpers](https://github.com/libre-devops/powershell-helpers) (`Get-Help <Command> -Full` for every function). This page is a field guide to what they are useful for; when the two disagree, the repo wins.
 >
-> **Versions:** `ldo` 0.13.1 (PyPI `libre-devops-helpers`, Python 3.11+) · `LibreDevOpsHelpers` 3.4.1 (PowerShell Gallery, PowerShell 7.2+)
+> **Versions:** `ldo` 0.21.0 (PyPI `libre-devops-helpers`, Python 3.11+) · `LibreDevOpsHelpers` 3.8.0 (PowerShell Gallery, PowerShell 7.2+)
 >
 > **Last reviewed:** December 2026
 
@@ -31,7 +31,8 @@ Where they overlap (JSON and YAML checks, detection-rule checks, Logic App check
 | Run Terraform plan, scan and apply in a pipeline | `LibreDevOpsHelpers` | `Invoke-LdoTerraform*`, `Invoke-LdoCheckov`, `Invoke-LdoTrivy`, findings summary |
 | Open a Key Vault / storage firewall for one run and close it again | `LibreDevOpsHelpers` | `Add-Ldo*CurrentIpRule` / `Remove-Ldo*CurrentIpRule` |
 | Check a Logic App definition before Azure rejects it | both - `ldo logicapp check`, `Test-LdoLogicAppDefinition` | Same findings, same places |
-| Tidy a Terraform module's variables, outputs and README | `ldo terraform sort` / `docs` | The only `ldo` commands that change files, and only those named |
+| Check Terraform policies and their tests | both - `ldo terraform policy check`, `Invoke-LdoTfPolicyCheck` | Same rules, same places; a condition that no test covers is a finding |
+| Tidy a Terraform module's variables, outputs and README | `ldo terraform sort` / `docs` | With `ldo terraform policy fmt`, the only commands that change your Terraform files |
 | Structured logs a collector can ingest | both - `LDO_LOG_FORMAT=otlp` | One env var drives both tools |
 
 ---
@@ -44,7 +45,7 @@ pipx install libre-devops-helpers        # the same, with pipx
 uv tool upgrade libre-devops-helpers     # later, to the newest release
 
 # Pin a release straight from GitHub (CI, reproducible builds)
-uv tool install git+https://github.com/libre-devops/ldo-cli@v0.13.1
+uv tool install git+https://github.com/libre-devops/ldo-cli@v0.21.0
 
 # Or the container image, which carries the Azure CLI
 podman run --rm -it ghcr.io/libre-devops/ldo-cli:latest --help
@@ -318,7 +319,12 @@ ldo logicapp validate export.json -g rg-soc-uks-dev-01     # Azure's verdict; no
 ldo terraform sort -r          # variables.tf / outputs.tf in name order, then terraform fmt
 ldo terraform docs -r          # README.md = HEADER.md + terraform-docs tables
 ldo terraform sort -r --check && ldo terraform docs -r --check   # CI: exit 3 if out of date
+
+ldo terraform policy check policies --tests tests   # lint, validate, test and format in one; CI: exit 3 on a finding
+ldo terraform policy fmt policies --tests tests     # terraform fmt passes over policy files, this does not
 ```
+
+`validate`, `test` and `check` need [tfpolicy](https://releases.hashicorp.com/tfpolicy/) on the PATH, and no policy command needs credentials. [Terraform Policy Standards](/docs/documents/terraform-policy-standards) says how to write policies.
 
 ### JSON and YAML wrangling
 
@@ -387,7 +393,7 @@ Get-Help Invoke-LdoTerraformInit -Full                 # every function has comm
 | Locks | `Get-LdoResourceGroupNamesFromPlan`, `Add-/Get-/Remove-LdoResourceGroupLock` |
 | Terraform | `Invoke-LdoTerraformInit/Validate/FmtCheck/Plan/Apply/PlanDestroy/Destroy`, `Convert-LdoTerraformPlanToJson`, `Test-LdoTerraformPlanChangesResource`, `Get-LdoTerraformStackFolders` |
 | Import | `Invoke-LdoTerraformImportFromPlan` (Azure), `Invoke-LdoTerraformGraphImportFromPlan` (Graph) |
-| Scanners and policy | `Invoke-LdoCheckov`, `Invoke-LdoTrivy`, `Invoke-LdoTfLint`, `Invoke-LdoConftest`, `Add-LdoFinding`, `Show-LdoFindingsSummary` |
+| Scanners and policy | `Invoke-LdoCheckov`, `Invoke-LdoTrivy`, `Invoke-LdoTfLint`, `Invoke-LdoTfPolicyCheck`, `Invoke-LdoConftest`, `Add-LdoFinding`, `Show-LdoFindingsSummary` |
 | Docs and tooling | `Update-LdoReadmeWithTerraformDocs`, `Format-LdoTerraform*`, `Install-LdoTenv`, `Install-LdoUv`, `Invoke-LdoPackerWorkflow`, `Build-/Push-LdoDockerImage` |
 | Graph and REST | `Invoke-LdoGraphRequest`, `Invoke-LdoWithRetry`, `Get-LdoGraphToken`, `Get-LdoGraphErrorDetail` |
 | Defender | `Get-LdoDefenderAlert`, `Invoke-LdoDefenderHuntingQuery`, `Invoke-LdoDefenderDeviceIsolation`, `Get-LdoMdatpHealth`, ... (see the [Defender XDR cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet#defender-for-cloud-posture)) |
