@@ -38,11 +38,17 @@ Every built-in Azure role and the name of every Azure operation, for the role fi
 
 ## Azure documentation
 
-The category of each documented role, and how many of them grant something different there.
+For the role finder, the category of each documented role, and how many of them grant something
+different there. For the private endpoint lookup, the private DNS zones, the forwarders and the
+region codes.
 
-- **Source:** [github.com/MicrosoftDocs/azure-docs](https://github.com/MicrosoftDocs/azure-docs),
-  the pages in `articles/role-based-access-control/built-in-roles/`, by Microsoft.
-- **Changed:** only the role ids and the category names are kept.
+- **Source:** [github.com/MicrosoftDocs/azure-docs](https://github.com/MicrosoftDocs/azure-docs), by
+  Microsoft: the pages in `articles/role-based-access-control/built-in-roles/`, and
+  `private-endpoint-dns.md`, `private-endpoint-overview.md`, `geo-code-list.md` and
+  `automation-region-dns-records.md`. The commit of those four is in
+  `public/data/private-endpoints.json`, which `npm run private-endpoints` writes.
+- **Changed:** only the role ids and the category names are kept. The DNS tables are reshaped, for
+  Azure commercial cloud only, and the footnotes are replaced by our own.
 - **Licence:** [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/).
 
 ## Microsoft Graph permission data and command metadata
@@ -357,3 +363,13 @@ with Bridge.NET. It is inside the package above, as `bridge.min.js`.
    See the License for the specific language governing permissions and
    limitations under the License.
 ```
+
+## Azure region names
+
+The names of the Azure regions, for the private endpoint lookup.
+
+- **Source:** [github.com/Azure/terraform-azurerm-avm-utl-regions](https://github.com/Azure/terraform-azurerm-avm-utl-regions),
+  the file `modules/cached-data/locations.tf.json`.
+- **Changed:** only the name and the display name of each region are kept.
+- **Licence:** MIT, Copyright (c) Microsoft Corporation. The terms are the ones printed above for the
+  IAM Dataset.

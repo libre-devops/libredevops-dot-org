@@ -4,6 +4,7 @@ description: Standards for Azure Logic Apps and Microsoft Sentinel playbooks - C
 ---
 
 import { AiExport } from '@/components/ai-export'
+import { ToolLink } from '@/components/tools/tool-link'
 
 # Azure Logic App Standards
 
@@ -750,6 +751,8 @@ With a private endpoint in place:
 - Sentinel does not reach a playbook through the private endpoint. For a Standard playbook, leave public network access on and add an [access restriction](https://learn.microsoft.com/en-us/azure/sentinel/automation/define-playbook-access-restrictions) that allows only the `AzureSentinel` service tag
 - Webhook callers must be in the VNet or in a network that is peered or connected to it
 - The `privatelink.azurewebsites.net` private DNS zone must be linked to the VNet, or callers in it resolve the public address
+
+<ToolLink slug="private-endpoint-lookup" action="Get the zones for its storage account and key vault too" />
 
 **Outbound IPs without a NAT gateway:**
 

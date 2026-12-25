@@ -1,0 +1,21 @@
+---
+title: Private endpoint lookup
+description: Find the sub-resource, private DNS zone and DNS forwarder for an Azure private endpoint by service or host name, and copy the Terraform.
+---
+
+import { PrivateEndpointLookup } from '@/components/tools/lazy'
+import { ToolShell } from '@/components/tools/tool-shell'
+
+# Private endpoint lookup
+
+<ToolShell slug="private-endpoint-lookup"><PrivateEndpointLookup /></ToolShell>
+
+## What it does not do
+
+- **It cannot see your resource.** To list the sub-resources that yours takes, run `az network private-link-resource list --id <resource id>`. They are called group ids there.
+- **It does not cover Azure Government or Azure operated by 21Vianet.** Their zones have other names.
+- **It takes one region.** Choose the resource's. If the endpoint's network is in another region, set `location` on that endpoint to the network's region and `target_location` to the resource's.
+- **It does not know which zones exist already.** Leave out the ones your hub has.
+- **It does not turn off public access.** A private endpoint adds a private way in. The public one stays open until you close it on the resource.
+
+A zone answers for every name in it. Once it is linked to a network, a client there that looks up somebody else's storage account, one with a private endpoint of its own, gets no answer. To fix that, set `resolution_policy = "NxDomainRedirect"` on the virtual network link, which is [fallback to internet](https://learn.microsoft.com/en-us/azure/dns/private-dns-fallback) in the portal.
