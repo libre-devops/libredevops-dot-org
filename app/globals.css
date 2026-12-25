@@ -1191,13 +1191,13 @@ body.banner-hidden .site-header {
 /* so readers can distinguish them from external documentation links. */
 /* Scoped to <article> so sidebar and navbar links are unaffected.   */
 article a[href^="/"] {
-    color: var(--brand-accent);
+    color: var(--accent-text);
     text-decoration-color: rgba(139, 92, 246, 0.35);
     text-underline-offset: 2px;
 }
 
 article a[href^="/"]:hover {
-    color: var(--brand-accent);
+    color: var(--accent-text);
     text-decoration-color: var(--brand-accent);
     opacity: 0.85;
 }
@@ -1916,6 +1916,10 @@ html:not(.light) .brand-icon--invert {
 .content-container > .section-tiles {
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin: 0 0 1.5rem;
+}
+
+.docs-hub > .section-tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 /* In a two-column layout, a lone last tile takes the whole row. */
