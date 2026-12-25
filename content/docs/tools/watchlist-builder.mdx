@@ -1,0 +1,42 @@
+---
+title: Watchlist builder
+description: Paste a CSV and get a clean Microsoft Sentinel watchlist, the KQL that uses it and the Terraform that creates it.
+---
+
+import { WatchlistBuilder } from '@/components/tools/lazy'
+import { ToolShell } from '@/components/tools/tool-shell'
+
+# Watchlist builder
+
+<ToolShell slug="watchlist-builder">
+
+Somebody sends you a spreadsheet of the addresses your scanners use, and a Sentinel rule has to ignore them. Two of its five rows are wrong. One has a comma in the note, so it has a cell too many. One has an address that cannot exist. And one of the good rows is a whole range, which `in` and `==` never match.
+
+That spreadsheet is filled in below, and under it are the query that ignores the scanners and the Terraform that creates the list. Paste your own over it.
+
+<WatchlistBuilder />
+
+</ToolShell>
+
+## Before you use the list
+
+- **A new or changed list takes several minutes to show in queries.** Until it does, a rule that leaves out the list alerts on everything it should ignore. Run `_GetWatchlist('your-alias')` and see the rows before you enable the rule.
+- **Changing the search key or the alias in Terraform replaces the watchlist**, so the list is empty again for a while. A row you change is replaced on its own, and the other rows stay.
+- **A bulk update in the portal never removes a row.** It adds the rows of the file to the list. The Terraform module does remove a row you take out of the CSV.
+- **The Terraform state holds every row in plain text**, and so does the repository the CSV is in. Think about who can read both before you put people in it.
+
+## Limits
+
+- An alias has 3 to 64 characters. Sentinel allows spaces in it, but the Terraform module does not, so neither does this page.
+- A local file can be 3.8 MB, a line 10,240 characters and a row 10 KB. Rows over 10 KB are left out.
+- A workspace holds 10 million watchlist items across all its lists, and takes 100,000 changes a month.
+
+## What it does not do
+
+- It does not know your event table. If the event column is a number, wrap it in `tostring()`, because `SearchKey` is text.
+- It does not change the case of anything in the CSV. The query deals with case.
+- It does not open an Excel workbook. Save the sheet as CSV first, or copy the cells and paste them.
+- It does not merge ranges that overlap. A look-up returns an event once for each range it is in.
+- It cannot promise the look-up for ranges and IPv6. `ipv4_lookup` and `ipv6_lookup` are documented for Azure Data Explorer and Fabric, and not for Sentinel. A rule in the [Azure-Sentinel repository](https://github.com/Azure/Azure-Sentinel/blob/master/Solutions/SAP%20ETD%20Cloud/Analytic%20Rules/SAPETD-LoginFromUnexpectedNetwork.yaml) uses the IPv4 one with a watchlist. Test that query in your workspace first.
+
+The queries were checked with Microsoft's KQL parser, and the Terraform was planned against version 5.1.0 of the module, on 25 December 2026. Neither has been run in a workspace.
