@@ -39,6 +39,16 @@ prices:
 tables:
     npm run tables
 
+# Read the Defender and Sentinel table schemas again for the query check tool. Takes about six minutes.
+# Not part of the build: review the diff, then set the tool's `checked` date in lib/tools.ts.
+schema folder="":
+    npm run schema -- {{folder}}
+    npm run kql -- --write-example
+
+# Check the names in every kql block of the docs
+kql:
+    npm run kql
+
 # Type check
 typecheck:
     npx tsc --noEmit

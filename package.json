@@ -6,9 +6,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "predev": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-ai-exports.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs",
+    "predev": "node scripts/copy-kusto.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-ai-exports.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs",
     "dev": "NODE_OPTIONS=--max-old-space-size=8192 next dev",
-    "build": "node scripts/fetch-terraform-modules.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-module-inputs.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-ai-exports.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs && next build && npx pagefind --site out --output-subdir _pagefind",
+    "build": "node scripts/fetch-terraform-modules.mjs && node scripts/copy-kusto.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-module-inputs.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-ai-exports.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs && next build && npx pagefind --site out --output-subdir _pagefind",
     "modules": "node scripts/fetch-terraform-modules.mjs",
     "module-inputs": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-module-inputs.mjs",
     "prices": "node scripts/fetch-sentinel-prices.mjs",
@@ -16,6 +16,8 @@
     "name-rules": "node scripts/fetch-azure-name-rules.mjs",
     "roles": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-azure-roles.mjs",
     "graph-permissions": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/fetch-graph-permissions.mjs",
+    "schema": "node scripts/fetch-hunting-schema.mjs",
+    "kql": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/check-kql.mjs",
     "naming": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/tests/*.test.mjs",
     "serve": "npx serve out",
@@ -25,6 +27,7 @@
     "postinstall": "patch-package"
   },
   "dependencies": {
+    "@kusto/language-service-next": "12.4.1",
     "lucide-react": "1.89.0",
     "next": "16.5.1",
     "next-themes": "0.4.6",
