@@ -1,0 +1,44 @@
+/* The naming convention's table and name generator. The shared parts are in components/tools/tools.css. */
+.scope { display: grid; gap: 1rem; margin-top: 1.25rem; }
+.scope :global(.tool-table) { margin: 0; }
+
+.path { display: block; margin-top: .15rem; font-family: var(--font-mono, ui-monospace, monospace); font-size: .74rem; font-weight: 400; color: var(--tool-quiet); overflow-wrap: anywhere; }
+/* The row's own address. The hash sign says it is a link; the name stays plain. */
+.scope a.anchor { color: var(--text-primary); text-decoration: none; }
+.scope a.anchor:hover { text-decoration: underline; }
+.anchor span { color: var(--tool-quiet); font-weight: 400; }
+.example { display: block; font-size: .85rem; color: var(--text-primary); overflow-wrap: anywhere; }
+.note { margin: .35rem 0 0; font-size: .85rem; line-height: 1.5; color: var(--text-secondary); }
+.retired { border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+.retired summary { padding: .7rem .9rem; font-weight: 600; color: var(--text-primary); cursor: pointer; }
+.retired summary + * { margin: 0 .9rem .9rem; }
+
+.card { container: tool / inline-size; padding: 1.25rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
+.card :global(.tool-grid) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr)); }
+.pick { display: grid; gap: 1rem; margin-bottom: 1rem; }
+.card :global(.tool-field) { display: block; }
+.card :global(.tool-field) label { display: block; margin-bottom: .3rem; }
+.card :global(.tool-field) :is(input, select) { min-height: 44px; padding: .5rem .8rem; font-size: .95rem; font-weight: 400; background: var(--bg-primary); border-color: var(--tool-line); }
+.check { display: flex; align-items: center; gap: .5rem; min-height: 24px; font-size: .88rem; color: var(--text-primary); }
+.check input { width: 20px; height: 20px; accent-color: var(--tool-fill); }
+.result { margin: 1.25rem 0; padding: 1rem 1.1rem; background: var(--bg-primary); border: 1px solid var(--tool-line); border-radius: var(--radius-sm); }
+.name { display: flex; flex-wrap: wrap; align-items: center; gap: .75rem; }
+.name output { font-family: var(--font-mono, ui-monospace, monospace); font-size: 1.3rem; font-weight: 700; color: var(--text-primary); overflow-wrap: anywhere; min-width: 0; }
+.checks { list-style: none; margin: .75rem 0 0; padding: 0; display: grid; gap: .3rem; font-size: .88rem; }
+.checks li { display: flex; gap: .45rem; margin: 0; }
+.checks svg { flex: none; margin-top: .2rem; }
+.ok { color: var(--tool-ok); }
+.bad { color: var(--tool-bad); }
+.facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: .3rem 1rem; margin: .9rem 0 0; font-size: .85rem; }
+.facts dt { color: var(--tool-quiet); }
+.facts dd { margin: 0; overflow-wrap: anywhere; }
+.scroll { --tool-top: 0px !important; max-height: 60vh; margin-top: .75rem; overflow: auto; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+
+@container tool (max-width: 700px) {
+  .scroll { padding: .6rem; }
+}
+@media (max-width: 640px) {
+  .card { padding: 1rem; }
+  /* Under 16px an iPhone zooms the page when the field takes focus. */
+  .card :global(.tool-field) :is(input, select), .scope :global(.tool-search-box) input { font-size: 1rem; }
+}

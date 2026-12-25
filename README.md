@@ -114,6 +114,9 @@ lib/
                             # refreshed by scripts/fetch-terraform-modules.mjs)
     sentinel-prices.json    # Sentinel and ISOC list prices per region (committed;
                             # refreshed by hand with `npm run prices`)
+    azure-name-rules.json   # Azure's scope, length and characters per resource type
+                            # (committed; refreshed by hand with `npm run name-rules`)
+  naming.ts                 # The naming convention's patterns, and filling and checking a name
   search-memory.ts          # sessionStorage memo of the last docs search
   security-tables.ts        # Filters, links and reference pages of the tables reference
   isoc-estimate.ts          # The cost estimator's arithmetic: reading Usage results and
@@ -142,6 +145,9 @@ scripts/                    # Run by `npm run build` before `next build`
   check-security-tables.mjs # Not run by the build: `npm run tables` (or `just tables`)
                             # compares the tables reference with the public table lists.
                             # The weekly "Reference data" workflow runs it and the prices check
+  fetch-azure-name-rules.mjs # Not run by the build: `npm run name-rules` refreshes
+                            # lib/generated/azure-name-rules.json; the tests compare the
+                            # naming convention with it
   tests/                    # `npm test`: the naming patterns, the price list and the
                             # ISOC estimator's arithmetic
 

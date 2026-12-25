@@ -7,7 +7,7 @@
 // Node reads the TypeScript data directly; run with --experimental-strip-types on Node 22 before
 // 22.18 (package.json does).
 
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -15,10 +15,11 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const OUT = join(ROOT, 'public', 'standards', 'azure-naming.json');
 const SITE = 'https://libredevops.org';
 
-const { azurermData, azureAdData, azureDevOpsData, namingTokens, azurermNameAttributes } = await import(
+const { azurermData, azureAdData, azureDevOpsData, namingTokens, namingRegions, namingVersion, azurermNameAttributes } = await import(
     join(ROOT, 'components', 'azure-naming-data.ts')
 );
-const { nameRule, tokenPatterns } = await import(join(ROOT, 'components', 'azure-naming-patterns.ts'));
+const { nameRule, scopeOf, tokenPatterns } = await import(join(ROOT, 'lib', 'naming.ts'));
+const rules = JSON.parse(await readFile(join(ROOT, 'lib', 'generated', 'azure-name-rules.json'), 'utf8')).types;
 
 // Each entry gains the anchored pattern its names must match and its length bounds, so a checker
 // needs no knowledge of the constructs.
@@ -27,11 +28,13 @@ const withRules = (entries) => entries.map((entry) => ({ ...entry, ...nameRule(e
 
 const standard = {
     name: 'Libre DevOps Azure naming convention',
+    ...namingVersion,
     url: `${SITE}/docs/documents/azure-naming-convention`,
     source: 'https://github.com/libre-devops/libredevops-dot-org/blob/main/components/azure-naming-data.ts',
     tokens: namingTokens,
+    regions: namingRegions,
     azurerm_name_attributes: azurermNameAttributes,
-    azure_resources: withRules(azurermData),
+    azure_resources: withRules(azurermData).map((entry) => ({ ...entry, scope: scopeOf(entry, rules) })),
     azure_ad: withRules(azureAdData),
     azure_devops: withRules(azureDevOpsData),
 };
