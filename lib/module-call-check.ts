@@ -39,7 +39,7 @@ const ESCAPES: Record<string, string> = { n: '\n', r: '\r', t: '\t', '"': '"', '
 const MAX_DEPTH = 200;
 const TOO_DEEP = 'the values are nested too deep to read';
 
-function tokens(src: string): Token[] {
+export function tokens(src: string): Token[] {
     const out: Token[] = [];
     let at = 0;
     let line = 1;
