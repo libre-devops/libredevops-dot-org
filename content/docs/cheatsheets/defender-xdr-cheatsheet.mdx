@@ -109,7 +109,7 @@ Up to **5 MB per user per day** of eligible data ingested into Sentinel, on EA, 
 - **Not documented:** whether the allowance is pooled across workspaces, and whether lake-tier ingestion counts
 - **Gone under [ISOC](#isoc-integrated-security-operations-center):** the benefit [does not apply to ISOC usage](https://learn.microsoft.com/en-us/azure/sentinel/transition-existing-sentinel-deployment#review-billing-changes-before-transitioning-to-isoc)
 
-```kusto
+```kql
 // How much of each grant was used each day (OperationKey names the benefit)
 Operation
 | where TimeGenerated > ago(31d)
@@ -241,7 +241,7 @@ ISOC is the billing model for the SIEM in the Defender portal. It has been in pu
 
 - **Security Copilot** is included with Microsoft 365 E5 and E7: 400 SCUs per month per 1,000 paid user licences (pro-rated, capped at 10,000), no roll-over. Defender Suite alone does not qualify. The SCUs cover Copilot in Sentinel but not Sentinel data lake compute or storage
 - **Microsoft Perception** (GA, November 2026) needs E5 or E7 but is billed pay-as-you-go separately: the SCU allocation does not cover it
-- More in the [AI cheatsheet](/docs/cheatsheets/ai-cheatsheet#microsoft-azure-ai-services)
+- More in the [AI cheatsheet](/docs/cheatsheets/ai-cheatsheet#microsoft-ai-services)
 
 ## The full works: a reference data set for an E5 / E7 tenant
 
@@ -396,7 +396,7 @@ jobs:
   posture:
     runs-on: ubuntu-latest
     steps:
-      - uses: azure/login@v3
+      - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e  # v3.1.1
         with:
           client-id: ${{ secrets.AZURE_CLIENT_ID }}
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}

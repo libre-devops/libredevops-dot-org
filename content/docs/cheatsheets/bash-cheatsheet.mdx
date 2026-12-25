@@ -312,7 +312,7 @@ for dir in "${modules[@]}"; do
   cd "${dir}"
   echo "Processing: ${dir}"
   if [[ -x "$sort_script" ]]; then
-    "$sort_script" --sort-variables --sort-outputs --format-terraform --generate-readme
+    "$sort_script" --sort-variables --sort-outputs --format-terraform --generate-readme || echo "WARNING: errors in ${dir}" >&2
   else
     # Fallback: fmt only when sort script not present
     echo "WARNING: $sort_script not found or not executable, running terraform fmt only" >&2

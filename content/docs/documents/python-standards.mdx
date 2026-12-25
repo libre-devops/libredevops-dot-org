@@ -1,17 +1,13 @@
 ---
 title: Python Standards
-description: Production standards for writing, structuring, testing, and operating Python - PEP 8 style and naming, type hints and static analysis, error handling, structured logging, logging libraries, OpenTelemetry, Azure Monitor telemetry sync, secrets handling and supply-chain security, pytest testing, packaging, and CI/CD. Targets Python 3.12+.
+description: "Rules for Python 3.12+ services and tools: uv, Ruff, mypy, errors, logging, OpenTelemetry, Azure Monitor, secrets, pytest, packaging and CI."
 ---
 
 import { AiExport } from '@/components/ai-export'
 
 # Python Standards
 
-An opinionated, production-grade set of standards for writing Python that is consistent, type-safe, observable, secure, and testable. It covers coding style and naming, type hints and static analysis, structured error handling, logging (standard library and logging libraries), OpenTelemetry, shipping telemetry into Azure Monitor, secrets handling and supply-chain security, pytest testing, packaging, and CI/CD.
-
-> **Scope:** Python 3.12+, managed with `uv`, linted with `Ruff`, type-checked with `mypy --strict`, and tested with `pytest`. Examples target service and automation code (CLIs, FastAPI services, Azure-integrated tooling).
->
-> **Grounding:** [PEP 8 - Style Guide](https://peps.python.org/pep-0008/) · [PEP 257 - Docstring Conventions](https://peps.python.org/pep-0257/) · [PEP 484 - Type Hints](https://peps.python.org/pep-0484/) · [Logging HOWTO](https://docs.python.org/3/howto/logging.html).
+Rules and sample code for Python 3.12+ services and automation: CLIs, FastAPI services and Azure tooling.
 
 ---
 
@@ -19,12 +15,9 @@ An opinionated, production-grade set of standards for writing Python that is con
 
 ## Why standards?
 
-Python's flexibility is a double-edged sword. It will run code with no type hints, swallow exceptions silently, and let `print()` stand in for logging. Standards make Python production software rather than a script that happens to work:
+Python runs code with no type hints, lets you swallow an exception without a trace, and lets `print()` stand in for logging.
 
-- Type hints plus `mypy` catch whole classes of bugs before runtime and document intent
-- A single error-handling discipline means failures are specific, traceable, and never silent
-- Structured logging and tracing put automation telemetry alongside everything else in the platform
-- A consistent layout and toolchain means any engineer can read, test, and ship any service
+Type hints and `mypy` find whole classes of bugs before the code runs, and the hints tell the next engineer what a function expects. Raise a specific exception for each failure and you can see what broke and where, with nothing failing silently. Structured logs and traces sit with the rest of the platform's telemetry. With one layout and toolchain, any engineer can read, test and ship any service.
 
 ---
 
@@ -32,22 +25,23 @@ Python's flexibility is a double-edged sword. It will run code with no type hint
 
 | Tool | Purpose | Notes |
 |:--|:--|:--|
-| `uv` | Environment + dependency manager | Replaces `pip`, `venv`, `pip-tools`, `pyenv` |
-| `Ruff` | Linter + formatter | Replaces Flake8, isort, Black, many plugins |
-| `mypy` | Static type checker | Run in `--strict` mode |
-| `pytest` | Test runner | With `pytest-cov`, `pytest-asyncio` |
+| [`uv`](https://docs.astral.sh/uv/) | Environment + dependency manager | Replaces `pip`, `venv`, `pip-tools`, `pyenv` |
+| [`Ruff`](https://docs.astral.sh/ruff/) | Linter + formatter | Replaces Flake8, isort, Black, many plugins |
+| [`mypy`](https://mypy.readthedocs.io/) | Static type checker | Run in `--strict` mode |
+| [`pytest`](https://docs.pytest.org/) | Test runner | With `pytest-cov`, `pytest-asyncio` |
 | `pre-commit` | Local git hooks | Runs Ruff + mypy before commit |
 
-> **Rule:** Pin the Python version per repository in `.python-version` and the toolchain in `pyproject.toml`. CI and developer machines resolve the same versions from the same files - no "works on my machine".
+> **Rule:** Pin the Python version per repository in `.python-version` and declare the toolchain in `pyproject.toml`. Commit `uv.lock`, which holds the exact versions, so CI and developer machines install the same ones.
 
 ### Project structure - `src` layout
 
-The `src` layout prevents the classic bug where tests import the local package directory instead of the installed package, masking packaging errors.
+With the `src` layout, tests run against the installed package. Without it they can import the local folder instead, and a packaging error goes unnoticed.
 
 ```
 my-service/
-├── pyproject.toml          # Single source of truth: deps, build, tool config
+├── pyproject.toml          # Dependencies, build and tool config
 ├── .python-version         # e.g. 3.12 - read by uv
+├── uv.lock                 # Exact versions of every dependency - commit it
 ├── README.md
 ├── src/
 │   └── my_service/
@@ -74,17 +68,17 @@ dependencies = [
     "httpx>=0.27",
     "pydantic>=2.7",
     "azure-identity>=1.17",
-    "azure-monitor-opentelemetry>=1.6",
+    "microsoft-opentelemetry>=1.6",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]   # local only, never published - uv sync installs the dev group by default
 dev = [
     "pytest>=8.2",
     "pytest-cov>=5.0",
-    "pytest-asyncio>=0.23",
+    "pytest-asyncio>=0.24",
     "pytest-mock>=3.14",
     "ruff>=0.5",
-    "mypy>=1.10",
+    "mypy>=1.12",
 ]
 
 [build-system]   # required for the src layout - without it uv doesn't install my_service, so tests can't import it
@@ -96,19 +90,23 @@ line-length = 100
 target-version = "py312"
 
 [tool.ruff.lint]
-# A broad, opinionated rule set. E/F=pyflakes+pycodestyle, I=isort, UP=pyupgrade,
-# B=bugbear, SIM=simplify, RUF=ruff, ASYNC, S=bandit security, PTH=use pathlib.
-select = ["E", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC", "S", "PTH", "PL", "C4"]
+# E=pycodestyle, F=Pyflakes, I=isort, UP=pyupgrade, B=bugbear, SIM=simplify, RUF=ruff,
+# ASYNC, S=bandit security, PTH=use pathlib, PL=Pylint, C4=comprehensions.
+select = [
+    "E", "F", "I", "UP", "B", "SIM", "RUF", "ASYNC", "S", "PTH", "PL", "C4",
+    "N",                                      # naming
+    "G",                                      # no f-strings in log calls
+    "D100", "D101", "D102", "D103", "D104",   # docstrings on everything public
+]
 ignore = ["PLR0913"]   # "too many arguments" - tune to your codebase
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]   # allow assert in tests (bandit S101)
+"tests/**" = ["S101", "PLR2004", "D1"]   # allow assert, literal values and no docstrings in tests
 
 [tool.mypy]
 python_version = "3.12"
 strict = true
 warn_unreachable = true
-warn_redundant_casts = true
 disallow_any_explicit = false   # tighten over time
 
 [tool.pytest.ini_options]
@@ -118,7 +116,7 @@ addopts = "--strict-markers --cov=my_service --cov-report=term-missing"
 ```
 
 ```bash
-uv sync --extra dev        # create .venv and install everything
+uv sync                    # create .venv and install everything
 uv run ruff check .        # lint
 uv run ruff format .       # format
 uv run mypy src            # type-check
@@ -129,7 +127,7 @@ uv run pytest              # test
 
 ## Coding Style & Naming
 
-Follow PEP 8, enforced by Ruff so style is never a review topic. The conventions that matter most:
+Follow [PEP 8](https://peps.python.org/pep-0008/). Ruff enforces it, so style is never a review topic.
 
 | Element | Convention | Example |
 |:--|:--|:--|
@@ -142,12 +140,12 @@ Follow PEP 8, enforced by Ruff so style is never a review topic. The conventions
 
 ### Style rules
 
-- **Type-hint everything public.** Every function signature has parameter and return annotations. Use modern syntax: `list[str]`, `dict[str, int]`, `str | None` (not `Optional[str]`), built-in generics (no `from typing import List`).
-- **Docstrings on every public module, class, and function** (PEP 257). One-line summary, then detail. Document what is non-obvious - not what the signature already says.
-- **f-strings for interpolation**, except in logging calls (see Logging).
+- **Type-hint everything public.** Every function signature has parameter and return annotations. Use the modern syntax: `str | None` (not `Optional[str]`), and the built-in `list[str]` and `dict[str, int]` (no `from typing import List`).
+- **Docstrings on every public module, class and function** ([PEP 257](https://peps.python.org/pep-0257/)). One-line summary, then detail. Document what is not obvious and leave out what the signature already says.
+- **f-strings for interpolation**, except in [log calls](#log-calls).
 - **`pathlib.Path`, never `os.path` string juggling.** (Ruff `PTH`.)
 - **Absolute imports**, grouped and ordered by Ruff's isort (stdlib, third-party, first-party).
-- **Prefer `dataclasses` or Pydantic models over loose dicts** for structured data so the shape is typed and validated.
+- **`dataclasses` or Pydantic models for structured data.** A loose dict has no typed shape, and nothing validates it.
 
 ```python
 from dataclasses import dataclass
@@ -176,7 +174,7 @@ def load_targets(config_dir: Path) -> list[DeployTarget]:
 
 ## Type Hints & Static Analysis
 
-`mypy --strict` is part of the build, not an optional extra. Strict mode forbids implicit `Any`, untyped function definitions, and unchecked optionals.
+`mypy --strict` is part of the build. Strict mode forbids implicit `Any`, untyped function definitions and unchecked optionals.
 
 ```python
 from collections.abc import Callable, Iterable
@@ -186,7 +184,10 @@ from typing import Protocol
 # Protocol - structural typing. Anything with these methods satisfies it,
 # no explicit inheritance needed. Prefer over ABCs for "duck-typed" contracts.
 class Closeable(Protocol):
-    def close(self) -> None: ...
+    """Anything that has to be closed."""
+
+    def close(self) -> None:
+        """Release the resource."""
 
 
 # PEP 695 type-parameter syntax (3.12+) - no module-level TypeVar needed.
@@ -195,7 +196,7 @@ def first[T](items: Iterable[T], predicate: Callable[[T], bool]) -> T | None:
     return next((item for item in items if predicate(item)), None)
 ```
 
-> **Rule:** Never use bare `Any` to silence the type checker. Use `object` and narrow, define a `Protocol`, or write the real type. `Any` disables checking for that value and everything it touches downstream. If a third-party library is untyped, add a typed wrapper at the boundary.
+> **Rule:** Never use bare `Any` to silence the type checker. It turns off checking for that value and everything it touches downstream. Use `object` and narrow, define a `Protocol`, or write the real type. If a third-party library is untyped, add a typed wrapper at the boundary.
 
 ---
 
@@ -203,7 +204,7 @@ def first[T](items: Iterable[T], predicate: Callable[[T], bool]) -> T | None:
 
 ### A typed exception hierarchy
 
-Define a base exception per package and derive specific ones. Callers catch the base to handle "any error from this library", or a specific subclass to handle a known case.
+Define a base exception per package and derive the specific ones from it. Callers catch the base for any error from the package, or a subclass for a case they know how to handle.
 
 ```python
 # errors.py
@@ -216,6 +217,8 @@ class ConfigError(ServiceError):
 
 
 class ResourceNotFoundError(ServiceError):
+    """A resource the service needs does not exist."""
+
     def __init__(self, resource_type: str, name: str) -> None:
         self.resource_type = resource_type
         self.name = name
@@ -224,8 +227,11 @@ class ResourceNotFoundError(ServiceError):
 
 ### Catch narrowly, re-raise with context
 
+When you turn one exception into another, always `raise NewError(...) from original`.
+
 ```python
 def get_user(user_id: str) -> User:
+    """Return the user, or raise ``ResourceNotFoundError``."""
     try:
         return _db.fetch_user(user_id)
     except KeyError as exc:
@@ -234,22 +240,20 @@ def get_user(user_id: str) -> User:
         raise ResourceNotFoundError("User", user_id) from exc
 ```
 
-### Rules
-
-- **Never use a bare `except:`** - it catches `KeyboardInterrupt` and `SystemExit`. Catch a specific type, or `except Exception` at the outermost boundary only.
-- **Always `raise NewError(...) from original`** when translating exceptions, so the cause chain is preserved.
-- **Prefer EAFP over LBYL** where it reads clearly - `try: value = d[key]` rather than `if key in d:` followed by `d[key]` (avoids a race and a double lookup).
-- **Use context managers (`with`) for every resource** - files, locks, clients, spans. Write `@contextmanager` helpers rather than `try/finally` boilerplate.
-- **Do not catch what you cannot handle.** Let it propagate to a boundary (the request handler, the CLI entry point, the task runner) that logs once with full context.
+- **Never use a bare `except:`.** It catches `KeyboardInterrupt` and `SystemExit`, so it hides shutdown signals along with failures you never meant to catch. Catch a specific type, or `except Exception` at the outermost boundary only.
+- **Do not catch what you cannot handle.** Let it propagate to a boundary (the request handler, the CLI entry point, the task runner) that logs it once with full context.
+- **Prefer EAFP over LBYL** where it reads clearly. `try: value = d[key]` avoids the race and the double lookup you get from `if key in d:` followed by `d[key]`.
+- **Use a context manager (`with`) for every resource**: files, locks, clients, spans. If you are repeating a `try/finally`, write a `@contextmanager` helper:
 
 ```python
-from contextlib import contextmanager
-from collections.abc import Iterator
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 
 
 @contextmanager
 def timed(label: str) -> Iterator[None]:
+    """Log how long the block took."""
     start = time.perf_counter()
     try:
         yield
@@ -270,22 +274,25 @@ import httpx
 
 
 async def fetch_all(urls: list[str]) -> None:
+    """Fetch the URLs concurrently. Log timeouts and HTTP errors."""
     try:
         async with asyncio.TaskGroup() as tg:
             for url in urls:
                 tg.create_task(fetch(url))
-    except* TimeoutError as eg:
+    except* (httpx.TimeoutException, TimeoutError) as eg:  # httpx timeouts are not TimeoutError
         log.warning("%d requests timed out", len(eg.exceptions))
     except* httpx.HTTPStatusError as eg:
         for exc in eg.exceptions:
             log.error("HTTP error: %s", exc)
 ```
 
+[`TaskGroup` cancels the tasks still running](https://docs.python.org/3/library/asyncio-task.html#task-groups) at the first failure, so the group usually holds one error and some URLs are never fetched. To run everything and collect every failure, use `await asyncio.gather(*tasks, return_exceptions=True)` and raise an `ExceptionGroup` from the exceptions in the result.
+
 ---
 
 ## Logging
 
-Use the standard library `logging` module. Configure it once, at the application entry point - never in library modules. Library code only ever calls `logging.getLogger(__name__)` and lets the application decide handlers and levels.
+Use the standard library `logging` module and configure it once, at the application entry point. Library code only ever calls `logging.getLogger(__name__)`. The application owns the handlers and levels, and a library that calls `basicConfig()` hijacks them.
 
 ### Configuration at the entry point
 
@@ -296,12 +303,13 @@ import time
 
 
 def configure_logging(level: str = "INFO") -> None:
-    logging.Formatter.converter = time.gmtime   # asctime in UTC, so the trailing "Z" is true
+    """Set up the root logger. Call once, at the entry point."""
+    logging.Formatter.converter = time.gmtime  # asctime in UTC, so the trailing "Z" is true
     logging.basicConfig(
         level=getattr(logging, level.upper()),
         format="%(asctime)s %(levelname)-8s %(name)s %(message)s",
         datefmt="%Y-%m-%dT%H:%M:%SZ",
-        stream=sys.stdout,
+        stream=sys.stderr,  # stdout is for a CLI's real output; a service can log there
     )
     # Quieten noisy third-party loggers
     logging.getLogger("azure").setLevel(logging.WARNING)
@@ -311,29 +319,33 @@ def configure_logging(level: str = "INFO") -> None:
 log = logging.getLogger(__name__)
 ```
 
-### Rules
+### Log calls
 
-- **Never use `print()` for diagnostics.** It bypasses levels, handlers, and formatters, and writes to stdout mixing with real output. Use a logger.
-- **Use lazy `%s` formatting, not f-strings, in log calls.** `log.info("user %s did %s", uid, action)` builds the string only if the level is enabled. `log.info(f"user {uid} did {action}")` always builds it, even when suppressed.
-- **Use `log.exception(...)` inside `except` blocks** - it logs at ERROR with the full traceback automatically. `log.error(str(exc))` throws away the stack.
-- **Never log secrets.** Mask tokens, passwords, and connection strings at the call site.
-- **Log levels mean something:** `DEBUG` local diagnostics; `INFO` business events; `WARNING` recoverable/retried; `ERROR` an operation failed; `CRITICAL` the process is unhealthy.
+- **Never use `print()` for diagnostics.** It bypasses levels, handlers and formatters, and mixes with the real output on stdout.
+- **Use lazy `%s` formatting, not f-strings.** `log.info("user %s did %s", uid, action)` builds the string only if the level is enabled. `log.info(f"user {uid} did {action}")` always builds it. For structured fields, use `extra={}`.
+- **Use `log.exception(...)` inside `except` blocks.** It logs at ERROR with the full traceback. `log.error(str(exc))` throws the traceback away, and if the code then carries on, the failure is swallowed too.
+- **Never log secrets.** Mask tokens, passwords, connection strings and PII at the call site. The telemetry backend is not a secret store.
+- **Pick the level by meaning:** `DEBUG` local diagnostics; `INFO` business events; `WARNING` recoverable/retried; `ERROR` an operation failed; `CRITICAL` the process is unhealthy.
 
 ```python
+# At the boundary (here a CLI entry point): log once, then exit.
 try:
     deploy(target)
 except ServiceError:
-    log.exception("Deploy failed for target %s", target.name)   # ERROR + traceback
-    raise
+    log.exception("Deploy failed for target %s", target.name)  # ERROR + traceback
+    sys.exit(1)
 ```
 
 ### Structured JSON logging
 
-In containers, Azure Functions, or any environment with a log shipper, emit one JSON object per line. `python-json-logger` is the no-fuss option.
+In containers, or anywhere with a log shipper, emit one JSON object per line. `python-json-logger` does that.
+
+Do not use this in Azure Functions: the worker's own handler on the root logger [sends records to Application Insights](https://learn.microsoft.com/en-us/azure/azure-functions/functions-reference-python#logging-and-monitoring), and `root.handlers = [handler]` removes it. Use plain `logging` there and leave the handlers alone.
 
 ```python
 import logging
 import sys
+
 from pythonjsonlogger.json import JsonFormatter
 
 handler = logging.StreamHandler(sys.stdout)
@@ -354,7 +366,7 @@ log.info("deploy started", extra={"env": "prd", "resource_group": "rg-app"})
 
 ### Correlation IDs with `contextvars`
 
-To attach a `correlation_id` (and trace IDs) to every log line in a request or task scope, use `contextvars` plus a logging filter. `contextvars` flows correctly across `async` boundaries, unlike `threading.local`.
+To put a `correlation_id` (and trace IDs) on every log line in a request or task, use `contextvars` and a logging filter. `contextvars` carries across `async` boundaries, which `threading.local` does not.
 
 ```python
 import contextvars
@@ -364,33 +376,44 @@ _correlation_id: contextvars.ContextVar[str] = contextvars.ContextVar("correlati
 
 
 class ContextFilter(logging.Filter):
+    """Add the correlation ID to every record."""
+
     def filter(self, record: logging.LogRecord) -> bool:
+        """Set ``correlation_id`` and keep the record."""
         record.correlation_id = _correlation_id.get()
         return True
 
 
-logging.getLogger().addFilter(ContextFilter())
-# Include %(correlation_id)s in the format string, or it is added to JSON records automatically.
+# After logging is configured. A filter on the root logger misses records from child loggers.
+for handler in logging.getLogger().handlers:
+    handler.addFilter(ContextFilter())
+# Text output: put %(correlation_id)s in the format string. JSON output gets the key automatically.
 ```
 
 ### Logging library - `structlog`
 
-For richer structured logging without hand-rolling formatters and context plumbing, adopt [`structlog`](https://www.structlog.org/). It binds context once and renders JSON in production, pretty output in dev, and integrates with the standard library and OpenTelemetry.
+[`structlog`](https://www.structlog.org/) saves you writing the formatters and the context filter yourself. You bind context once, and it renders JSON in production and pretty output in dev. It works with the standard library and OpenTelemetry.
 
 ```python
 import structlog
 
 structlog.configure(
     processors=[
-        structlog.contextvars.merge_contextvars,        # auto-include bound contextvars
+        structlog.stdlib.filter_by_level,  # obey the logging level
+        structlog.contextvars.merge_contextvars,  # auto-include bound contextvars
         structlog.processors.add_log_level,
         structlog.processors.TimeStamper(fmt="iso", utc=True),
-        structlog.processors.dict_tracebacks,
+        # Not dict_tracebacks: it logs every local variable in the stack, secrets included.
+        structlog.processors.ExceptionRenderer(
+            structlog.tracebacks.ExceptionDictTransformer(show_locals=False)
+        ),
         structlog.processors.JSONRenderer(),
     ],
+    # Send lines through logging, not straight to stdout. Configure it with format="%(message)s".
+    logger_factory=structlog.stdlib.LoggerFactory(),
 )
 
-log = structlog.get_logger()
+log = structlog.get_logger(__name__)
 
 # Bind context once, reuse everywhere - every line carries job_id + tenant
 job_log = log.bind(job_id="abc123", tenant="acme")
@@ -402,11 +425,11 @@ job_log.warning("retrying", attempt=2)
 
 ## OpenTelemetry
 
-OpenTelemetry is the standard for traces, metrics, and logs. Python has mature support: an API/SDK, broad auto-instrumentation, and an OTLP exporter.
+OpenTelemetry is the standard for traces, metrics and logs. In Python, [traces and metrics are stable and logs are still in development](https://opentelemetry.io/docs/languages/python/).
 
 ### Zero-code auto-instrumentation
 
-The fastest path - no code changes. Auto-instrumentation wraps common libraries (requests, httpx, FastAPI, psycopg, etc.).
+Start here, as it needs no code changes. It wraps the common libraries (requests, httpx, FastAPI, psycopg and others) and exports over OTLP.
 
 ```bash
 uv add opentelemetry-distro opentelemetry-exporter-otlp
@@ -419,17 +442,15 @@ OTEL_RESOURCE_ATTRIBUTES=deployment.environment.name=production,service.namespac
   uv run opentelemetry-instrument python -m my_service
 ```
 
-### Manual instrumentation - traces, metrics, logs
+### Manual instrumentation - traces and metrics
 
-Configure providers once at startup (`telemetry.py`). Use `BatchSpanProcessor` so spans export in the background and flush on shutdown.
+Configure the providers once at startup (`telemetry.py`). `BatchSpanProcessor` and `PeriodicExportingMetricReader` export in the background. A long-running job that only flushes at exit loses its buffer if it crashes.
 
 ```python
 # telemetry.py
-import logging
-
 from opentelemetry import metrics, trace
-from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.exporter.otlp.proto.grpc.metric_exporter import OTLPMetricExporter
+from opentelemetry.exporter.otlp.proto.grpc.trace_exporter import OTLPSpanExporter
 from opentelemetry.sdk.metrics import MeterProvider
 from opentelemetry.sdk.metrics.export import PeriodicExportingMetricReader
 from opentelemetry.sdk.resources import Resource
@@ -438,7 +459,9 @@ from opentelemetry.sdk.trace.export import BatchSpanProcessor
 
 
 def configure_telemetry() -> None:
-    resource = Resource.create({"service.name": "my-service", "service.version": "1.4.0"})
+    """Set the trace and metric providers. Call once, at startup."""
+    # Reads OTEL_SERVICE_NAME and OTEL_RESOURCE_ATTRIBUTES. Attributes passed here override them.
+    resource = Resource.create()
 
     # Traces
     tracer_provider = TracerProvider(resource=resource)
@@ -456,74 +479,82 @@ deploy_counter = meter.create_counter("deploys", unit="1", description="Complete
 ```
 
 ```python
-# Use spans as context managers; record exceptions and set status on failure.
-from opentelemetry.trace import Status, StatusCode
-
-
+# An exception that leaves the block is recorded on the span and sets its status to ERROR.
 def deploy(target: DeployTarget) -> None:
+    """Deploy to ``target`` in a span and count the result."""
     with tracer.start_as_current_span("deploy") as span:
         span.set_attribute("deploy.environment", target.name)
         try:
             _run(target)
             deploy_counter.add(1, {"environment": target.name, "result": "success"})
-        except Exception as exc:
-            span.record_exception(exc)
-            span.set_status(Status(StatusCode.ERROR, str(exc)))
+        except Exception:
             deploy_counter.add(1, {"environment": target.name, "result": "failure"})
             raise
 ```
 
-> **Rule:** Prefer standard `OTEL_*` environment variables (`OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_RESOURCE_ATTRIBUTES`) over hardcoding endpoints. The same build then exports to any collector or backend by configuration alone. Always shut providers down cleanly (or rely on the SDK's atexit flush) so the final batch is not lost.
+> **Rule:** Do not hardcode endpoints. Set the standard `OTEL_*` environment variables (`OTEL_SERVICE_NAME`, `OTEL_EXPORTER_OTLP_ENDPOINT`, `OTEL_RESOURCE_ATTRIBUTES`) and the same build exports to any collector or backend. Always shut the providers down cleanly (or rely on the SDK's atexit flush) so the final batch is not lost.
 
 ---
 
 ## Azure Monitor Telemetry Sync
 
-For Azure-hosted services, the [`azure-monitor-opentelemetry`](https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-enable?tabs=python) distro is the supported, batteries-included path. One call wires OpenTelemetry traces, metrics, and logs to Application Insights and turns on auto-instrumentation. (The older OpenCensus SDK and `opencensus-ext-azure` exporter were retired on 30 September 2024 - do not use them.)
+For a new Azure-hosted service, use the Microsoft OpenTelemetry Distro, [`microsoft-opentelemetry`](https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-enable?tabs=python). One call sends traces, metrics and logs to Application Insights and turns on auto-instrumentation.
+
+A service already on `azure-monitor-opentelemetry` can stay on it, but do not initialise both in one application. Do not use the older OpenCensus SDK and `opencensus-ext-azure` exporter: they were retired on 30 September 2024 and are unsupported.
 
 ```python
-from azure.monitor.opentelemetry import configure_azure_monitor
+import logging
+
 from azure.identity import DefaultAzureCredential
+from microsoft.opentelemetry import use_microsoft_opentelemetry
+from opentelemetry import trace
 
 # Reads APPLICATIONINSIGHTS_CONNECTION_STRING from the environment (it identifies the
 # resource + ingestion endpoint). Passing a credential makes ingestion authenticate via
-# Entra ID rather than trusting the connection string's key - no secret in code.
-configure_azure_monitor(credential=DefaultAzureCredential())
+# Entra ID, with no secret in code.
+# Set up logging before this call. It adds a handler to the root logger, so a later basicConfig()
+# does nothing, and `root.handlers = [handler]` stops logs reaching Application Insights.
+use_microsoft_opentelemetry(
+    enable_azure_monitor=True,
+    azure_monitor_exporter_credential=DefaultAzureCredential(),
+)
 
 # After this call, the standard OpenTelemetry API and the stdlib logging module
-# both flow to Application Insights. Use them exactly as above:
-import logging
-from opentelemetry import trace
-
+# both flow to Application Insights. Use them as above:
 log = logging.getLogger(__name__)
+log.setLevel(logging.INFO)  # the default is WARNING, which would drop the line below
 tracer = trace.get_tracer(__name__)
 
 with tracer.start_as_current_span("startup"):
-    log.info("service started", extra={"env": "prd"})   # appears in App Insights traces table
+    log.info("service started", extra={"env": "prd"})  # appears in App Insights traces table
 ```
 
-> **Rule:** Set `APPLICATIONINSIGHTS_CONNECTION_STRING` from configuration (it identifies the resource and ingestion endpoint) and pass a `DefaultAzureCredential` so ingestion is authenticated by Entra ID - managed identity on Azure, `az login` / workload identity locally and in CI - rather than the connection string's key being the trust boundary. Grant the identity the **Monitoring Metrics Publisher** role.
+> **Rule:** Set `APPLICATIONINSIGHTS_CONNECTION_STRING` from configuration and pass a `DefaultAzureCredential`, so that Entra ID authenticates ingestion and you are not relying on the key in the connection string. That is a managed identity on Azure, and `az login` / workload identity locally and in CI. Grant the identity the **Monitoring Metrics Publisher** role, then [disable local authentication](https://learn.microsoft.com/en-us/azure/azure-monitor/app/azure-ad-authentication#disable-local-authentication) on the Application Insights resource. Until you do, it still accepts telemetry from anyone who has the connection string.
 
 ### Custom logs via the Logs Ingestion API
 
-For arbitrary structured records into a Log Analytics custom table (not application telemetry), use the `azure-monitor-ingestion` client with a Data Collection Rule (DCR), sending to the DCR's own logs ingestion endpoint or to a Data Collection Endpoint (DCE) - a DCE is only needed for private link or for older DCRs created without one. This replaced the HTTP Data Collector API, which stopped working on 14 September 2026.
+To send your own structured records (not application telemetry) to a Log Analytics custom table, use the `azure-monitor-ingestion` client with a Data Collection Rule (DCR). Send to the DCR's own logs ingestion endpoint or to a Data Collection Endpoint (DCE). You only need a DCE for private link, or when the DCR has no endpoint of its own (an older DCR, or one created without `"kind": "Direct"`).
+
+This replaces the HTTP Data Collector API: [support for it ended on 14 September 2026](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/custom-logs-migrate). It still ingests from clients on TLS 1.2 or later, but do not build anything new on it.
 
 ```python
+from datetime import UTC, datetime
+
 from azure.identity import DefaultAzureCredential
 from azure.monitor.ingestion import LogsIngestionClient
-from datetime import datetime, timezone
 
 client = LogsIngestionClient(
-    endpoint="https://dce-ldo-uks-prd.uksouth-1.ingest.monitor.azure.com",   # DCE or DCR logs ingestion endpoint
+    # DCE or DCR logs ingestion endpoint
+    endpoint="https://dce-ldo-uks-prd.uksouth-1.ingest.monitor.azure.com",
     credential=DefaultAzureCredential(),
 )
 
 client.upload(
-    rule_id="dcr-xxxxxxxxxxxxxxxx",          # DCR immutable ID
+    rule_id="dcr-xxxxxxxxxxxxxxxx",  # DCR immutable ID
     stream_name="Custom-DeployLog_CL",
     logs=[
         {
-            "TimeGenerated": datetime.now(timezone.utc).isoformat(),
+            "TimeGenerated": datetime.now(UTC).isoformat(),
             "Level": "Information",
             "Message": "Deploy completed",
             "Environment": "prd",
@@ -531,6 +562,8 @@ client.upload(
     ],
 )
 ```
+
+> **Rule:** Grant the calling identity the **Monitoring Metrics Publisher** role on the DCR. Without it the upload fails with HTTP 403, and a new assignment can take [up to 30 minutes](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/tutorial-logs-ingestion-portal) to apply.
 
 ---
 
@@ -550,13 +583,13 @@ secrets = SecretClient("https://kv-ldo-prd.vault.azure.net", credential)
 db_password = secrets.get_secret("db-password").value
 
 # ✅ Or read an injected environment variable, failing fast if it is absent
-api_token = os.environ["API_TOKEN"]          # KeyError at startup beats a None failing deep in a call
+api_token = os.environ["API_TOKEN"]  # KeyError at startup beats a None deep in a call
 
 # ❌ Never hardcode a secret, and never commit a .env holding real values
-API_TOKEN = "sk-live-1a2b3c..."              # in source = leaked the moment it is pushed
+API_TOKEN = "sk-live-1a2b3c..."  # in source = leaked the moment it is pushed
 ```
 
-> **Rule:** Secrets come from a secret store (Key Vault via `DefaultAzureCredential`) or an injected environment variable - never literals or committed config. Model secrets as `pydantic.SecretStr` so they cannot be accidentally `repr()`-ed into a log, add a logging filter that redacts known secret keys, and never place a secret in an exception message, URL, or log `extra`.
+> **Rule:** Model secrets as `pydantic.SecretStr` so a stray `repr()` cannot put one in a log. Add a logging filter that redacts known secret keys, and never place a secret in an exception message, URL or log `extra`.
 
 ### Validate untrusted input; avoid the dangerous builtins
 
@@ -567,6 +600,8 @@ from pydantic import BaseModel, Field
 
 
 class DeployRequest(BaseModel):
+    """What a caller may ask for."""
+
     environment: Literal["dev", "tst", "prd"]
     replicas: int = Field(ge=1, le=20)
 
@@ -576,7 +611,7 @@ class DeployRequest(BaseModel):
 request = DeployRequest.model_validate(payload)
 ```
 
-> **Rule:** Validate external input at the boundary with `pydantic` (or `dataclasses` plus explicit checks). Never `eval`/`exec` untrusted input, never `pickle.loads` data you did not produce, never `subprocess(..., shell=True)` with interpolated values (pass an argument list), and always `yaml.safe_load`. `bandit` (the Ruff `S` rules, already enabled in Tooling) flags these in the lint gate.
+> **Rule:** Validate external input at the boundary with `pydantic` (or `dataclasses` plus explicit checks). `eval`, `exec`, `pickle` and `yaml.load()` can all run code hidden in the data: never `eval`/`exec` untrusted input, never `pickle.loads` data you did not produce (use a vetted serialisation format), and always `yaml.safe_load`. Never `subprocess.run(..., shell=True)` with interpolated values, which is shell injection. Pass an argument list. The Ruff `S` rules (`bandit`), already on in [`pyproject.toml`](#pyprojecttoml), flag these.
 
 ### Supply chain - lock, hash, and audit dependencies
 
@@ -586,12 +621,12 @@ uv sync --locked         # CI installs only what the lock allows; fails on any d
 
 # Fail the build on known CVEs anywhere in the locked dependency tree. Audit an export of the
 # lockfile - a bare `uvx pip-audit` audits pip-audit's own throwaway environment, not your project.
-# (`uv audit` does this natively but is still experimental as of uv 0.13.)
-uv export --format requirements.txt --no-emit-project -o requirements.lock.txt
+# (`uv audit` does this natively but is still experimental as of uv 0.14.)
+uv export --locked --all-extras --format requirements.txt --no-emit-project -o requirements.lock.txt
 uvx pip-audit --disable-pip -r requirements.lock.txt
 ```
 
-> **Rule:** Commit the lockfile and install with `--locked` (hash-pinned) so builds are reproducible and tamper-evident. Run `pip-audit` in CI and treat a known-vulnerable dependency as a build failure. Resolve internal packages from a private index, and pin third-party GitHub Actions to a full commit SHA.
+> **Rule:** Commit the lockfile and install with `--locked` in CI. The exact versions make the build reproducible, and a package that has been tampered with fails its hash check. Run `pip-audit` there too, and fail the build on a known-vulnerable dependency. Resolve internal packages from a private index, and pin third-party GitHub Actions to a full commit SHA.
 
 ---
 
@@ -602,6 +637,7 @@ uvx pip-audit --disable-pip -r requirements.lock.txt
 ```python
 # conftest.py - shared fixtures
 import pytest
+
 from my_service.config import Config
 
 
@@ -613,24 +649,27 @@ def config() -> Config:
 ```python
 # test_storage.py
 import pytest
-from my_service.errors import ResourceNotFoundError
+from azure.core.exceptions import ResourceNotFoundError as AzureResourceNotFoundError
+
 from my_service.clients.storage import StorageClient
+from my_service.errors import ResourceNotFoundError
 
 
 class TestStorageClient:
     def test_get_blob_returns_content(self, mocker) -> None:
         mock_client = mocker.patch("my_service.clients.storage.BlobServiceClient")
-        mock_client.return_value.get_blob_client.return_value.download_blob.return_value.readall.return_value = b"data"
+        blob = mock_client.return_value.get_blob_client.return_value
+        blob.download_blob.return_value.readall.return_value = b"data"
 
         result = StorageClient("acct").get_blob("container", "name")
 
         assert result == b"data"
 
     def test_missing_blob_raises(self, mocker) -> None:
-        mocker.patch(
-            "my_service.clients.storage.BlobServiceClient",
-            side_effect=KeyError("nope"),
-        )
+        mock_client = mocker.patch("my_service.clients.storage.BlobServiceClient")
+        blob = mock_client.return_value.get_blob_client.return_value
+        blob.download_blob.side_effect = AzureResourceNotFoundError("nope")  # what the SDK raises
+
         with pytest.raises(ResourceNotFoundError):
             StorageClient("acct").get_blob("container", "missing")
 ```
@@ -639,6 +678,7 @@ class TestStorageClient:
 
 ```python
 import pytest
+
 from my_service.regions import to_azure_region
 
 
@@ -659,6 +699,9 @@ def test_region_lookup(code: str, expected: str) -> None:
 ```python
 import pytest
 
+from my_service.config import Config
+from my_service.http import fetch_all
+
 
 @pytest.mark.asyncio
 async def test_fetch_all(mocker) -> None:
@@ -668,14 +711,12 @@ async def test_fetch_all(mocker) -> None:
     response.json.return_value = {"id": "1"}
     mocker.patch("httpx.AsyncClient.get", return_value=response)
 
-    from my_service.http import fetch_all
     results = await fetch_all(["https://api.example.com/a"])
     assert results == [{"id": "1"}]
 
 
 def test_config_from_env(monkeypatch) -> None:
     monkeypatch.setenv("AZURE_SUBSCRIPTION_ID", "test-sub")
-    from my_service.config import Config
     assert Config().subscription_id == "test-sub"
 ```
 
@@ -689,7 +730,7 @@ def test_config_from_env(monkeypatch) -> None:
 | Integration | pytest (no mocks) | Real dependencies | PR merge, nightly |
 | Coverage | pytest-cov | Whole package | Every commit (fail under threshold) |
 
-> **Rule:** Unit tests mock all I/O - no real network, filesystem, or cloud calls. Patch at the boundary (the client class or function the code calls), not deep inside a third-party library. Enforce a coverage floor in CI (`--cov-fail-under=85`) so coverage cannot silently erode.
+> **Rule:** Unit tests mock all I/O: no real network, filesystem or cloud calls. Patch at the boundary (the client class or function the code calls), never deep inside a third-party library. Set a coverage floor in CI (`--cov-fail-under=85`), or coverage drops and nobody notices.
 
 ---
 
@@ -706,7 +747,8 @@ my-service = "my_service.cli:main"    # console entry point
 
 ```bash
 uv build                              # build sdist + wheel into dist/
-uv publish                            # publish to a registry (or Azure Artifacts feed)
+uv publish                            # publish to public PyPI, the default
+uv publish --index private-registry   # a private feed (Azure Artifacts): needs publish-url in [[tool.uv.index]]
 ```
 
 | Change | Version bump | Example |
@@ -715,7 +757,7 @@ uv publish                            # publish to a registry (or Azure Artifact
 | New backward-compatible feature | Minor | `1.4.0 → 1.5.0` |
 | Removed/changed public API, dropped Python version | Major | `1.4.0 → 2.0.0` |
 
-> **Rule:** Pin direct dependencies with a lower bound and a compatible upper bound (`>=0.27,<1.0`), and commit a lockfile (`uv.lock`) so builds are reproducible. Applications pin tightly; libraries keep ranges wide enough to compose.
+> **Rule:** Pin direct dependencies with a lower bound and a compatible upper bound (`>=0.27,<1.0`). Applications pin tightly. Libraries keep their ranges wide enough to install alongside other packages.
 
 ---
 
@@ -724,10 +766,12 @@ uv publish                            # publish to a registry (or Azure Artifact
 ### Standard stage order
 
 ```
-lint (ruff) → type-check (mypy) → test (pytest + coverage) → build → [approval] → publish
+lint (ruff) → type-check (mypy) → test (pytest + coverage) → audit (pip-audit) → build → [approval] → publish
 ```
 
 ### GitHub Actions reference
+
+The full pipeline, with the secret scan and the build that is kept, is in [CI/CD Standards](/docs/documents/cicd-standards#worked-example---a-python-service-pipeline).
 
 ```yaml
 name: Python
@@ -735,6 +779,9 @@ name: Python
 on:
   push: { branches: [main] }
   pull_request:
+
+permissions:
+  contents: read
 
 jobs:
   validate:
@@ -746,7 +793,7 @@ jobs:
           enable-cache: true
 
       - name: Install
-        run: uv sync --locked --extra dev
+        run: uv sync --locked
 
       - name: Lint
         run: uv run ruff check --output-format=github .
@@ -759,41 +806,39 @@ jobs:
 
       - name: Test
         run: uv run pytest --cov-fail-under=85
+
+      - name: Dependency audit
+        run: |
+          uv export --locked --all-extras --format requirements.txt --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit --disable-pip -r "$RUNNER_TEMP/requirements.txt"
 ```
 
-> **Rule:** Run `ruff format --check` (not `ruff format`) in CI - the formatter fixes locally and via pre-commit, never silently in the pipeline. A formatting drift fails the build and is fixed in a commit, keeping CI deterministic.
+> **Rule:** Run `ruff format --check` in CI, never `ruff format`. Formatting is fixed locally or by pre-commit, so a file that has drifted fails the build until someone commits the fix.
 
 ---
 
 ## Anti-patterns
 
-- 🚨 **Bare `except:`** - catches `KeyboardInterrupt` and `SystemExit`, hiding shutdown signals and unrelated failures. Catch a specific exception type, or `except Exception` only at an outermost boundary.
-- 🚨 **`print()` for diagnostics** - bypasses levels, handlers, formatters, and goes to stdout, mixing with real output. Use a logger from `logging.getLogger(__name__)`.
-- 🚨 **`yaml.load()` / `pickle.load()` / `eval()` on untrusted input** - arbitrary code execution. Use `yaml.safe_load()`, a vetted serialisation format, and never `eval`/`exec` on external data.
-- 🚨 **`subprocess` with `shell=True` and interpolated input** - shell injection. Pass an argument list and omit `shell=True`.
-- ⚠️ **f-strings in log calls** - `log.info(f"user {uid}")` builds the string even when the level is disabled and loses structured fields. Use lazy `%s` formatting and `extra={}`.
-- ⚠️ **Bare `Any` to silence mypy** - disables type checking for that value and everything downstream. Use `object` and narrow, a `Protocol`, or the real type.
-- ⚠️ **Mutable default arguments** - `def f(items=[])` shares one list across all calls. Default to `None` and create the object inside the function.
-- ⚠️ **Configuring logging inside library modules** - libraries call `getLogger(__name__)` and nothing else; the application owns handlers and levels. A library that calls `basicConfig()` hijacks the host's logging.
-- ⚠️ **Catching an exception only to `log.error(str(e))` and continue** - loses the traceback and swallows a failure that should propagate. Use `log.exception(...)` and re-raise, or do not catch it.
-- 🔬 **Logging secrets** - tokens, connection strings, and PII must be masked at the call site, even via structured fields. The telemetry backend is not a secret store.
-- 🔬 **`opencensus-ext-azure` for new telemetry** - retired in September 2024 and unsupported. Use the `azure-monitor-opentelemetry` distro.
-- 🔬 **Flushing telemetry only at process exit in long-running jobs** - a crash loses the buffer. Use `BatchSpanProcessor`/`PeriodicExportingMetricReader` (background export) and ensure clean shutdown so the final batch flushes.
+What to send back in a review. The linked sections have the reasons.
+
+- ⚠️ **Mutable default arguments.** `def f(items=[])` shares one list across all calls. Default to `None` and create the object inside the function.
+- 🚨 [Bare `except:`](#catch-narrowly-re-raise-with-context)
+- 🚨 [`print()` for diagnostics](#log-calls)
+- 🚨 [`yaml.load()`, `pickle.load()` or `eval()` on untrusted input](#validate-untrusted-input-avoid-the-dangerous-builtins)
+- 🚨 [`subprocess` with `shell=True` and interpolated input](#validate-untrusted-input-avoid-the-dangerous-builtins)
+- ⚠️ [f-strings in log calls](#log-calls)
+- ⚠️ [`log.error(str(e))`, then carrying on](#log-calls)
+- ⚠️ [Logging configured inside a library](#logging)
+- ⚠️ [Bare `Any` to silence mypy](#type-hints--static-analysis)
+- 🔬 [Secrets or PII in a log](#log-calls)
+- 🔬 [`opencensus-ext-azure` for new telemetry](#azure-monitor-telemetry-sync)
+- 🔬 [Telemetry flushed only at process exit in a long-running job](#manual-instrumentation---traces-and-metrics)
 
 ---
 
 ## See Also
 
-- [PEP 8 - Style Guide for Python Code](https://peps.python.org/pep-0008/)
-- [PEP 257 - Docstring Conventions](https://peps.python.org/pep-0257/)
 - [PEP 484 - Type Hints](https://peps.python.org/pep-0484/)
 - [Python Logging HOWTO](https://docs.python.org/3/howto/logging.html)
-- [Ruff - linter and formatter](https://docs.astral.sh/ruff/)
-- [mypy - static type checker](https://mypy.readthedocs.io/)
-- [uv - Python package and project manager](https://docs.astral.sh/uv/)
-- [pytest documentation](https://docs.pytest.org/)
-- [structlog](https://www.structlog.org/)
-- [OpenTelemetry Python](https://opentelemetry.io/docs/languages/python/)
-- [Azure Monitor OpenTelemetry distro for Python](https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-enable?tabs=python)
 - [Azure Monitor Logs Ingestion API](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-ingestion-api-overview)
 - [Python Cheatsheet](/docs/cheatsheets/python-cheatsheet) - quick-reference patterns

@@ -7,7 +7,7 @@ description: PowerShell 7+ patterns for Azure automation, DevOps pipelines, scri
 
 PowerShell 7+ patterns for Azure automation, DevOps pipelines, scripting, and systems administration. All examples are cross-platform unless noted.
 
-> **Versions:** PowerShell 7.6 LTS (examples run on 7.2+, but 7.4 and 7.5 reached end of support on 10 November 2026) / Az module 12+ (install the latest - only the current Az major is supported) / Pester 5.6+ (the examples also pass on Pester 6) / Microsoft.Graph 2.x. Windows-only cmdlets (`Out-GridView`, registry access, COM objects) are noted inline where they appear.
+> **Versions:** PowerShell 7.6 LTS (7.7 is the current stable release; examples run on 7.2+, but 7.4 and 7.5 reached end of support on 10 November 2026) / Az module 12+ (install the latest - only the current Az major is supported) / Pester 5.6+ (the examples also pass on Pester 6) / Microsoft.Graph 2.x. `Out-GridView` is Windows-only and is marked where it appears.
 >
 > **Last reviewed:** December 2026
 
@@ -25,13 +25,13 @@ PowerShell 7+ patterns for Azure automation, DevOps pipelines, scripting, and sy
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 $WarningPreference     = 'Continue'
-$VerbosePreference     = 'SilentlyContinue'
 # Set-PSDebug -Trace 2   # line-by-line trace for debugging
 ```
 
 ### Standard script parameter block
 
 ```powershell
+# Goes above Set-StrictMode: only comments, #Requires and using lines may come first
 [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
 param (
     [Parameter(Mandatory, HelpMessage = 'Azure subscription ID')]
@@ -61,7 +61,7 @@ function Register-Cleanup ([scriptblock]$Action) {
 }
 
 trap {
-    Write-Error "Unhandled error: $_"
+    Write-Error "Unhandled error: $_" -ErrorAction Continue   # under 'Stop' the trap would end here, before the cleanup
     foreach ($action in $script:CleanupActions) { & $action }
     exit 1
 }
@@ -71,9 +71,9 @@ trap {
 
 ## Logging
 
-> 🛠️ Deeper reference - covers stream selection (`Write-Information` vs `Write-Host` vs `Write-Verbose`), levelled wrappers, JSON output for log shippers, and stream redirection for CI. For quick lookups, jump to "Use the right stream".
+> 🛠️ Deeper reference - for a quick answer, the table in [Use the right stream](#use-the-right-stream) is enough. After it come levelled wrappers, JSON output for log shippers, and stream redirection for CI.
 
-PowerShell's `Write-*` cmdlets already form a layered logging system - the trick is using them correctly. `Write-Host` writes straight to the host (not pipeable, not capturable); for anything that should respect verbosity preferences or be captured, use the typed streams.
+PowerShell's `Write-*` cmdlets are already a logging system, with a numbered stream for each level. `Write-Host` also goes to the information stream (6), so `6>&1` captures it and `6>$null` silences it, but it prints even with the default `$InformationPreference`, which hides `Write-Information`. For anything that should respect the preference variables, use the other cmdlets.
 
 ### Use the right stream
 
@@ -85,7 +85,7 @@ PowerShell's `Write-*` cmdlets already form a layered logging system - the trick
 | `Write-Verbose`| 4 | Detailed diagnostics, off by default | `$VerbosePreference` / `-Verbose` |
 | `Write-Debug`  | 5 | Developer-only deep diagnostics | `$DebugPreference` / `-Debug` |
 | `Write-Information` | 6 | Structured info events - preferred over `Write-Host` | `$InformationPreference` / `-InformationAction` |
-| `Write-Host`   | 6 (info) | UI output only - colour, banners, prompts | No |
+| `Write-Host`   | 6 (info) | UI output only - colour, banners, prompts | No (only `Ignore` hides it) |
 
 Rule of thumb: **`Write-Information` for normal log lines, `Write-Verbose` for diagnostics, `Write-Warning` for things you want the user to see, `Write-Error` for failures.** Save `Write-Host` for colour/banners that aren't real log data.
 
@@ -114,14 +114,14 @@ function Deploy-Stack {
     }
 }
 
-# Default - quiet
+# Default - the start and finish lines only
 Deploy-Stack -Name app
 
 # Show diagnostics
 Deploy-Stack -Name app -Verbose
 ```
 
-### Leveled wrapper - timestamped, stream-correct
+### Levelled wrapper - timestamped, stream-correct
 
 ```powershell
 function Write-Log {
@@ -146,7 +146,7 @@ function Write-Log {
         'Verbose' { Write-Verbose     $line }
         'Info'    { Write-Information $line -InformationAction Continue }
         'Warning' { Write-Warning     $line }
-        'Error'   { Write-Error       $line }
+        'Error'   { Write-Error       $line -ErrorAction Continue }   # logs it; under 'Stop' it would end the script
     }
 }
 
@@ -185,6 +185,8 @@ Write-LogJson Info  'deploy started' -Context @{ env = 'prod'; correlation_id = 
 Write-LogJson Error 'apply failed'   -Context @{ exit_code = $LASTEXITCODE }
 ```
 
+`Write-LogJson` writes to the success stream, so inside a function that returns a value the log lines end up in the result. There, make its last line `[Console]::Out.WriteLine(($record | ConvertTo-Json -Compress -Depth 10))`.
+
 ### Capturing streams in scripts that call other scripts
 
 ```powershell
@@ -195,21 +197,29 @@ $all = & ./deploy.ps1 -Name app *>&1
 &  ./deploy.ps1 -Name app 6>info.log 3>warn.log 2>error.log
 
 # Streams can only be redirected to the success stream (n>&1) - '4>&2' is a parse error.
-# In CI, merge the diagnostic streams into the output and keep a copy for the run artifacts:
-&  ./deploy.ps1 -Name app -Verbose 3>&1 4>&1 6>&1 | Tee-Object -FilePath deploy.log
+# In CI, merge every stream, errors included, and keep a copy for the run artifacts:
+&  ./deploy.ps1 -Name app -Verbose *>&1 | Tee-Object -FilePath deploy.log
 ```
 
 ### Module-level: `PSFramework` if you need more
 
-`PSFramework` (`Install-Module PSFramework -Scope CurrentUser`) is the de-facto third-party logger - it provides log providers (file, JSON, Splunk, Azure Log Analytics), automatic rotation, structured fields, and runspace-safe writes. Worth pulling in for anything beyond simple scripts.
+`PSFramework` (`Install-Module PSFramework -Scope CurrentUser`) is the de-facto third-party logger - it provides log providers (file, JSON, Splunk, Azure Log Analytics), log rotation, structured fields, and runspace-safe writes. Worth pulling in for anything beyond simple scripts.
 
 ```powershell
 Import-Module PSFramework
 
-Set-PSFLoggingProvider -Name 'logfile' `
-    -FilePath  'C:\logs\deploy-%date%.json' `
-    -FileType  Json `
-    -Enabled   $true
+$logging = @{
+    Name         = 'logfile'
+    FilePath     = 'C:\logs\deploy-%date%.json'
+    FileType     = 'Json'
+    JsonCompress = $true   # one object per line
+    JsonNoComma  = $true   # the default puts commas between entries
+    JsonString   = $true   # level as text, not a number
+    Headers      = 'Timestamp', 'Level', 'Message', 'Tags', 'Data'   # Data is off by default
+    Enabled      = $true
+    Wait         = $true   # without it, early messages can be lost
+}
+Set-PSFLoggingProvider @logging
 
 Write-PSFMessage -Level Important -Message 'deploy started' -Tag 'deploy' `
     -Data @{ env = 'prod'; rg = 'rg-app' }
@@ -218,10 +228,10 @@ Write-PSFMessage -Level Important -Message 'deploy started' -Tag 'deploy' `
 ### Sensible defaults checklist
 
 - Always declare `[CmdletBinding()]` so callers get `-Verbose` / `-InformationAction` for free.
-- Set `$ErrorActionPreference = 'Stop'` so terminating errors propagate predictably.
+- Set `$ErrorActionPreference = 'Stop'` so non-terminating errors become terminating and reach `catch`.
 - Prefer `Write-Information` over `Write-Host` for log lines; reserve `Write-Host` for coloured UI output.
 - `Write-Verbose` for any diagnostic the user would only want when troubleshooting.
-- Use `Write-Error -ErrorAction Stop` (or `throw`) inside `catch` blocks - bare `Write-Error` is non-terminating.
+- Use `Write-Error -ErrorAction Stop` (or `throw`) inside `catch` blocks - bare `Write-Error` is non-terminating unless `$ErrorActionPreference` is `'Stop'`.
 - In CI/containers, emit JSON via `Write-LogJson` so log shippers can parse fields.
 
 ---
@@ -235,7 +245,7 @@ $name    = 'World'
 $count   = 42
 $pi      = 3.14159
 
-# f-string style (PowerShell 7+, not real f-strings - just expression interpolation)
+# Expandable string (double quotes)
 "Hello, $name! Count: $count"
 "Pi is $($pi.ToString('F2'))"
 
@@ -264,6 +274,7 @@ No $interpolation here
 $value = $env:MY_VAR ?? 'default'
 
 # Null-coalescing assignment (@{} is case-insensitive; [hashtable]::new() is not)
+# Under strict mode, set $config = $null first at script level, or this throws
 $config ??= @{}
 
 # Ternary
@@ -282,11 +293,11 @@ $item   = ${array}?[0]
 [int[]]$numbers  = 1, 2, 3, 4, 5
 [string[]]$names = @('Alice', 'Bob', 'Charlie')
 
-# ArrayList (mutable)
+# Generic List (mutable, typed)
 $list = [System.Collections.Generic.List[string]]::new()
 $list.Add('item1')
 $list.AddRange([string[]]@('item2', 'item3'))
-$list.Remove('item1')
+$null = $list.Remove('item1')   # returns a bool, which would land in your output
 
 # Hashtable
 $map = @{
@@ -306,7 +317,8 @@ $ordered = [ordered]@{
 # Dictionary
 $dict = [System.Collections.Generic.Dictionary[string, int]]::new()
 $dict['a'] = 1
-$dict.TryGetValue('b', [ref]$null)
+$value = 0
+if ($dict.TryGetValue('a', [ref]$value)) { $value }   # 1
 ```
 
 ### PSCustomObject
@@ -337,8 +349,7 @@ $rows = @(
 ```powershell
 # Select-Object creates a PSCustomObject directly (no explicit cast needed)
 $report = Get-AzResource | Select-Object Name, ResourceType,
-    @{ Name = 'RG'; Expression = { $_.ResourceGroupName } },
-    @{ Name = 'AgeHours'; Expression = { ((Get-Date) - $_.ChangedTime).TotalHours -as [int] } }
+    @{ Name = 'RG'; Expression = { $_.ResourceGroupName } }
 
 # ForEach-Object for richer logic
 $report = Get-AzResourceGroup | ForEach-Object {
@@ -443,7 +454,7 @@ function Get-DeployStatus {
     param ([Parameter(Mandatory)][string[]]$ResourceGroup)
 
     foreach ($rg in $ResourceGroup) {
-        $resources = @(Get-AzResource -ResourceGroupName $rg -ErrorAction SilentlyContinue)
+        $resources = @(Get-AzResource -ResourceGroupName $rg -ErrorAction Stop)   # or a group you cannot read is reported as Empty
         $obj = [PSCustomObject]@{
             ResourceGroup = $rg
             ResourceCount = $resources.Count
@@ -473,7 +484,7 @@ Get-Process | Where-Object { $_.CPU -gt 100 -and $_.Name -ne 'Idle' }
 1..5 | ForEach-Object { $_ * 2 }
 
 # Select-Object
-Get-Process | Select-Object Name, CPU, @{ Name = 'MemMB'; Expression = { [math]::Round($_.WorkingSet / 1MB, 1) } }
+Get-Process | Select-Object Name, CPU, @{ Name = 'MemMB'; Expression = { [math]::Round($_.WorkingSet64 / 1MB, 1) } }
 
 # Group-Object / Sort-Object
 Get-Process | Group-Object -Property Name | Sort-Object Count -Descending | Select-Object -First 10
@@ -497,10 +508,10 @@ try {
 catch {
     # A try can have only ONE catch-all, and it must be the last catch block.
     # Branch on the error inside it (or use typed catch blocks - see "full reference" below).
-    if ($_.Exception.Message -match 'ResourceGroupNotFound|was not found') {
+    if ($_.Exception.Message -match 'does not exist') {
         Write-Warning "Resource group not found: $($_.Exception.Message)"
     } else {
-        Write-Error "Unexpected error [$($_.Exception.GetType().Name)]: $_"
+        Write-Error "Unexpected error [$($_.Exception.GetType().Name)]: $_" -ErrorAction Continue
         throw
     }
 }
@@ -526,6 +537,7 @@ if (-not $?) { throw "git exited with code $LASTEXITCODE" }
 Every `catch` block receives the current error as `$_` (an `ErrorRecord`). Multiple `catch` clauses are tested top-to-bottom; the first matching type wins.
 
 ```powershell
+$tmpFile = New-TemporaryFile   # before try, so finally always has a path
 try {
     # Only terminating errors are caught. Convert non-terminating ones first:
     $settings = Get-Content -Path $SettingsPath -Raw -ErrorAction Stop | ConvertFrom-Json
@@ -539,7 +551,8 @@ catch [System.Management.Automation.ItemNotFoundException] {
 }
 catch [System.Net.Http.HttpRequestException], [System.Net.WebException] {
     # Multiple types in a single catch (PS 3+)
-    Write-Error "Network failure during deploy: $($_.Exception.Message)"
+    # Continue, or 'Stop' throws here and the original exception is lost
+    Write-Error "Network failure during deploy: $($_.Exception.Message)" -ErrorAction Continue
     throw   # re-throw so the caller sees the error
 }
 catch {
@@ -547,14 +560,15 @@ catch {
     $ex   = $_.Exception
     $type = $ex.GetType().FullName
     $line = $_.InvocationInfo.ScriptLineNumber
-    Write-Error "[$type] at line ${line}: $ex"   # ${} needed - "$line:" parses as a drive-qualified variable
+    Write-Error "[$type] at line ${line}: $ex" -ErrorAction Continue   # ${} needed - "$line:" parses as a drive-qualified variable
     throw
 }
 finally {
     # Runs unconditionally - whether try succeeded, caught, or a catch re-threw.
     # Use for cleanup: closing connections, removing temp files, etc.
     # NOTE: if finally itself throws, the original exception is lost.
-    Disconnect-AzAccount -ErrorAction SilentlyContinue
+    # Pair with Connect-AzAccount -Scope Process: without -Scope this removes your saved sign-in too
+    Disconnect-AzAccount -Scope Process -ErrorAction SilentlyContinue
     Remove-Item $tmpFile -ErrorAction SilentlyContinue
 }
 ```
@@ -572,7 +586,7 @@ catch {
     $_.InvocationInfo.ScriptName          # script file path
     $_.ScriptStackTrace                   # full PS call stack as a string
     $_.CategoryInfo.Category              # e.g. ObjectNotFound, PermissionDenied
-    $_.FullyQualifiedErrorId              # e.g. 'ResourceGroupNotFound,Microsoft.Azure...'
+    $_.FullyQualifiedErrorId              # e.g. 'PathNotFound,Microsoft.PowerShell.Commands.GetItemCommand'
     $_.TargetObject                       # the object the cmdlet was operating on
 }
 ```
@@ -585,7 +599,7 @@ catch {
 |---|---|---|
 | **Scope** | Tied to a specific `try` block | Entire enclosing scope (function, script) |
 | **Specificity** | Per-block, ordered type matching | Single handler per exception type per scope |
-| **Flow control** | Re-throw with `throw`; swallow by not throwing | `break` exits the scope, `continue` resumes after the error line |
+| **Flow control** | Re-throw with `throw`; swallow by not throwing | `break` exits the scope, `continue` resumes after the error line; with neither, the error is printed and the next statement runs, unless `$ErrorActionPreference` is `Stop` |
 | **Nesting** | Inner `try` shadows outer | Inner scope `trap` shadows outer scope |
 | **When to use** | Structured error handling in functions and scripts | Script-level safety nets; cleanup-on-exit guards |
 
@@ -597,33 +611,34 @@ trap [System.IO.IOException] {
 }
 
 trap {
-    Write-Error "Unhandled terminating error: $_"
+    Write-Error "Unhandled terminating error: $_" -ErrorAction Continue
     break      # exit the current scope (propagate to caller)
 }
 
-# Script-level safety net combining trap + cleanup list
+# Safety net with a cleanup list (in place of the trap above: only the first match in a scope runs)
 $script:Cleanup = [System.Collections.Generic.List[scriptblock]]::new()
 
 trap {
-    Write-Error "Fatal: $_"
+    Write-Error "Fatal: $_" -ErrorAction Continue
     foreach ($action in $script:Cleanup) { & $action }
     exit 1
 }
 
+$tmpDir = New-Item -ItemType Directory -Path (Join-Path ([System.IO.Path]::GetTempPath()) (New-Guid))
 $script:Cleanup.Add({ Remove-Item $tmpDir -Recurse -ErrorAction SilentlyContinue })
-$script:Cleanup.Add({ Disconnect-AzAccount -ErrorAction SilentlyContinue })
+$script:Cleanup.Add({ Disconnect-AzAccount -Scope Process -ErrorAction SilentlyContinue })
 
 # --- try/catch does the same thing with explicit structure ---
 try {
     & ./risky-operation.ps1
 }
 catch {
-    Write-Error "Fatal: $_"
+    Write-Error "Fatal: $_" -ErrorAction Continue
     throw
 }
 finally {
     Remove-Item $tmpDir -Recurse -ErrorAction SilentlyContinue
-    Disconnect-AzAccount -ErrorAction SilentlyContinue
+    Disconnect-AzAccount -Scope Process -ErrorAction SilentlyContinue
 }
 ```
 
@@ -635,7 +650,7 @@ finally {
 switch ($Environment) {
     'prod'    { $sku = 'Standard_D4s_v5'; break }
     'staging' { $sku = 'Standard_D2s_v5'; break }
-    default   { $sku = 'Standard_B2ms' }
+    default   { $sku = 'Standard_B2s_v2' }
 }
 
 # -Regex and -Wildcard switches
@@ -696,10 +711,6 @@ function Invoke-MyOperation {
         [ValidateRange(1, 100)]
         [int]$Retries = 3,
 
-        [Parameter()]
-        [ValidateSet('JSON', 'CSV', 'Table')]
-        [string]$OutputFormat = 'Table',
-
         [Parameter(ValueFromPipeline)]
         [object[]]$InputObject
     )
@@ -718,11 +729,7 @@ function Invoke-MyOperation {
     }
 
     end {
-        switch ($OutputFormat) {
-            'JSON'  { $results | ConvertTo-Json -Depth 5 }
-            'CSV'   { $results | Export-Csv -Path 'output.csv' -NoTypeInformation }
-            default { $results | Format-Table -AutoSize }
-        }
+        $results   # emit objects: the caller formats or exports them
     }
 }
 ```
@@ -757,7 +764,7 @@ param (
     # Validation attributes (stackable)
     [ValidateNotNullOrEmpty()]
     [ValidateLength(1, 64)]
-    [ValidatePattern('^[a-z][a-z0-9-]{0,62}$')]
+    [ValidatePattern('^[a-z][a-z0-9-]{0,62}$', Options = 'None')]   # case-insensitive without Options
     [string]$Slug,
 
     [ValidateRange(1, 65535)]
@@ -808,7 +815,7 @@ function Measure-DeployTime {
     }
 
     process {
-        # Runs once per pipeline object (or per element in an array arg).
+        # Runs once per pipeline object. An array passed as an argument is not split: [string] rejects it.
         # $ResourceGroup is bound to each incoming value.
         $itemSw = [System.Diagnostics.Stopwatch]::StartNew()
         try {
@@ -846,25 +853,33 @@ function Remove-StaleResources {
     [CmdletBinding(SupportsShouldProcess, ConfirmImpact = 'High')]
     param (
         [Parameter(Mandatory)][string]$ResourceGroupName,
-        [int]$OlderThanDays = 30
+        [int]$OlderThanDays = 30,
+        [switch]$Force
     )
 
-    $cutoff    = (Get-Date).AddDays(-$OlderThanDays)
-    $resources = Get-AzResource -ResourceGroupName $ResourceGroupName |
-                 Where-Object { $_.ChangedTime -lt $cutoff }
+    if ($Force -and -not $PSBoundParameters.ContainsKey('Confirm')) { $ConfirmPreference = 'None' }
+
+    # Get-AzResource leaves ChangedTime empty, and $null -lt $cutoff is True: ask ARM for it
+    # -Paginate needs Az 14.4+
+    $cutoff   = (Get-Date).ToUniversalTime().AddDays(-$OlderThanDays)
+    $path     = "/subscriptions/$((Get-AzContext).Subscription.Id)/resourceGroups/$ResourceGroupName/resources"
+    $response = Invoke-AzRestMethod -Path "${path}?`$expand=changedTime&api-version=2021-04-01" -Paginate
+    if ($response.StatusCode -ne 200) { throw "Listing $ResourceGroupName failed: $($response.Content)" }
+    $resources = ($response.Content | ConvertFrom-Json).value |
+                 Where-Object { $_.changedTime -and $_.changedTime -lt $cutoff }
 
     foreach ($res in $resources) {
-        # ShouldProcess returns $true normally, $false under -WhatIf, prompts under -Confirm
+        # ConfirmImpact is High, so this prompts by default; returns $false under -WhatIf
         if ($PSCmdlet.ShouldProcess($res.Name, "Remove resource")) {
-            Remove-AzResource -ResourceId $res.Id -Force
+            Remove-AzResource -ResourceId $res.Id -Force -Confirm:$false   # or -Confirm prompts twice
             Write-Verbose "Removed $($res.Name)"
         }
     }
 }
 
 Remove-StaleResources -ResourceGroupName 'rg-old' -WhatIf       # shows what would happen
-Remove-StaleResources -ResourceGroupName 'rg-old' -Confirm       # prompts for each
-Remove-StaleResources -ResourceGroupName 'rg-old' -Force         # (with [switch]$Force) skips confirmation
+Remove-StaleResources -ResourceGroupName 'rg-old' -Confirm       # prompts for each (the default here)
+Remove-StaleResources -ResourceGroupName 'rg-old' -Force         # skips the prompts
 ```
 
 ### Retry helper
@@ -953,9 +968,10 @@ Compress-Archive -Path 'dist/*' -DestinationPath 'release.zip' -Force
 # Extract zip
 Expand-Archive -Path 'release.zip' -DestinationPath './extracted' -Force
 
-# .NET for streaming (large files)
-Add-Type -AssemblyName System.IO.Compression.FileSystem
-[System.IO.Compression.ZipFile]::CreateFromDirectory('./dist', 'release.zip')
+# .NET for files over 2 GB, and for the hidden files Compress-Archive skips
+Add-Type -AssemblyName System.IO.Compression.FileSystem   # needed on Windows PowerShell 5.1
+$zip = Join-Path $PWD 'release-full.zip'                  # full paths: .NET ignores Set-Location
+[System.IO.Compression.ZipFile]::CreateFromDirectory((Join-Path $PWD 'dist'), $zip)   # fails if the zip exists
 ```
 
 ---
@@ -976,7 +992,7 @@ $response = Invoke-RestMethod `
     -TimeoutSec 30
 
 # POST JSON body
-$body = @{ name = 'new-branch'; sha = 'abc123' } | ConvertTo-Json
+$body = @{ ref = 'refs/heads/new-branch'; sha = '<full 40-character commit SHA>' } | ConvertTo-Json
 Invoke-RestMethod `
     -Uri         'https://api.github.com/repos/owner/repo/git/refs' `
     -Method      POST `
@@ -984,17 +1000,14 @@ Invoke-RestMethod `
     -Body        $body `
     -ContentType 'application/json'
 
-# Handle pagination (Link header)
+# Handle pagination (RelationLink is the parsed Link header, PS 6+)
 function Get-AllPages {
-    param ([string]$Url, [hashtable]$Headers)
-    do {
+    param ([Parameter(Mandatory)][string]$Url, [hashtable]$Headers)
+    while ($Url) {
         $response = Invoke-WebRequest -Uri $Url -Headers $Headers
-        $Url      = $null
-        if ($response.Headers['Link'] -match '<([^>]+)>;\s*rel="next"') {
-            $Url = $Matches[1]
-        }
-        $response.Content | ConvertFrom-Json | Select-Object -ExpandProperty items
-    } while ($Url)
+        $response.Content | ConvertFrom-Json   # search endpoints wrap the results: add .items
+        $Url = $response.RelationLink['next']
+    }
 }
 ```
 
@@ -1006,13 +1019,15 @@ function Invoke-ArmApi {
     param (
         [string]$Method = 'GET',
         [Parameter(Mandatory)][string]$ResourceId,
-        [string]$ApiVersion = '2023-07-01',
+        [Parameter(Mandatory)][string]$ApiVersion,   # differs per resource type
         [object]$Body
     )
     $uri = "https://management.azure.com${ResourceId}?api-version=${ApiVersion}"
     $params = @{ Method = $Method; Uri = $uri }
     if ($Body) { $params['Payload'] = ($Body | ConvertTo-Json -Depth 10) }
-    (Invoke-AzRestMethod @params).Content | ConvertFrom-Json
+    $response = Invoke-AzRestMethod @params
+    if ($response.StatusCode -ge 400) { throw "ARM returned $($response.StatusCode): $($response.Content)" }
+    $response.Content | ConvertFrom-Json
 }
 
 # Get resource locks
@@ -1026,7 +1041,7 @@ Invoke-ArmApi -ResourceId "/subscriptions/$subId/resourceGroups/$rgName/provider
 ### Start-ThreadJob (parallel, in-process)
 
 ```powershell
-# Built into PS 7+ (Microsoft.PowerShell.ThreadJob); on Windows PowerShell 5.1: Install-PSResource Microsoft.PowerShell.ThreadJob
+# Built into PS 7+ (as ThreadJob before 7.6); on Windows PowerShell 5.1: Install-Module Microsoft.PowerShell.ThreadJob
 $jobs = 'rg-dev', 'rg-staging', 'rg-prod' | ForEach-Object {
     $rg = $_
     Start-ThreadJob -ScriptBlock {
@@ -1061,14 +1076,15 @@ Remove-Job $job
 ### ForEach-Object -Parallel
 
 ```powershell
-$subscriptions = Get-AzSubscription
+# Runspaces share one Az context: never call Set-AzContext inside -Parallel, pass a context to each cmdlet
+$original = Get-AzContext
+$contexts = Get-AzSubscription | ForEach-Object { Set-AzContext -SubscriptionObject $_ }
+Set-AzContext -Context $original | Out-Null
 
-$report = $subscriptions | ForEach-Object -Parallel {
-    Import-Module Az.Resources -ErrorAction Stop
-    Set-AzContext -SubscriptionId $_.Id | Out-Null
-    $rgs = Get-AzResourceGroup
+$report = $contexts | ForEach-Object -Parallel {
+    $rgs = @(Get-AzResourceGroup -DefaultProfile $_)
     [PSCustomObject]@{
-        Subscription = $_.Name
+        Subscription = $_.Subscription.Name
         RGCount      = $rgs.Count
     }
 } -ThrottleLimit 10 -TimeoutSeconds 120
@@ -1112,7 +1128,7 @@ Connect-AzAccount -Identity -AccountId '<client-id-of-uami>'
 ### Federated / OIDC (GitHub Actions) ✅ Current preferred CI/CD auth pattern (as of 2026)
 
 ```powershell
-# In a GitHub Actions workflow, ACTIONS_ID_TOKEN_REQUEST_URL and ACTIONS_ID_TOKEN_REQUEST_TOKEN are set
+# The job needs the id-token: write permission; GitHub then sets the two ACTIONS_ID_TOKEN_REQUEST_ variables
 $token = (Invoke-RestMethod `
     -Uri     "$env:ACTIONS_ID_TOKEN_REQUEST_URL&audience=api://AzureADTokenExchange" `
     -Headers @{ Authorization = "Bearer $env:ACTIONS_ID_TOKEN_REQUEST_TOKEN" }
@@ -1157,9 +1173,8 @@ New-AzResourceGroup -Name 'rg-myapp-prod-uksouth' -Location 'uksouth' -Tag @{
 }
 
 # Update tags (merge, don't overwrite)
-$rg   = Get-AzResourceGroup -Name 'rg-myapp-prod-uksouth'
-$tags = $rg.Tags + @{ NewTag = 'value' }
-Set-AzResourceGroup -Name $rg.ResourceGroupName -Tag $tags
+$rg = Get-AzResourceGroup -Name 'rg-myapp-prod-uksouth'
+Update-AzTag -ResourceId $rg.ResourceId -Tag @{ NewTag = 'value' } -Operation Merge
 
 # Tag all resources in an RG
 Get-AzResource -ResourceGroupName 'rg-myapp-prod-uksouth' | ForEach-Object {
@@ -1167,7 +1182,7 @@ Get-AzResource -ResourceGroupName 'rg-myapp-prod-uksouth' | ForEach-Object {
 }
 
 # Find resources missing a tag
-Get-AzResource | Where-Object { -not $_.Tags.ContainsKey('Environment') } |
+Get-AzResource | Where-Object { -not $_.Tags -or $_.Tags.Keys -notcontains 'Environment' } |
     Select-Object Name, ResourceType, ResourceGroupName
 ```
 
@@ -1184,8 +1199,9 @@ $secret = (Get-AzKeyVaultSecret -VaultName 'kv-myapp-prod' -Name 'db-password' -
 # List secrets
 Get-AzKeyVaultSecret -VaultName 'kv-myapp-prod' | Select-Object Name, Enabled, Expires
 
-# Rotate - create new version
-$newVal = ConvertTo-SecureString (New-Guid).Guid -AsPlainText -Force
+# Rotate - create new version (GetBytes needs PS 7.2+)
+$bytes  = [System.Security.Cryptography.RandomNumberGenerator]::GetBytes(32)
+$newVal = ConvertTo-SecureString ([Convert]::ToBase64String($bytes)) -AsPlainText -Force
 Set-AzKeyVaultSecret -VaultName 'kv-myapp-prod' -Name 'api-key' -SecretValue $newVal
 
 # Grant access (RBAC model)
@@ -1205,8 +1221,8 @@ New-AzRoleAssignment `
     -RoleDefinitionName 'Contributor' `
     -Scope              "/subscriptions/$subId/resourceGroups/rg-myapp-prod-uksouth"
 
-# List assignments on a scope
-Get-AzRoleAssignment -Scope "/subscriptions/$subId" |
+# List assignments on a scope (-AtScope leaves out those on child scopes)
+Get-AzRoleAssignment -Scope "/subscriptions/$subId" -AtScope |
     Select-Object DisplayName, RoleDefinitionName, SignInName, ObjectType |
     Sort-Object RoleDefinitionName
 
@@ -1245,8 +1261,8 @@ Register-AzProviderWithWait 'Microsoft.KeyVault'
 ### Storage operations
 
 ```powershell
-# Get storage account context
-$storageCtx = (Get-AzStorageAccount -ResourceGroupName 'rg-data' -Name 'stdataprod').Context
+# Storage context with your Entra ID sign-in, no account key (needs Storage Blob Data Contributor)
+$storageCtx = New-AzStorageContext -StorageAccountName 'stdataprod' -UseConnectedAccount
 
 # Upload file
 Set-AzStorageBlobContent `
@@ -1261,7 +1277,7 @@ Get-AzStorageBlob -Container 'raw' -Prefix 'data/2025/' -Context $storageCtx |
     Sort-Object LastModified -Descending |
     Select-Object Name, Length, LastModified
 
-# Generate SAS URL (1-hour read access)
+# Generate a user delegation SAS URL (1-hour read access)
 New-AzStorageBlobSASToken `
     -Container  'raw' `
     -Blob       'data/file.parquet' `
@@ -1291,7 +1307,10 @@ $fedCred = @{
     Audience = @('api://AzureADTokenExchange')
     Issuer   = 'https://token.actions.githubusercontent.com'
     Name     = 'github-actions-main'
-    Subject  = 'repo:myorg/myrepo:ref:refs/heads/main'
+    # Repositories created, renamed or transferred after 15 July 2026 have IDs in the subject:
+    #   gh api repos/myorg/myrepo --jq '.owner.id, .id'
+    # Older ones send 'repo:myorg/myrepo:ref:refs/heads/main' until they opt in
+    Subject  = 'repo:myorg@<owner-id>/myrepo@<repo-id>:ref:refs/heads/main'
 }
 New-AzADAppFederatedCredential -ApplicationObjectId $app.Id @fedCred   # object ID, not the AppId
 
@@ -1315,14 +1334,16 @@ $cred         = [System.Management.Automation.PSCredential]::new($env:AZURE_CLIE
 Connect-MgGraph -TenantId $env:AZURE_TENANT_ID -ClientSecretCredential $cred
 
 # Users
-Get-MgUser -Filter "Department eq 'Engineering'" -Select 'DisplayName,Mail,JobTitle' -All |
+Get-MgUser -Filter "Department eq 'Engineering'" -Property DisplayName, Mail, JobTitle -All |
+    Select-Object DisplayName, Mail, JobTitle |
     Export-Csv 'engineers.csv' -NoTypeInformation
 
-# Find disabled accounts that are members of groups
+# Find disabled accounts that still have memberships (groups, directory roles, administrative units)
 Get-MgUser -Filter "AccountEnabled eq false" -All | ForEach-Object {
-    $groups = Get-MgUserMemberOf -UserId $_.Id
-    if ($groups) {
-        [PSCustomObject]@{ User = $_.DisplayName; Groups = ($groups.AdditionalProperties['displayName'] -join ', ') }
+    $memberOf = Get-MgUserMemberOf -UserId $_.Id -All
+    if ($memberOf) {
+        $names = $memberOf | ForEach-Object { $_.AdditionalProperties['displayName'] }
+        [PSCustomObject]@{ User = $_.DisplayName; MemberOf = ($names -join ', ') }
     }
 }
 
@@ -1352,7 +1373,8 @@ Get-AzPolicyState -Filter "ComplianceState eq 'NonCompliant'" |
     Sort-Object PolicyDefinitionName |
     Format-Table -AutoSize
 
-# Assign built-in policy
+# Assign built-in policy. This one denies: a resource without the tag can't be created or updated
+# Add -EnforcementMode DoNotEnforce to see compliance first without blocking anything
 # Match the exact name - '-match "Require a tag"' returns several definitions and the assignment fails
 $definition = Get-AzPolicyDefinition -BuiltIn | Where-Object { $_.DisplayName -eq 'Require a tag on resources' }
 New-AzPolicyAssignment `
@@ -1360,7 +1382,7 @@ New-AzPolicyAssignment `
     -DisplayName        'Require Environment tag' `
     -Scope              "/subscriptions/$subId" `
     -PolicyDefinition   $definition `
-    -PolicyParameterObject @{ tagName = @{ value = 'Environment' } }
+    -PolicyParameterObject @{ tagName = 'Environment' }
 
 # Trigger compliance scan
 Start-AzPolicyComplianceScan -ResourceGroupName 'rg-myapp-prod-uksouth' -AsJob
@@ -1418,13 +1440,15 @@ $data | Out-GridView -Title 'Resource Groups' -PassThru
 # Set output for downstream steps
 function Set-GitHubOutput {
     param ([string]$Name, [string]$Value)
-    "$Name=$Value" | Add-Content -Path $env:GITHUB_OUTPUT -Encoding UTF8
+    $delimiter = "EOF_$(New-Guid)"   # random, so a value can't close it early
+    "$Name<<$delimiter", $Value, $delimiter | Add-Content -Path $env:GITHUB_OUTPUT -Encoding UTF8
 }
 
 # Set environment variable for downstream steps
 function Set-GitHubEnv {
     param ([string]$Name, [string]$Value)
-    "$Name=$Value" | Add-Content -Path $env:GITHUB_ENV -Encoding UTF8
+    $delimiter = "EOF_$(New-Guid)"
+    "$Name<<$delimiter", $Value, $delimiter | Add-Content -Path $env:GITHUB_ENV -Encoding UTF8
 }
 
 # Group log output
@@ -1465,10 +1489,12 @@ function Set-AzDOResult {
     Write-Host "##vso[task.complete result=$Result;]$Message"
 }
 
-# Detect pipeline vs local
-$inPipeline = ($env:TF_BUILD -eq 'True') -or ($env:GITHUB_ACTIONS -eq 'true')
-if ($inPipeline) {
+# Detect the pipeline (neither variable is set locally)
+if ($env:TF_BUILD -eq 'True') {
     Set-AzDOVariable -Name 'DeployVersion' -Value '1.2.3' -IsOutput
+}
+elseif ($env:GITHUB_ACTIONS -eq 'true') {
+    Set-GitHubOutput -Name 'DeployVersion' -Value '1.2.3'
 }
 ```
 
@@ -1495,7 +1521,7 @@ Invoke-Native { terraform apply tfplan }
 
 ## Pester Testing
 
-> 🛠️ Deeper reference - covers test structure, configuration, mocking patterns, and tag-filtered runs. Assumes Pester 5.6+; the examples also pass unchanged on Pester 6 (GA July 2026, which supports Windows PowerShell 5.1 and PowerShell 7.4+). For quick test execution, jump to "Pester configuration and running".
+> 🛠️ Deeper reference - written for Pester 5.6+. The examples also pass unchanged on Pester 6 (GA July 2026), which supports Windows PowerShell 5.1 and PowerShell 7.4+. To run tests you already have, go to [Pester configuration and running](#pester-configuration-and-running).
 
 ### Basic test structure
 
@@ -1559,7 +1585,8 @@ $config.TestResult.Enabled    = $true
 $config.TestResult.OutputPath = 'test-results.xml'
 Invoke-Pester -Configuration $config
 
-# Tag-filtered run
+# Tag-filtered run: needs -Tag on the block, e.g. Describe 'Deploy-Infrastructure' -Tag 'Unit' { ... }
+# A tag that matches nothing runs 0 tests and still exits 0
 $config.Filter.Tag = @('Unit')
 Invoke-Pester -Configuration $config
 ```
@@ -1611,13 +1638,15 @@ function Export-SentinelWatchlist {
            "/resourceGroups/$ResourceGroupName" +
            "/providers/Microsoft.OperationalInsights/workspaces/$WorkspaceName" +
            "/providers/Microsoft.SecurityInsights/watchlists/$WatchlistName" +
-           "/watchlistItems?api-version=2023-02-01"
+           "/watchlistItems?api-version=2025-09-01"
 
     $items = @()
     do {
-        $response = (Invoke-AzRestMethod -Method GET -Uri $uri).Content | ConvertFrom-Json
-        $items   += $response.value.properties.itemsKeyValue
-        $uri      = $response.nextLink
+        $result = Invoke-AzRestMethod -Method GET -Uri $uri   # doesn't throw on a 403 or 404
+        if ($result.StatusCode -ne 200) { throw "Watchlist read failed ($($result.StatusCode)): $($result.Content)" }
+        $response = $result.Content | ConvertFrom-Json
+        $items   += $response.value | ForEach-Object { $_.properties.itemsKeyValue }
+        $uri      = $response.PSObject.Properties['nextLink']?.Value   # absent on the last page
     } while ($uri)
 
     $items | Export-Csv -Path $OutputPath -NoTypeInformation -Encoding UTF8
@@ -1625,7 +1654,7 @@ function Export-SentinelWatchlist {
 }
 ```
 
-### Bulk update watchlist items
+### Bulk add watchlist items
 
 ```powershell
 function Add-SentinelWatchlistItem {
@@ -1640,12 +1669,14 @@ function Add-SentinelWatchlistItem {
             "/resourceGroups/$ResourceGroupName" +
             "/providers/Microsoft.OperationalInsights/workspaces/$WorkspaceName" +
             "/providers/Microsoft.SecurityInsights/watchlists/$WatchlistName" +
-            "/watchlistItems/$(New-Guid)?api-version=2023-02-01"
+            "/watchlistItems/$(New-Guid)?api-version=2025-09-01"
     $body = @{ properties = @{ itemsKeyValue = $ItemProperties } } | ConvertTo-Json -Depth 5
-    (Invoke-AzRestMethod -Method PUT -Uri $uri -Payload $body).Content | ConvertFrom-Json
+    $result = Invoke-AzRestMethod -Method PUT -Uri $uri -Payload $body
+    if ($result.StatusCode -notin 200, 201) { throw "Watchlist write failed ($($result.StatusCode)): $($result.Content)" }
+    $result.Content | ConvertFrom-Json
 }
 
-# Bulk import from CSV
+# Bulk import from CSV. Each row becomes a new item; to change one, PUT to its own watchlistItemId
 Import-Csv 'new-indicators.csv' | ForEach-Object {
     Add-SentinelWatchlistItem `
         -ResourceGroupName 'rg-sentinel' `
@@ -1664,7 +1695,8 @@ Import-Csv 'new-indicators.csv' | ForEach-Object {
 ### Install and update modules
 
 ```powershell
-# Install multiple modules
+# Install multiple modules. The PSResource cmdlets are built in from PowerShell 7.4;
+# before that: Install-Module Microsoft.PowerShell.PSResourceGet
 # Install-PSResource uses -Version (a specific version or NuGet range), not -RequiredVersion.
 $modules = @(
     @{ Name = 'Az';                     Version = '17.1.0' }
@@ -1682,10 +1714,11 @@ Get-InstalledPSResource | Where-Object { -not $_.Prerelease } | ForEach-Object {
 }
 
 # Check for outdated modules
-Get-InstalledPSResource | ForEach-Object {
-    $latest = Find-PSResource -Name $_.Name -Repository PSGallery -ErrorAction SilentlyContinue
-    if ($latest -and $latest.Version -gt $_.Version) {
-        [PSCustomObject]@{ Module = $_.Name; Installed = $_.Version; Latest = $latest.Version }
+Get-InstalledPSResource | Group-Object Name | ForEach-Object {
+    $installed = $_.Group | Sort-Object Version -Descending | Select-Object -First 1   # old versions stay on disk
+    $latest    = Find-PSResource -Name $installed.Name -Repository PSGallery -ErrorAction SilentlyContinue
+    if ($latest -and $latest.Version -gt $installed.Version) {
+        [PSCustomObject]@{ Module = $installed.Name; Installed = $installed.Version; Latest = $latest.Version }
     }
 } | Format-Table
 
@@ -1763,7 +1796,7 @@ if (Get-Command az -ErrorAction SilentlyContinue) {
         $env:_ARGCOMPLETE_SHELL = 'powershell'
         az 2>&1 | Out-Null
         Get-Content $completion_file | ForEach-Object { [System.Management.Automation.CompletionResult]::new($_, $_, 'ParameterValue', $_) }
-        Remove-Item $completion_file, Env:\_ARGCOMPLETE_STDOUT_FILENAME, Env:\ARGCOMPLETE_USE_TEMPFILES
+        Remove-Item $completion_file, Env:\_ARGCOMPLETE_STDOUT_FILENAME, Env:\ARGCOMPLETE_USE_TEMPFILES, Env:\COMP_LINE, Env:\COMP_POINT, Env:\_ARGCOMPLETE, Env:\_ARGCOMPLETE_SUPPRESS_SPACE, Env:\_ARGCOMPLETE_IFS, Env:\_ARGCOMPLETE_SHELL
     }
 }
 
@@ -1810,8 +1843,9 @@ error_symbol   = '[✗](bold red)'
 disabled = true
 '@
 
-$starshipConfig | Set-Content -Path "$env:USERPROFILE\.config\starship.toml" -Encoding UTF8
-# Linux/macOS: ~/.config/starship.toml
+# Overwrites an existing starship.toml
+New-Item -Path "$HOME/.config" -ItemType Directory -Force | Out-Null
+$starshipConfig | Set-Content -Path "$HOME/.config/starship.toml" -Encoding UTF8
 ```
 
 ---
@@ -1848,10 +1882,10 @@ $clientId, $secret, $tenantId = Get-RequiredEnv AZURE_CLIENT_ID AZURE_CLIENT_SEC
 
 ### Watch a file for content changes by hash
 
-One-liner that polls a file every 5 seconds and reports whether its content changed, printing the new hash when it does.
+Checks a file every 5 seconds and prints whether its content changed, with the current hash.
 
 ```powershell
-$h=''; while ($true) { $n=(Get-FileHash 'C:\path\to\file' -Algorithm SHA256).Hash; $t=Get-Date -Format 'yyyy-MM-dd HH:mm:ss'; if ($n -eq $h) { "[$t] Content unchanged ($n)" } else { "[$t] Content changed! ($n)"; $h=$n }; Start-Sleep 5 }
+$f='C:\path\to\file'; $h=(Get-FileHash $f -Algorithm SHA256).Hash; while ($true) { $n=(Get-FileHash $f -Algorithm SHA256).Hash; $t=Get-Date -Format 'yyyy-MM-dd HH:mm:ss'; if ($n -eq $h) { "[$t] Content unchanged ($n)" } else { "[$t] Content changed! ($n)"; $h=$n }; Start-Sleep 5 }
 ```
 
 ### Script execution time
@@ -1862,7 +1896,7 @@ $stopwatch = [System.Diagnostics.Stopwatch]::StartNew()
 # ... your script logic ...
 
 $stopwatch.Stop()
-Write-Host "Completed in $($stopwatch.Elapsed.ToString('mm\:ss\.ff'))" -ForegroundColor Cyan
+Write-Host "Completed in $($stopwatch.Elapsed.ToString('hh\:mm\:ss\.ff'))" -ForegroundColor Cyan
 ```
 
 ### Bulk parallel ARM deployments
@@ -1878,6 +1912,7 @@ $jobs = $templates | ForEach-Object {
             --resource-group $RG `
             --template-file  $Template `
             --output         json | ConvertFrom-Json
+        if ($LASTEXITCODE -ne 0) { throw "Deployment of $Template failed with exit code $LASTEXITCODE" }
     } -ArgumentList $file.FullName, 'rg-myapp-prod-uksouth'
 }
 
@@ -1891,13 +1926,13 @@ $results | Format-Table name, properties
 
 ## Anti-patterns
 
-- 🚨 **`Write-Host` in modules or automation scripts** - it bypasses the pipeline, can't be captured, redirected, or suppressed by callers. Use `Write-Information` for log lines, `Write-Verbose` for diagnostics. Reserve `Write-Host` for interactive UI output (colour, banners) only.
+- 🚨 **`Write-Host` in modules or automation scripts** - it isn't pipeline output and it prints even with the default `$InformationPreference`, so callers end up redirecting stream 6 to silence it (`6>$null`) or capture it (`6>&1`). Use `Write-Information` for log lines, `Write-Verbose` for diagnostics. Reserve `Write-Host` for interactive UI output (colour, banners) only.
 
 - 🚨 **Swallowing errors with a bare `catch {}`** - an empty catch block silently hides failures. At minimum, rethrow with `throw` or `Write-Error $_ -ErrorAction Stop`. If you genuinely want to ignore an error, be explicit: `catch { Write-Verbose "Ignored: $_" }`.
 
-- ⚠️ **`-ErrorAction SilentlyContinue` used broadly** - it suppresses all errors from a cmdlet, not just expected ones. Use it surgically on specific calls where a missing resource is a known-valid state, and check `$?` or `$Error` afterwards.
+- ⚠️ **`-ErrorAction SilentlyContinue` used broadly** - it suppresses all errors from a cmdlet, not just expected ones. Use it only on calls where a missing resource is a valid state, and check `$?` or `$Error` afterwards.
 
-- ⚠️ **Piping to `Format-Table` or `Format-List` inside functions** - once formatted, objects become strings and can't be processed by downstream callers. Format only at the top-level call site or in a script's final output block.
+- ⚠️ **Piping to `Format-Table` or `Format-List` inside functions** - once formatted, the objects are replaced by layout data, so `Export-Csv` or `Where-Object` further down the pipeline gets nothing useful. Format only at the top-level call site or in a script's final output block.
 
 - 🚨 **`Invoke-Expression` (IEX) for dynamic strings** - it's a code injection vector. Build command arrays and use the call operator `& $cmd @args` instead.
 

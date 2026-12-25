@@ -1,15 +1,15 @@
 ---
 title: Logging Standards
-description: Enterprise, language-agnostic standards for application logging - structured JSON over stdout, canonical log levels and severity mapping, ISO-8601 UTC timestamps, trace correlation, secret and PII hygiene, and exporting to OpenTelemetry, Azure Monitor / Application Insights, and AWS CloudWatch. With reference implementations in PowerShell, Bash, Python, C#, Go, and TypeScript.
+description: "Rules for application logs: JSON records, field names, levels, timestamps, trace ids, secrets, and export to Azure Monitor or CloudWatch, with sample code."
 ---
 
 import { AiExport } from '@/components/ai-export'
 
 # Logging Standards
 
-An opinionated, production-grade standard for **application logging**: what a log record must contain, how it is serialised, how it is emitted, and how it reaches an observability backend. It is deliberately language-agnostic - the rules apply equally to PowerShell, C#, Python, Go, TypeScript/Node, Bash, and Java - and grounded in the OpenTelemetry logs data model so that the same records ship to OpenTelemetry, Azure Monitor / Application Insights, or AWS CloudWatch without rework.
+An opinionated standard for application logging: what a log record contains, how a program writes it and how it reaches a backend. The rules are the same in PowerShell, C#, Python, Go, TypeScript/Node, Bash and Java. The record follows the OpenTelemetry (OTel) logs data model, so the same output can go to OpenTelemetry, Azure Monitor / Application Insights or AWS CloudWatch.
 
-> **Scope:** Application and automation logs - the diagnostic event stream a service or script emits about its own behaviour. It does **not** cover audit logs (immutable, compliance-retained, separate pipeline) or metrics and traces, except where logs must correlate with them. Examples use the canonical field names from the [OpenTelemetry log data model](https://opentelemetry.io/docs/specs/otel/logs/data-model/).
+> **Scope:** Application and automation logs: what a service or script reports about its own behaviour. Audit logs are out of scope, because they are immutable, kept for compliance and have their own pipeline. So are metrics and traces, except where logs have to correlate with them.
 >
 > **Grounding:** [OpenTelemetry logs data model](https://opentelemetry.io/docs/specs/otel/logs/data-model/) · [OTel semantic conventions](https://opentelemetry.io/docs/specs/semconv/) · [RFC 5424 syslog severities](https://www.rfc-editor.org/rfc/rfc5424) · [Azure Monitor Logs Ingestion API](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-ingestion-api-overview).
 
@@ -19,79 +19,78 @@ An opinionated, production-grade standard for **application logging**: what a lo
 
 ## Why a logging standard?
 
-Logs are the highest-cardinality, most ad-hoc signal a system produces, and the one engineers reach for first during an incident. Left ungoverned, every service invents its own format, timezone, level vocabulary, and field names - and the aggregator becomes a pile of opaque strings you can only `grep`. A standard turns logs into **queryable, correlatable, machine-parseable events**:
+Logs are what engineers open first in an incident. Without a standard, every service picks its own format, timezone, level names and field names, and all you can do with the result is `grep` it. With one:
 
-- An on-call engineer can filter by `level`, `service.name`, and `trace_id` across every service, not just the one they wrote.
-- A single log line can be joined to the distributed trace and the metric spike that accompanied it.
-- Backends index fields instead of re-parsing free text, so queries are fast and cheap.
-- Alerting rules are stable because the level vocabulary and field names never change.
-- Switching or adding a backend (OTel Collector, Azure Monitor, CloudWatch) is a transport change, not a rewrite, because the record shape is backend-neutral.
-
-The cost of getting this wrong compounds: unstructured logs are re-parsed at ingestion (expensive and brittle), ambiguous timestamps make correlation impossible, and a leaked secret in a log line is a security incident with an indefinite blast radius.
+- You can filter by `level`, `service.name` and `trace_id` across every service, including the ones you did not write.
+- You can join a log line to its distributed trace and to the metric spike that came with it.
+- The backend indexes fields and does not re-parse text, so queries are faster and cheaper.
+- Alert rules keep working, because the level and field names do not change.
+- Adding or switching a backend changes the transport and leaves the application alone.
 
 ---
 
 ## Core principles
 
-These are non-negotiable. Everything else in this document elaborates on them.
+None of these is optional. A service meets the standard when all ten hold and its records have the [required fields](#the-structured-log-record).
 
-1. **Structured, not stringly-typed.** Every log record is a structured object (a map of fields), serialised as JSON. Never log a pre-formatted human sentence as the only artifact.
-2. **One JSON object per line.** Emit newline-delimited JSON (NDJSON / `jsonl`) to a dedicated log stream - `stdout` for long-running services, `stderr` for CLIs and tools whose `stdout` carries real output. One event = one line = one parse.
-3. **Machines first, humans second.** The default format is machine-parseable JSON. A human-readable coloured format is a developer-experience opt-in for interactive terminals, never the production default.
-4. **UTC, ISO-8601, always.** Timestamps are RFC 3339 / ISO-8601 with millisecond (or finer) precision, in UTC, with an explicit offset.
-5. **A fixed level vocabulary.** Use the canonical levels below and nothing else. Levels map deterministically to OpenTelemetry `SeverityNumber`.
-6. **Correlate by default.** When a trace context is active, every record carries `trace_id` and `span_id`.
-7. **Logs are not a data store and not a vault.** Never log secrets or unmasked PII. Never use logs as the system of record for business data.
-8. **Configure at the edge, log everywhere.** Logging level, format, and destination are decided once at the process entry point (from environment/config), never hard-coded inside library functions.
-9. **Logging must never break the program.** Emitting a log - including at `ERROR` - is side-effect-only. It must not throw, must not corrupt the function's return value, and must not block on the network in the hot path.
+1. **Structured records.** Every record is an object with fields, serialised as JSON. `message` is constant and variable data has its own fields.
+2. **One JSON object per line** (NDJSON / `jsonl`). It goes to `stdout` for a long-running service, and to `stderr` for a CLI or tool whose `stdout` carries real output.
+3. **JSON by default.** Coloured, human-readable output is an opt-in for an interactive terminal, never the production default.
+4. **UTC and ISO-8601.** Timestamps are RFC 3339 / ISO-8601 in UTC, to the millisecond or finer, with an explicit offset.
+5. **Six levels.** Use the [levels below](#log-levels) and no others. Each one maps to a fixed OpenTelemetry `SeverityNumber`.
+6. **Trace ids.** When a trace context is active, every record carries `trace_id` and `span_id`.
+7. **No secrets and no unmasked PII.** Logs are also not the system of record for business data.
+8. **Set at the entry point.** Decide level, format and destination once, from the environment or config, when the process starts. Never hard-code them in a library function.
+9. **Logging never breaks the program.** Writing a record, at `ERROR` too, must not throw, change a function's return value or block on the network in the hot path.
+10. **A collector or exporter does the shipping.** Business code has no vendor logging SDK in it.
 
 ---
 
 ## The structured log record
 
-A log record is a flat (or shallowly-nested) JSON object. The following fields are standardised. Names follow OpenTelemetry semantic conventions where one exists so records map cleanly to the OTel data model and to backend schemas.
+A log record is a flat JSON object, or a shallowly nested one. Field names follow the OpenTelemetry semantic conventions where one exists, so records map onto the OTel data model and onto backend schemas.
 
 | Field | Required | Type | Description |
 |:--|:--|:--|:--|
 | `timestamp` | **Yes** | string | Event time, RFC 3339 / ISO-8601, UTC, ≥ millisecond precision (e.g. `YYYY-MM-DDTHH:mm:ss.sssZ`). Maps to OTel `Timestamp`. |
-| `level` | **Yes** | string | Canonical severity text: `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR`, `FATAL`. Maps to OTel `SeverityText`. |
-| `severity_number` | Recommended | int | OTel `SeverityNumber` (see mapping). Lets backends sort/filter by severity without parsing text. |
-| `message` | **Yes** | string | Human-readable event description. The constant part; variable data goes in fields, not interpolated here. Maps to OTel `Body`. |
-| `service.name` | **Yes** | string | Logical service or component emitting the record (e.g. `payments-api`, `LibreDevOpsHelpers`). Maps to OTel resource attribute. |
-| `service.version` | Recommended | string | Build/semver of the emitter. Essential for "started after the 2.3.1 deploy" queries. |
+| `level` | **Yes** | string | `TRACE`, `DEBUG`, `INFO`, `WARN`, `ERROR` or `FATAL`. Maps to OTel `SeverityText`. |
+| `severity_number` | Recommended | int | OTel `SeverityNumber` ([mapping](#log-levels)). Lets a backend sort and filter by severity without parsing text. |
+| `message` | **Yes** | string | What happened, in constant words. Maps to OTel `Body`. |
+| `service.name` | **Yes** | string | The service or component that wrote the record (e.g. `payments-api`, `LibreDevOpsHelpers`). Maps to an OTel resource attribute. |
+| `service.version` | Recommended | string | Build or semver of the service. You need it to answer "did this start after the 2.3.1 deploy?" |
 | `deployment.environment.name` | Recommended | string | `production`, `staging`, `development`, `test` (the semconv well-known values). Replaces the deprecated `deployment.environment`. |
-| `trace_id` | When in trace | string | W3C trace id (32 hex chars). Joins the log to its distributed trace. Maps to OTel `TraceId`. |
+| `trace_id` | When in trace | string | W3C trace id (32 hex chars). Maps to OTel `TraceId`. |
 | `span_id` | When in trace | string | W3C span id (16 hex chars). Maps to OTel `SpanId`. |
-| `host.name` | Recommended | string | Machine/container/pod identity. |
-| `error.type` | On error | string | Exception class / error category. |
-| `exception.stacktrace` | On error | string | Stack trace, when logging a caught exception (the OTel semconv name; `exception.message` carries the exception text). |
-| *(attributes)* | Optional | any | Any number of additional, domain-specific structured fields (e.g. `order_id`, `resource_group`, `duration_ms`). Map to OTel log `Attributes`. |
+| `host.name` | Recommended | string | Machine, container or pod. |
+| `error.type` | On error | string | Exception class or error category. |
+| `exception.stacktrace` | On error | string | Stack trace of a caught exception (the OTel semconv name). `exception.message` carries the exception text. |
+| *(attributes)* | Optional | any | Any other fields for your domain (e.g. `order_id`, `resource_group`, `duration_ms`). Map to OTel log `Attributes`. |
 
-A canonical record:
+A full record looks like this:
 
 ```json
 {"timestamp":"YYYY-MM-DDTHH:mm:ss.sssZ","level":"ERROR","severity_number":17,"message":"Failed to create resource group","service.name":"LibreDevOpsHelpers","service.version":"2.1.0","deployment.environment.name":"production","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7","resource_group":"rg-prod-uks","error.type":"Azure.RequestFailedException"}
 ```
 
-> **Rule:** `message` is the *constant* description of an event; identifying and variable data are separate fields. Log `{"message":"order rejected","order_id":4412,"reason":"insufficient_funds"}`, never `{"message":"order 4412 rejected: insufficient funds"}`. Constant messages are groupable, alertable, and translatable; interpolated ones are not.
+> **Rule:** `message` is constant, and anything that varies is a field. Log `{"message":"order rejected","order_id":4412,"reason":"insufficient_funds"}`, never `{"message":"order 4412 rejected: insufficient funds"}`. You can group, alert on and translate a constant message. You cannot do that with an interpolated one.
 
 ### Field naming
 
-- Use a single, consistent convention per organisation. This standard uses OTel-style dotted namespaces for resource/semantic fields (`service.name`, `host.name`) and `snake_case` for domain attributes (`order_id`, `duration_ms`). Pick one and enforce it; do not mix `userId`, `user_id`, and `user.id` across services.
-- Never reuse a field name for two different types (a field that is sometimes a string and sometimes an object breaks backend indexing).
-- Reserve and never overload the standardised names above.
+- Pick one convention for the whole organisation and enforce it. This standard uses OTel-style dotted names for resource and semantic fields (`service.name`, `host.name`) and `snake_case` for domain attributes (`order_id`, `duration_ms`). Do not mix `userId`, `user_id` and `user.id` across services.
+- Never use one field name for two types. A field that is sometimes a string and sometimes an object breaks backend indexing.
+- Never give a field in the table above another meaning.
 
 ---
 
 ## Why JSON, and why one object per line
 
-**Why structured JSON at all.** Free-text logs must be re-parsed at ingestion with fragile regular expressions (Grok patterns), which break the moment a developer rewords a message. JSON moves parsing to the producer, where the schema is known: fields arrive typed, named, and ready to index. Every modern backend - the OTel Collector, Loki, Elasticsearch, Splunk, Azure Monitor, CloudWatch Logs - ingests JSON natively and exposes its fields as queryable columns.
+**JSON.** Free text has to be parsed at ingestion with regular expressions (Grok patterns), and those break the moment a developer rewords a message. With JSON the producer, which knows the schema, does that work, and the fields arrive typed and named. The OTel Collector, Loki, Elasticsearch, Splunk, Azure Monitor and CloudWatch Logs all accept JSON. Not all of them give you the fields as columns for free: [Loki indexes labels only](https://grafana.com/docs/loki/latest/get-started/overview/) and parses the JSON at query time, and Azure Monitor fills only the columns that the table and its Data Collection Rule declare.
 
-**Why one object per line (NDJSON).** A log stream is unbounded and read incrementally. Newline-delimited JSON lets a collector tail the stream and parse each event independently: a newline is an unambiguous record boundary, no streaming JSON parser or array-close needed, and a single corrupt line is skipped without poisoning the rest. Pretty-printed (multi-line, indented) JSON breaks this - a log shipper reading line-by-line sees each line as a separate, invalid record. **Indented JSON is a local-debugging affordance only and must never be the production output format.**
+**One object per line.** A log stream has no end, so a collector reads it as it grows. In NDJSON a newline always ends a record: the collector needs no streaming JSON parser, does not wait for an array to close, and can skip one corrupt line and keep the rest. Indented JSON breaks this, because a shipper that reads line by line sees every line as a separate, invalid record. Use it for local debugging and never in production.
 
-**Why `stdout`.** In the [twelve-factor](https://12factor.net/logs) model a process writes its event stream, unbuffered, to `stdout` and stays oblivious to routing. The execution environment - the container runtime, systemd, the platform - captures the stream and the collector ships it. This decouples the application from the destination: the same binary logs to a file in dev, to the Docker json-file driver in CI, and to a DaemonSet collector in Kubernetes, with zero code change.
+**`stdout` for services.** In the [twelve-factor](https://12factor.net/logs) model a process writes its event stream, unbuffered, to `stdout` and knows nothing about routing. The container runtime, systemd or the platform captures the stream and the collector ships it. The same binary logs to a file in dev, to the Docker json-file driver in CI and to a DaemonSet collector in Kubernetes, with no code change.
 
-> **Rule:** Diagnostics never pollute the data path. In shells and pipelines, the success/`stdout` channel may carry a function's actual return value; route log lines to a dedicated stream (stderr, or a language's information/log stream) so logging never corrupts a caller that captures output. The reference implementation below does exactly this.
+**`stderr` for CLIs and tools.** In shells and pipelines `stdout` may carry a function's return value or a tool's output. Send log lines to another stream (`stderr`, or the language's information or log stream), or a caller that captures the output gets log lines mixed into its data. Container runtimes and orchestrators capture both streams the same way, so the backend sees no difference.
 
 ---
 
@@ -105,113 +104,119 @@ DD/MM/YYYY h:mm A                 ❌ locale-dependent, unsortable, lossy
 1750516328                        ❌ bare epoch - human-opaque, precision unclear
 ```
 
-- **UTC, always.** Local time with DST shifts makes logs from different regions impossible to order and creates a duplicated/missing hour twice a year. Convert to local at display time only.
-- **ISO-8601 / RFC 3339 with an explicit offset (`Z` or `+00:00`).** It is lexicographically sortable (string sort = chronological sort), unambiguous, and parsed natively by every backend.
-- **Millisecond precision minimum.** Microsecond/nanosecond where available. Sub-second ordering matters when correlating events inside a single request.
-- **Stamp at the moment of the event,** not at flush or ingestion time. The producer owns the timestamp; the backend's receive-time is a separate, less trustworthy field.
+- **Always UTC.** Local time puts logs from different regions out of order, and DST gives you a duplicated or missing hour twice a year. Convert to local time when you display it.
+- **An explicit offset, `Z` or `+00:00`.** A string sort is then a chronological sort, as long as every record uses the same offset form and the same number of decimals.
+- **Milliseconds at least,** microseconds or nanoseconds where you can get them. You need sub-second order to follow events inside one request.
+- **Stamp the record when the event happens,** not at flush or ingestion. The backend's receive time is a separate field and a less trustworthy one.
 
-> **Rule:** One timestamp field, named consistently, in UTC ISO-8601. Backends expect this: Azure Monitor's `TimeGenerated` and CloudWatch's event timestamp both parse RFC 3339 directly, and OTel's `Timestamp` is a UTC instant.
+Azure Monitor's `TimeGenerated` takes a UTC ISO-8601 string as it is, and OTel's `Timestamp` is a UTC instant. CloudWatch's event timestamp is a number, [milliseconds since 1 January 1970 UTC](https://docs.aws.amazon.com/AmazonCloudWatchLogs/latest/APIReference/API_InputLogEvent.html), so the exporter has to convert it. The CloudWatch agent stamps the current time unless [`timestamp_format`](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Agent-Configuration-File-Details.html) is set.
 
 ---
 
 ## Log levels
 
-Use exactly these six. They map one-to-one onto the OpenTelemetry `SeverityNumber` ranges, and the eight RFC 5424 syslog severities fold onto them, so records are portable across every backend.
+Use exactly these six. They map one-to-one onto the OpenTelemetry `SeverityNumber` ranges, and the eight RFC 5424 syslog severities fold onto them.
 
 | Level | OTel `SeverityNumber` | Meaning | Use for |
 |:--|:--|:--|:--|
 | `TRACE` | 1 | Finest-grained, per-step flow | Loop iterations, deep protocol detail. Off outside targeted debugging. |
 | `DEBUG` | 5 | Developer diagnostics | Variable values, branch decisions. Off in production by default. |
-| `INFO` | 9 | Normal, noteworthy events | Service started, request handled, deployment completed. The default production floor. |
+| `INFO` | 9 | Normal, noteworthy events | Service started, request handled, deployment completed. The production default. |
 | `WARN` | 13 | Recoverable / degraded | Retry succeeded, fell back to secondary, deprecated path hit. Nothing failed yet. |
-| `ERROR` | 17 | Operation failed | A request, job, or transaction did not complete. Needs attention; service still up. |
+| `ERROR` | 17 | Operation failed | A request, job or transaction did not complete. Needs attention; service still up. |
 | `FATAL` | 21 | Process is going down | Unrecoverable; the process is about to exit. Pages someone. |
 
-**Guidance:**
-
-- **`INFO` is the production floor.** Run production at `INFO`; raise to `DEBUG`/`TRACE` transiently and surgically when investigating. The minimum level is operator-controlled via environment/config (see the reference implementation), never a code change.
-- **`WARN` is not "minor error".** It means *handled and recovered*. If someone must act, it is `ERROR`. If nothing is wrong, it is `INFO`. An always-firing `WARN` is noise that trains responders to ignore the channel.
-- **`ERROR` means an operation failed**, not "an exception was caught". A caught-and-recovered exception is `WARN` or `INFO`. Reserve `ERROR` for work that did not complete.
-- **Semantic aliases collapse to a canonical level.** A friendly outcome level such as `SUCCESS` is emitted at `INFO` severity (`SeverityNumber` 9) - it is presentation sugar, not a new severity. The reference implementation does precisely this.
-- **One level scale, everywhere.** Do not invent `NOTICE`, `VERBOSE`, `CRITICAL`, `SEVERE` per service. If you need syslog's `NOTICE`/`CRITICAL`, map them onto this scale at the boundary.
+- **Run production at `INFO`.** Development runs at `DEBUG` or `TRACE`. In production, turn those on for a short time and only where you are looking. The operator changes the level through the environment or config, never with a code change or a redeploy.
+- **`WARN` means handled and recovered.** If someone must act, it is `ERROR`. If nothing is wrong, it is `INFO`. A `WARN` that fires all the time teaches people to ignore the channel.
+- **`ERROR` means the work did not complete.** An exception you caught and recovered from is `WARN` or `INFO`.
+- **An alias takes the severity of a real level.** A friendly outcome such as `SUCCESS` goes out with `INFO` severity (`SeverityNumber` 9).
+- **Do not invent levels per service,** such as `NOTICE`, `VERBOSE`, `CRITICAL` or `SEVERE`. If you need syslog's `NOTICE` or `CRITICAL`, map it onto this scale at the boundary.
 
 ---
 
 ## Correlation: tying logs to traces
 
-A log line is far more valuable when it can be joined to the distributed trace it occurred within. The OpenTelemetry context propagation model makes this automatic if you cooperate:
+- When a span is active, put its `trace_id` and `span_id` on every record. Backends (Azure Monitor, CloudWatch, Grafana with Tempo and Loki) use these to answer "show me the logs for this trace". Grafana needs [trace to logs](https://grafana.com/docs/grafana/latest/datasources/tempo/configure-tempo-data-source/configure-trace-to-logs/) set up on both data sources first.
+- Pass the W3C `traceparent` header across service boundaries, so the `trace_id` stays the same from end to end.
+- Where logs and traces share a backend (Application Insights, an OTel-native stack), you can pivot from one to the other. Where they do not, join on `trace_id` in your query language.
 
-- When a span is active, read the current trace context and stamp **`trace_id`** and **`span_id`** onto every record. Backends (Azure Monitor, CloudWatch, Grafana/Tempo, Jaeger) use these to render "show me the logs for this trace" with no extra work.
-- Propagate the W3C `traceparent` header across service boundaries so the `trace_id` is stable end-to-end.
-- Where logs and traces share a backend (Application Insights, an OTel-native stack), correlation is a built-in pivot; where they do not, `trace_id` is still the join key in your query language.
-
-> **Rule:** If your runtime has an ambient span (most do, via OTel SDKs or .NET `Activity.Current`), capture `trace_id`/`span_id` in the logging function once, centrally. Do not ask every call site to pass them.
+> **Rule:** Most runtimes have an ambient span, through an OTel SDK or .NET's `Activity.Current`. Read it once, in the logging function. Do not ask every call site to pass the ids.
 
 ---
 
 ## What never goes in a log
 
-Logs fan out to aggregators, dashboards, cold storage, and third-party SaaS, and are retained for months. Treat every record as potentially world-readable and permanent.
+Logs fan out to aggregators, dashboards, cold storage and third-party SaaS, and are kept for months. Treat every record as if anyone could read it and it will never be deleted. A leaked secret in a log line is a security incident, and you cannot say how far it has spread.
 
-- **Never log secrets** - passwords, tokens, API keys, connection strings, private keys, `SecureString`/credential plaintext. Mask at the call site (`****`, last-4, or a hash). The log backend is not a vault.
-- **Never log unmasked PII / sensitive data** - full card numbers, government IDs, health data, full auth headers. Redact, tokenise, or hash to satisfy GDPR/PCI-DSS/HIPAA. Prefer logging a stable opaque user id over an email address.
-- **Never build JSON by string concatenation.** Always serialise via a real JSON encoder so values are escaped - hand-built JSON breaks on a quote or newline in user input and is a log-injection vector.
-- **Cap field sizes.** Truncate large payloads (request bodies, blobs). Unbounded fields blow up ingestion cost and can DoS the pipeline.
+- **Secrets:** passwords, tokens, API keys, connection strings, private keys, `SecureString` or credential plaintext. Mask them at the call site (`****`, last-4 or a hash).
+- **Unmasked PII and sensitive data:** full card numbers, government IDs, health data, full auth headers. Redact, tokenise or hash them to satisfy GDPR/PCI-DSS/HIPAA. Prefer a stable opaque user id to an email address.
+- **JSON built by joining strings.** It breaks on a quote or newline in user input, and it is a log-injection vector. Use a real JSON encoder, which escapes the values.
+- **Fields with no size limit.** Truncate request bodies and blobs. They run up the ingestion bill and can take the pipeline down.
 
-> **Rule:** Redaction is the producer's job, applied before serialisation. Do not rely on the backend to scrub - by the time data reaches it, it has already crossed the wire and may be cached or indexed.
+> **Rule:** The producer redacts, before it serialises. By the time the backend could scrub a value, it has crossed the wire and may be cached or indexed.
 
 ---
 
 ## Exporting: getting logs to a backend
 
-Because the record shape is backend-neutral, the application's job ends at "emit NDJSON to stdout." A **collector** owns transport, batching, retries, and backend-specific formatting. This keeps the app free of vendor SDKs in the log path and lets you change or fan out destinations centrally.
+The application's job ends when it has written NDJSON. A collector does the transport, batching, retries and backend-specific formatting, so you can change or add destinations in one place. Do not scatter `Azure.Monitor` or `CloudWatch` SDK calls through business code.
 
-### OpenTelemetry (the neutral target)
+### OpenTelemetry
 
-Model logs on the OTel log data model and they ship anywhere. Two common patterns:
-
-1. **Collector tails stdout (recommended for most services).** The application writes NDJSON; the [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/)'s `filelog` receiver tails it, a `json` parser lifts your fields into the record, and an operator maps `level` → `SeverityNumber`. From there an OTLP (or vendor) exporter forwards to any backend. The app needs **no OTel SDK** for logs.
+**Tail the output with a Collector (recommended for most services).** The [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/)'s `file_log` receiver tails the NDJSON, a `json_parser` operator lifts your fields into the record, and `level` is mapped to `SeverityNumber`. An OTLP or vendor exporter then forwards it to any backend. The application needs no OTel SDK for logs.
 
 ```yaml
 # otel-collector - tail NDJSON, map our fields onto the OTel log model
 receivers:
-  filelog:
+  file_log:                       # named "filelog" before Collector v0.149.0; the old name is a deprecated alias
     include: [ /var/log/app/*.jsonl ]
     operators:
       - type: json_parser
         timestamp: { parse_from: attributes.timestamp, layout_type: gotime, layout: "2006-01-02T15:04:05.999Z07:00" }
         severity:  { parse_from: attributes.level }            # TRACE/DEBUG/INFO/WARN/ERROR/FATAL → SeverityNumber
+        trace:                                                 # -> TraceId / SpanId
+          trace_id: { parse_from: attributes.trace_id }
+          span_id:  { parse_from: attributes.span_id }
+      - { type: move, from: attributes.message, to: body }     # -> Body
+      - { type: move, from: 'attributes["service.name"]', to: 'resource["service.name"]' }
 exporters:
   otlp_grpc:                      # named "otlp" before Collector v0.144.0; the old name is a deprecated alias
-    endpoint: collector.observability:4317
+    endpoint: collector.observability:4317   # TLS by default; plaintext needs tls: { insecure: true }
 service:
   pipelines:
-    logs: { receivers: [filelog], exporters: [otlp_grpc] }
+    logs: { receivers: [file_log], exporters: [otlp_grpc] }
 ```
 
-2. **SDK emits OTLP directly.** A service already instrumented with an OTel SDK can use the logs SDK/bridge to export `LogRecord`s over OTLP, populating `Timestamp`, `SeverityNumber`/`SeverityText`, `Body`, `Attributes`, `Resource`, and `TraceId`/`SpanId` from the same fields above. Prefer this only where you already run the SDK for traces; otherwise the Collector-tails-stdout pattern is simpler and decoupled.
+On Kubernetes the container's stdout is in `/var/log/pods/*/*/*.log`, and containerd and CRI-O put a timestamp, the stream name and a flag in front of each line. Point `include` there, set `include_file_path: true` and put [`- type: container`](https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/main/pkg/stanza/docs/operators/container.md) first in `operators`, or the JSON does not parse.
 
-> **Rule:** Keep the application backend-agnostic. Emit the standard record; let the Collector translate. Do not scatter `Azure.Monitor`/`CloudWatch` SDK calls through business code.
+**Send OTLP from the SDK.** A service that already has an OTel SDK can export `LogRecord`s over OTLP with the logs SDK or bridge. It fills `Timestamp`, `SeverityNumber`/`SeverityText`, `Body`, `Attributes`, `Resource` and `TraceId`/`SpanId` from the same fields. Do this only where you already run the SDK for traces. Otherwise the Collector is simpler.
 
 ### Azure Monitor / Application Insights
 
-- **Custom structured logs → Logs Ingestion API.** Ship records to a custom table (`*_CL`) in a Log Analytics workspace through a Data Collection Rule (DCR), posting to the DCR's own logs ingestion endpoint (a DCR created with `"kind": "Direct"`); you only need a separate Data Collection Endpoint (DCE) for private link or an older DCR. This is the modern, supported route: it supersedes the HTTP Data Collector API, whose support ended on 14 September 2026. The destination table requires a **`TimeGenerated`** column - map your `timestamp` to it. Authenticate with **managed identity / workload identity** holding *Monitoring Metrics Publisher* on the DCR; never a workspace shared key.
-- **Correlated traces + logs → Application Insights.** Either run the **Azure Monitor OpenTelemetry Distro** in-process, or send **native OTLP** from the OTel Collector (`otlp_http` exporter plus the `azure_auth` extension, Entra-authenticated with *Monitoring Metrics Publisher* on the DCR) to an Application Insights resource created with OTLP support on. Either way `trace_id`/`span_id` light up the end-to-end transaction view. Configure the distro via `APPLICATIONINSIGHTS_CONNECTION_STRING` from config; never paste a connection string or instrumentation key into source (support for instrumentation-key-only ingestion ended on 31 March 2025).
-- Because your records already carry ISO-8601 UTC timestamps, canonical levels, and `trace_id`/`span_id`, the mapping into KQL (`TimeGenerated`, `SeverityLevel`, `OperationId`) is mechanical.
+**Custom structured logs: the Logs Ingestion API.** It writes records to a custom table (`*_CL`) in a Log Analytics workspace through a Data Collection Rule (DCR). It replaces the HTTP Data Collector API, whose support ended on 14 September 2026.
+
+- Post to the DCR's own logs ingestion endpoint, on a DCR created with `"kind": "Direct"`. You only need a separate Data Collection Endpoint (DCE) for private link or an older DCR.
+- The table must have a `TimeGenerated` column. Map your `timestamp` to it.
+- Sign in with a managed identity or workload identity that holds *Monitoring Metrics Publisher* on the DCR, never with a workspace shared key.
+- If you post to the API yourself, send a JSON array, not NDJSON, and rename the dotted fields (`service.name` to `ServiceName`). A [column name](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-ingestion-api-overview) starts with a letter and holds only letters, digits and underscores, 45 characters at most.
+- The rest of the mapping into KQL (`TimeGenerated`, `SeverityLevel`, `OperationId`) is mostly renaming.
+
+**Logs and traces together: Application Insights.** There are two ways in, and with either one `trace_id` and `span_id` feed the end-to-end transaction view.
+
+- Run the [Microsoft OpenTelemetry Distro](https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-enable) in-process for .NET, Node.js and Python. Java uses the Azure Monitor OpenTelemetry Distro, and an app already on that one can stay there. Set `APPLICATIONINSIGHTS_CONNECTION_STRING` from config, and never paste a connection string or instrumentation key into source. Support for instrumentation-key-only ingestion ended on 31 March 2025.
+- Send native OTLP from the OTel Collector to an Application Insights resource created with OTLP support on. Use the `otlp_http` exporter with the `azure_auth` extension, which signs in with Entra and needs *Monitoring Metrics Publisher* on the DCR.
 
 ### AWS CloudWatch
 
-- **CloudWatch Logs auto-discovers JSON fields.** Emit the same NDJSON; CloudWatch parses each line and exposes your fields to **Logs Insights** queries (`fields @timestamp, level, message | filter level = "ERROR"`). No format change.
-- **Collector route:** the [AWS Distro for OpenTelemetry (ADOT)](https://aws-otel.github.io/) Collector receives your logs/traces and exports to CloudWatch Logs and X-Ray, keeping the application vendor-neutral - the same NDJSON that feeds Azure feeds AWS.
-- For metrics derived from logs, the CloudWatch Embedded Metric Format (EMF) is a JSON superset; the base record stays standard and EMF metadata is added at the edge when needed.
-
-> **Rule:** The application emits one record shape. Azure, AWS, and OTel are *destinations* selected by the collector/exporter, not formats the application knows about. This is what makes the standard portable.
+- **CloudWatch Logs finds JSON fields by itself.** Send the same NDJSON and query the fields in Logs Insights (`fields @timestamp, level, message | filter level = "ERROR"`). [Discovery](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CWL_AnalyzeLogData-discoverable-fields.html) stops at 200 fields per event. That page limits it to log groups in the Standard class, while the [log class table](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch_Logs_Log_Classes.html) lists it for Essentials too, so run a test query before you rely on it in an Essentials group.
+- **With a collector:** run the CloudWatch agent or any OpenTelemetry Collector and export over OTLP/HTTP to the [CloudWatch OTLP endpoints](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-OTLPEndpoint.html), one for CloudWatch Logs and one for X-Ray traces. The endpoints do not accept gRPC. Requests are signed with SigV4 (the Collector's `sigv4auth` extension) or carry a bearer token, and the logs endpoint needs the `x-aws-log-group` and `x-aws-log-stream` headers. The [AWS Distro for OpenTelemetry (ADOT)](https://aws-otel.github.io/) SDKs and auto-instrumentation are still supported.
+- **Metrics from logs:** the CloudWatch Embedded Metric Format (EMF) is a JSON superset. Keep the base record as it is and add the EMF metadata at the edge when you need it.
 
 ---
 
 ## Reference implementations
 
-Every implementation below emits the **same canonical NDJSON record** - identical field names, the same level vocabulary, UTC ISO-8601 timestamps, and trace correlation. What differs is idiomatic plumbing, not the contract: a log line from the Go service and a log line from the Bash script land in the backend with the same shape and answer the same query. Each example uses the de-facto structured logger for its ecosystem rather than a bespoke one - the discipline is in *configuring* the standard logger correctly, not writing your own.
+The samples write the same record, with two exceptions: the C# sample sends the same data over OTLP with the .NET level names, and the PowerShell module needs `LDO_LOG_FORMAT=json` for this shape. If your language has a usual JSON logger, configure that one and do not write your own.
 
 | Language | Recommended logger | Output stream |
 |:--|:--|:--|
@@ -222,30 +227,25 @@ Every implementation below emits the **same canonical NDJSON record** - identica
 | Go | stdlib [`log/slog`](https://pkg.go.dev/log/slog) JSON handler | stderr |
 | TypeScript / Node | [pino](https://getpino.io/) | stdout |
 
-> **stdout or stderr?** Long-running **services** write their event stream to **stdout** (twelve-factor); **CLIs and tools** whose stdout carries real output write logs to **stderr** so diagnostics never collide with program output. Container runtimes and orchestrators capture both streams identically, so the backend sees no difference - the choice is purely about not corrupting a tool's data path. The examples reflect each tool's typical role.
+### PowerShell
 
-### PowerShell - `Write-LdoLog` (canonical worked example)
+PowerShell has no built-in structured logger. `Write-LdoLog` in the [LibreDevOpsHelpers](https://www.powershellgallery.com/packages/LibreDevOpsHelpers) module is this standard in use: every function in the module logs through it.
 
-The [LibreDevOpsHelpers](https://www.powershellgallery.com/packages/LibreDevOpsHelpers) module is a real-world implementation of this standard. Its `Write-LdoLog` is the single logging entry point for every function in the module. It is worth reading as a concrete, production application of every rule above - in a language (PowerShell) that has no built-in structured logger.
-
-**How it satisfies the standard:**
-
-| Standard | How `Write-LdoLog` implements it |
+| Rule | What `Write-LdoLog` does |
 |:--|:--|
-| Structured JSON, one object per line | Since v3.0 the default `Otlp` format writes one complete OTLP/JSON `ExportLogsServiceRequest` per line, which the Collector's `otlpjsonfile` receiver ingests with no parser stack. `Json` is the flat record this standard describes, compact via `ConvertTo-Json -Compress` - one NDJSON object per call, and still the better fit for a KQL backend. |
-| Machines first, humans opt-in | `Otlp` (or `Json`) is the default; `Text` (coloured), `JsonIndented` and `OtlpIndented` are explicit opt-ins for local debugging only. |
-| UTC ISO-8601 timestamps | `(Get-Date).ToUniversalTime().ToString('o')` - round-trip `o` format is RFC 3339 UTC. |
-| Fixed level vocabulary | `TRACE, DEBUG, INFO, SUCCESS, WARN, ERROR, FATAL`, validated by `[ValidateSet]`. |
-| `severity_number` emitted | Each level maps to its OTel `SeverityNumber` (`TRACE` 1 ... `FATAL` 21) so backends sort and filter without parsing text. |
-| Semantic alias collapses to canonical | `SUCCESS` is gated at the same threshold as `INFO`, emits `severity_number` 9, and routes to the information stream - presentation sugar over `INFO` severity. |
-| `service.name` / `service.version` / `deployment.environment` | `service.name` seeds from `LDO_SERVICE_NAME` (falling back to the invocation name); `service.version` and `deployment.environment` are added from their env vars when set. |
-| Correlate by default | `trace_id` / `span_id` / `correlation_id` are stamped from an ambient trace context (`Set-LdoTraceContext`, seeded from `LDO_TRACE_ID` / `LDO_SPAN_ID` / `LDO_CORRELATION_ID`) whenever set. |
-| Configure at the edge | Level and format seed from `LDO_LOG_LEVEL` / `LDO_LOG_FORMAT` env vars, with `Set-LdoLogLevel` / `Set-LdoLogFormat` overrides - no code change to retune. `INFO` is the default floor. |
-| Logging never corrupts output | Each level routes to a non-success stream (`Write-Verbose`/`Write-Debug`/`Write-Information`/`Write-Warning`/`Write-Error`); nothing touches stdout/stream 1. |
-| Logging never throws | `ERROR` and `FATAL` are emitted with `-ErrorAction Continue` (explicitly non-terminating) even under `$ErrorActionPreference = 'Stop'`; the caller decides whether to throw or exit. |
-| Extensible attributes | `-Data` merges arbitrary structured properties (resource names, durations) into the JSON record. |
+| One JSON object per line | Since v3.0 the default `Otlp` format renders one complete OTLP/JSON `ExportLogsServiceRequest` per line, which the Collector's `otlp_json_file` receiver (`otlpjsonfile` before v0.154.0) ingests with no parser stack. `Json` is the flat record on this page (`ConvertTo-Json -Compress`), and still the better fit for a KQL backend: set `LDO_LOG_FORMAT=json` to get it. |
+| JSON by default | `Text` (coloured), `JsonIndented` and `OtlpIndented` are opt-ins for local debugging only. |
+| UTC and ISO-8601 | `(Get-Date).ToUniversalTime().ToString('o')`. The round-trip `o` format is RFC 3339 UTC. |
+| Fixed levels | `TRACE, DEBUG, INFO, SUCCESS, WARN, ERROR, FATAL`, checked by `[ValidateSet]`. Each is written with its `severity_number`. |
+| `SUCCESS` is an alias | It has the same threshold as `INFO`, `severity_number` 9 and the information stream. The record still says `SUCCESS` in `level`, so a Collector that maps severity from `level` needs `mapping: { info: SUCCESS }` in its `severity` block. |
+| Service fields | `service.name` comes from `LDO_SERVICE_NAME`, or from the invocation name when that is unset. `invocation` is also kept as a field of its own. `service.version` and `deployment.environment` are added when `LDO_SERVICE_VERSION` and `LDO_DEPLOYMENT_ENVIRONMENT` are set. The module still writes the older `deployment.environment` key, not `deployment.environment.name`: on a shared backend, rename it, or any other resource attribute, with the Collector's `transform` processor. |
+| Trace ids | `trace_id`, `span_id` and `correlation_id` come from an ambient trace context (`Set-LdoTraceContext`, seeded from `LDO_TRACE_ID` / `LDO_SPAN_ID` / `LDO_CORRELATION_ID`) whenever they are set. |
+| Set at the entry point | Level and format come from `LDO_LOG_LEVEL` and `LDO_LOG_FORMAT`, and `Set-LdoLogLevel` and `Set-LdoLogFormat` override them. The default level is `INFO`. `TRACE` and `DEBUG` go to the verbose and debug streams, so they also need `$global:VerbosePreference = 'Continue'` and `$global:DebugPreference = 'Continue'` before anything prints. |
+| Never corrupts output | Each level goes to a stream other than success (`Write-Verbose`/`Write-Debug`/`Write-Information`/`Write-Warning`/`Write-Error`), so a PowerShell caller captures clean output. A Bash caller of `pwsh` does not: the host prints every stream except errors to the process's stdout. |
+| Never throws | `ERROR` and `FATAL` are written with `-ErrorAction Continue`, so they do not terminate even under `$ErrorActionPreference = 'Stop'`. The caller decides whether to throw or exit. |
+| Your own fields | `-Data` merges any properties (resource names, durations) into the record. |
 
-The excerpt below is the flat `Json` path; the OTLP formatter (`Format-LdoOtlpLogRecord`) and the `Write-LdoInfoLine` helper are left out. Set `LDO_LOG_FORMAT=json` to get this record shape from the published module.
+The excerpt below is `Write-LdoLog` and its settings. The OTLP formatter (`Format-LdoOtlpLogRecord`) and the `Write-LdoInfoLine` helper are left out.
 
 ```powershell
 Set-StrictMode -Version Latest
@@ -260,7 +260,7 @@ $script:LdoSeverityNumbers = @{ TRACE = 1; DEBUG = 5; INFO = 9; SUCCESS = 9; WAR
 
 # Minimum level and output format. Both can be seeded from the environment so that
 # operators can control logging in CI/CD without touching code, and both fall back to
-# sensible defaults (INFO floor; structured JSON) when unset or invalid.
+# sensible defaults (INFO floor; OTLP) when unset or invalid.
 $script:LdoMinLogLevel = if ($env:LDO_LOG_LEVEL -and $script:LdoLogLevels.ContainsKey($env:LDO_LOG_LEVEL.ToUpperInvariant())) {
     $env:LDO_LOG_LEVEL.ToUpperInvariant()
 }
@@ -269,9 +269,11 @@ else {
 }
 
 $script:LdoLogFormat = switch -Regex ($env:LDO_LOG_FORMAT) {
+    '^(?i)otlpindented$' { 'OtlpIndented'; break }
     '^(?i)jsonindented$' { 'JsonIndented'; break }
+    '^(?i)json$'         { 'Json'; break }
     '^(?i)text$'         { 'Text'; break }
-    default              { 'Json' }   # covers 'json', unset, and any unrecognised value
+    default              { 'Otlp' }   # covers 'otlp', unset, and any unrecognised value
 }
 
 # Ambient trace context stamped onto every record when set. Seeded from the environment so a
@@ -288,7 +290,7 @@ function Write-LdoLog {
     .SYNOPSIS
         Writes a levelled, timestamped log message to the correct PowerShell stream.
     .DESCRIPTION
-        The single logging entry point for all LibreDevOpsHelpers modules. By default each
+        The single logging entry point for all LibreDevOpsHelpers modules. In the Json format each
         message is rendered as one compact JSON object (newline-delimited JSON) aligned to the
         OpenTelemetry log data model: a UTC ISO-8601 timestamp, level, severity_number, message,
         service.name, and the trace_id / span_id / correlation_id from the ambient trace context
@@ -309,7 +311,7 @@ function Write-LdoLog {
 
         [hashtable]$Data,
 
-        [ValidateSet('Json', 'JsonIndented', 'Text')]
+        [ValidateSet('Otlp', 'OtlpIndented', 'Json', 'JsonIndented', 'Text')]
         [string]$Format
     )
 
@@ -331,6 +333,10 @@ function Write-LdoLog {
     if ($Format -eq 'Text') {
         $timestamp = $now.ToString('yyyy-MM-dd HH:mm:ss')
         $line = '{0} [{1}] [{2}] {3}' -f $timestamp, $Level, $InvocationName, $Message
+    }
+    elseif ($Format -like 'Otlp*') {
+        $line = Format-LdoOtlpLogRecord -Level $Level -Message $Message -InvocationName $InvocationName `
+            -Timestamp $now -Data $Data -Format $Format
     }
     else {
         # ISO-8601 in UTC ("o" round-trip format) so downstream log systems can parse an
@@ -367,8 +373,7 @@ function Write-LdoLog {
         }
     }
 
-    # Route every level to a stream that never touches stdout (stream 1), so logging
-    # cannot corrupt the return value of a function that called us.
+    # Keep every level off the success stream (1), so logging cannot corrupt a caller's return value.
     switch ($Level) {
         'TRACE'   { Write-Verbose $line }
         'DEBUG'   { Write-Debug $line }
@@ -383,7 +388,7 @@ function Write-LdoLog {
 }
 ```
 
-The trace context is set once at a process entry point and a fresh span is started per unit of work, so every record joins one trace:
+Set the trace context once at the entry point and start a new span for each unit of work, so that every record joins one trace:
 
 ```powershell
 # At startup: begin a trace (generates trace_id, span_id and correlation_id).
@@ -393,25 +398,35 @@ Set-LdoTraceContext -Generate
 Set-LdoTraceContext -SpanId (New-LdoSpanId)
 ```
 
-Usage - the same call works in interactive (`Text`) and CI (`Json`) contexts; only `LDO_LOG_FORMAT` changes:
+The same calls work in a terminal (`Text`) and in CI (`Json`). Only `LDO_LOG_FORMAT` changes:
 
 ```powershell
 Write-LdoLog -Level INFO  -Message 'Starting deployment'
 Write-LdoLog -Level INFO  -Message 'Created resource group' -Data @{ resource_group = 'rg-prod' }
-Write-LdoLog -Level ERROR -Message "Failed: $($_.Exception.Message)" -Data @{ exit_code = $LASTEXITCODE }
+Write-LdoLog -Level ERROR -Message 'Deployment failed' -Data @{  # inside a catch block
+    'error.type'        = $_.Exception.GetType().FullName
+    'exception.message' = $_.Exception.Message
+    exit_code           = $LASTEXITCODE
+}
 ```
 
-A `Json`-mode record from the second call (with `LDO_SERVICE_NAME=terraform-azure` and a trace context set) is ready for any backend:
+In `Json` format, with `LDO_SERVICE_NAME=terraform-azure` and a trace context set, the second call gives:
 
 ```json
 {"timestamp":"YYYY-MM-DDTHH:mm:ss.sssZ","level":"INFO","severity_number":9,"message":"Created resource group","service.name":"terraform-azure","invocation":"New-LdoResourceGroup","trace_id":"4bf92f3577b34da6a3ce929d0e0e4736","span_id":"00f067aa0ba902b7","correlation_id":"e2c4...","resource_group":"rg-prod"}
 ```
 
-> **Field naming note:** the module emits the canonical `service.name` (falling back to the leaner `invocation` value when `LDO_SERVICE_NAME` is unset) and keeps `invocation` as an extra attribute for ergonomics. `trace_id`/`span_id` come from the ambient trace context. The module still emits the older `deployment.environment` key rather than `deployment.environment.name`; for a shared backend, a Collector `transform` operator can rename it and add or rename any further resource attributes at the edge.
+> **Captured output:** when `pwsh` runs as its own process, as in CI or a container, its host prints a warning as `WARNING: {...}` and wraps an `ERROR` or `FATAL` record in a multi-line error view, so a collector cannot parse those records in either format. Turn the streams into plain text first (the script's own output lands in the same stream):
+>
+> ```bash
+> pwsh -NoProfile -Command '& ./deploy.ps1 *>&1 | ForEach-Object { "$_" }; exit $LASTEXITCODE'
+> ```
+>
+> `$LASTEXITCODE` holds the last native command's exit code, even one the script handled, so end `deploy.ps1` with `exit 0` when it succeeds. An exception the script does not catch still prints as an error view and exits 1.
 
 ### Bash
 
-Bash has no JSON type, so the one rule that matters is: **never hand-build JSON** - delegate encoding to `jq` so every value is escaped correctly. The helper seeds its level and service identity from the environment, drops anything below the threshold, and folds trailing `key value` pairs into the record. It writes to stderr because a shell script's stdout usually carries real output.
+Bash has no JSON type, so leave the encoding to `jq`, which escapes every value. The helper reads its level, service name and trace ids from the environment, drops anything below the threshold and adds trailing `key value` pairs to the record. It writes to stderr because a shell script's stdout usually carries real output.
 
 ```bash
 #!/usr/bin/env bash
@@ -441,7 +456,8 @@ _ldo_iso8601_utc_now() {
 
 # log LEVEL MESSAGE [key value]...  -> one compact JSON object on stderr.
 log() {
-  local level="${1:?level required}"; local message="${2:?message required}"; shift 2
+  local level="${1:-INFO}" message="${2:-}"; shift $(( $# < 2 ? $# : 2 ))
+  [[ -n "${_LDO_LEVELS[$level]:-}" ]] || level=INFO  # an unknown level must not stop the script
 
   # Drop anything below the configured threshold.
   (( ${_LDO_LEVELS[$level]:-9} < ${_LDO_LEVELS[$LDO_LOG_LEVEL]:-9} )) && return 0
@@ -453,6 +469,8 @@ log() {
      --arg sev "${_LDO_LEVELS[$level]}" \
      --arg msg "$message" \
      --arg svc "$LDO_SERVICE_NAME" \
+     --arg tid "${LDO_TRACE_ID:-}" \
+     --arg sid "${LDO_SPAN_ID:-}" \
      --args '
        {
          timestamp:       $ts,
@@ -461,24 +479,28 @@ log() {
          message:         $msg,
          "service.name":  $svc
        }
+       + (if $tid != "" then {trace_id: $tid} else {} end)
+       + (if $sid != "" then {span_id: $sid} else {} end)
        + reduce range(0; ($ARGS.positional | length); 2) as $i
            ({}; .[$ARGS.positional[$i]] = $ARGS.positional[$i + 1])
-     ' "$@" >&2
+     ' -- "$@" >&2 || true
 }
 
 # Usage - trailing pairs become structured fields.
 log INFO  "Starting deployment"
-log INFO  "Created resource group" resourceGroup rg-prod correlationId "${CID:-}"
-terraform apply tfplan || { rc=$?; log ERROR "terraform apply failed" exitCode "$rc"; exit "$rc"; }
+log INFO  "Created resource group" resource_group rg-prod correlation_id "${CID:-}"
+terraform apply tfplan || { rc=$?; log ERROR "terraform apply failed" exit_code "$rc"; exit "$rc"; }
 ```
 
+With `CID` set, the second call writes:
+
 ```json
-{"timestamp":"YYYY-MM-DDTHH:mm:ss.sssZ","level":"INFO","severity_number":9,"message":"Created resource group","service.name":"deploy.sh","resourceGroup":"rg-prod","correlationId":"e2c4..."}
+{"timestamp":"YYYY-MM-DDTHH:mm:ss.sssZ","level":"INFO","severity_number":9,"message":"Created resource group","service.name":"deploy.sh","resource_group":"rg-prod","correlation_id":"e2c4..."}
 ```
 
 ### Python
 
-Use [structlog](https://www.structlog.org/) in new services; where you must stay on the standard library, attach a JSON formatter to the root logger. Configure it **once at the entry point** - library modules just call `logging.getLogger(__name__)` and inherit it. The formatter stamps UTC ISO-8601, maps stdlib level names onto the canonical vocabulary (`WARNING`->`WARN`, `CRITICAL`->`FATAL`), and pulls `trace_id`/`span_id` from the active OpenTelemetry span automatically.
+Use [structlog](https://www.structlog.org/) in new services. If you must stay on the standard library, attach a JSON formatter to the root logger, as here. Configure it once at the entry point: library modules call `logging.getLogger(__name__)` and inherit it. The formatter writes UTC ISO-8601 timestamps, turns `WARNING` into `WARN` and `CRITICAL` into `FATAL`, and takes `trace_id` and `span_id` from the active OpenTelemetry span.
 
 ```python
 import datetime as dt
@@ -535,13 +557,13 @@ def configure_logging(service: str, level: str = "INFO") -> None:
 # Usage
 configure_logging("payments-api", level="INFO")
 log = logging.getLogger(__name__)
-log.info("Created resource group", extra={"attributes": {"resourceGroup": "rg-prod"}})
-log.error("apply failed", exc_info=True, extra={"attributes": {"exitCode": 1}})
+log.info("Created resource group", extra={"attributes": {"resource_group": "rg-prod"}})
+log.error("apply failed", exc_info=True, extra={"attributes": {"exit_code": 1}})
 ```
 
 ### C# / .NET
 
-The most correct .NET route is `Microsoft.Extensions.Logging` with the **OpenTelemetry logger provider**: it maps every `ILogger` record onto the OTel log data model (`Timestamp`, `SeverityNumber`/`SeverityText`, `Body`, `Attributes`, `TraceId`/`SpanId`) and exports over OTLP - no hand-rolled JSON, and trace correlation is automatic from `Activity.Current`. Message-template placeholders become attributes; they are never string-interpolated into the message.
+Use `Microsoft.Extensions.Logging` with the OpenTelemetry logger provider. It maps every `ILogger` record onto the OTel log data model and exports it over OTLP, so there is no JSON to write, and the trace ids come from `Activity.Current`. Message-template placeholders become attributes and are never interpolated into the message. `SeverityText` carries the .NET names (`Information`, `Warning`, `Critical`), so filter on `SeverityNumber` or set the standard text in the Collector.
 
 ```csharp
 using Microsoft.Extensions.Logging;
@@ -558,22 +580,25 @@ using var loggerFactory = LoggerFactory.Create(builder =>
         o.IncludeScopes = true;
         o.AddOtlpExporter();                       // -> OTel Collector (4317) -> any backend
     });
-    builder.SetMinimumLevel(LogLevel.Information); // operator-controlled floor
+    builder.SetMinimumLevel(LogLevel.Information); // fixed for the example, read yours from configuration
 });
 
 ILogger log = loggerFactory.CreateLogger("Deploy");
 
-// Structured: {resourceGroup} becomes a field, not interpolated text.
-log.LogInformation("Created resource group {resourceGroup}", "rg-prod");
+// Structured: {resource_group} becomes a field, not interpolated text.
+log.LogInformation("Created resource group {resource_group}", "rg-prod");
 try { /* ... */ }
-catch (Exception ex) { log.LogError(ex, "apply failed with exit code {exitCode}", 1); }
+catch (Exception ex) { log.LogError(ex, "apply failed with exit code {exit_code}", 1); }
 ```
 
-> **When you need JSON on the console** instead of OTLP - e.g. a container whose stdout a Collector tails - add [Serilog](https://serilog.net/) with `Serilog.Formatting.Compact.CompactJsonFormatter` (CLEF) or the built-in `AddJsonConsole()`, and rename their native fields (`@t`/`@l`/`@m` or `Timestamp`/`LogLevel`) to the canonical schema with a Collector `transform` - the same edge-bridging pattern as PowerShell above.
+If you need JSON on the console, for example in a container whose stdout a Collector tails, use [Serilog](https://serilog.net/) with `Serilog.Formatting.Compact.CompactJsonFormatter` ([CLEF](https://github.com/serilog/serilog-formatting-compact)) or the built-in `AddJsonConsole()`. Rename their fields to the ones on this page with the Collector's `transform` processor.
+
+- CLEF writes `@t`, `@mt` (the message template) and `@l`. It leaves `@l` out for `Information`, so treat a missing level as `INFO`.
+- The built-in formatter writes `LogLevel` and `Message`, and no `Timestamp` until you set a format: `AddJsonConsole(o => { o.UseUtcTimestamp = true; o.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ"; })`.
 
 ### Go
 
-The standard library's [`log/slog`](https://pkg.go.dev/log/slog) (Go 1.21+) is a structured, levelled JSON logger out of the box - no third-party dependency. A `ReplaceAttr` hook renames slog's default keys (`time`/`level`/`msg`) to the canonical names and forces UTC ISO-8601; `slog.LevelWarn` already serialises as `WARN`. Attach the trace context per-request with `With`.
+[`log/slog`](https://pkg.go.dev/log/slog) (Go 1.21+) is in the standard library and writes structured, levelled JSON with no third-party dependency. The `ReplaceAttr` hook renames slog's `time` and `msg` keys to `timestamp` and `message`, adds `severity_number` and forces UTC ISO-8601 timestamps. `slog.LevelWarn` already serialises as `WARN`. Attach the trace context for each request with `With`.
 
 ```go
 package main
@@ -590,15 +615,24 @@ import (
 func newLogger(service, version string, level slog.Level) *slog.Logger {
 	h := slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{
 		Level: level, // operator-controlled floor
-		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+		ReplaceAttr: func(groups []string, a slog.Attr) slog.Attr {
+			if len(groups) > 0 {
+				return a // slog's own keys are never inside a group
+			}
 			switch a.Key {
 			case slog.TimeKey:
-				a.Key = "timestamp"
-				// Z07:00 is the RFC3339 layout token: it emits "Z" for a zero (UTC)
-				// offset and "±hh:mm" otherwise. .UTC() forces the former.
-				a.Value = slog.StringValue(a.Value.Time().UTC().Format("2006-01-02T15:04:05.000Z07:00"))
+				if a.Value.Kind() == slog.KindTime { // a caller's own "time" field can be any type
+					// Z07:00 is the RFC3339 layout token: it emits "Z" for a UTC time.
+					return slog.String("timestamp", a.Value.Time().UTC().Format("2006-01-02T15:04:05.000Z07:00"))
+				}
 			case slog.LevelKey:
-				a.Key = "level" // INFO/WARN/ERROR already match the canonical vocabulary
+				if l, ok := a.Value.Any().(slog.Level); ok {
+					// slog inlines a group with an empty key. SeverityNumber is the slog level plus 9.
+					return slog.Attr{Value: slog.GroupValue(
+						slog.String("level", l.String()), // INFO/WARN/ERROR already match the canonical vocabulary
+						slog.Int("severity_number", int(l)+9),
+					)}
+				}
 			case slog.MessageKey:
 				a.Key = "message"
 			}
@@ -624,26 +658,30 @@ func withTrace(ctx context.Context, l *slog.Logger) *slog.Logger {
 }
 
 func main() {
-	log := newLogger("payments-api", "2.1.0", slog.LevelInfo)
+	var level slog.Level // starts at INFO and stays there if LDO_LOG_LEVEL is unset or unknown
+	_ = level.UnmarshalText([]byte(os.Getenv("LDO_LOG_LEVEL")))
+	log := newLogger("payments-api", "2.1.0", level)
 
 	// Structured: key/value attributes, never interpolated into the message.
-	log.Info("Created resource group", slog.String("resourceGroup", "rg-prod"))
-	log.Error("apply failed", slog.Int("exitCode", 1))
+	log.Info("Created resource group", slog.String("resource_group", "rg-prod"))
+	log.Error("apply failed", slog.Int("exit_code", 1))
 }
 ```
 
 ### TypeScript / Node.js
 
-[pino](https://getpino.io/) is the de-facto high-performance JSON logger for Node. It emits NDJSON to stdout (the service case), and its `formatters`, `timestamp`, `mixin`, and `redact` options shape records to the canonical schema, inject the active trace context into every line, and strip secrets *before* serialisation.
+[pino](https://getpino.io/) writes NDJSON to stdout. Its `formatters` and `timestamp` options shape the record, `mixin` adds the active trace context to every line, and `redact` removes secrets before serialisation.
 
 ```typescript
 import { context, trace } from "@opentelemetry/api";
 import pino from "pino";
 
+const wanted = (process.env.LDO_LOG_LEVEL ?? "info").toLowerCase();
+
 // Configure once at startup. pino's level numbers (10..60) map linearly to OTel
 // SeverityNumber via 0.4 * n - 3  (info 30 -> 9, error 50 -> 17, fatal 60 -> 21).
 export const log = pino({
-  level: process.env.LDO_LOG_LEVEL ?? "info",
+  level: wanted in pino.levels.values ? wanted : "info", // an unknown level falls back to info
   base: { "service.name": "payments-api", "service.version": "2.1.0" },
   messageKey: "message",
   timestamp: () => `,"timestamp":"${new Date().toISOString()}"`, // RFC 3339 UTC, ms precision
@@ -653,8 +691,8 @@ export const log = pino({
       severity_number: Math.round(0.4 * number - 3),
     }),
   },
-  // Strip secrets before they are ever written.
-  redact: { paths: ["req.headers.authorization", "password", "token"], censor: "[REDACTED]" },
+  // Only these paths are redacted: "*.password" is one level down, deeper needs its own path.
+  redact: { paths: ["req.headers.authorization", "password", "token", "*.password", "*.token"], censor: "[REDACTED]" },
   mixin() {
     const span = trace.getSpan(context.active());
     if (!span) return {};
@@ -664,70 +702,44 @@ export const log = pino({
 });
 
 // Structured: data object first, constant message second.
-log.info({ resourceGroup: "rg-prod" }, "Created resource group");
-log.error({ exitCode: 1 }, "apply failed");
+log.info({ resource_group: "rg-prod" }, "Created resource group");
+log.error({ exit_code: 1 }, "apply failed");
 ```
 
 ---
 
 ## Operational guidance
 
-- **Level by environment.** `prod` at `INFO`; `dev`/debugging at `DEBUG`/`TRACE`. Toggle via env/config, never a redeploy.
-- **Sampling, not silence.** For very high-volume `INFO`/`DEBUG`, sample (e.g. 1-in-N) rather than dropping a level wholesale, so you keep a representative trail. Always keep 100% of `ERROR`/`FATAL`.
-- **Cost is a function of volume × retention × cardinality.** JSON fields are cheap to query but each indexed field has a cost; do not promote unbounded high-cardinality values (raw user input, GUIDs per request) to indexed columns unless you query them.
-- **Hot/cold tiering.** Keep recent logs in a fast queryable tier (the Log Analytics Analytics plan, CloudWatch Logs Standard). Put high-volume, rarely queried logs on a cheaper plan (Log Analytics Basic or Auxiliary / Lake, CloudWatch Logs Infrequent Access), and use in-workspace long-term retention (up to 12 years) or an archive to Blob/S3 for older data per your retention policy. Audit/compliance logs follow a separate, immutable pipeline.
-- **Don't block the request path.** Buffer and batch to the backend asynchronously; flush on shutdown. A logging backend outage must degrade to local stdout, never stall or crash the app.
-- **Clocks must be synced.** Correlation across services assumes NTP-disciplined clocks. Skew shows up as impossible event ordering.
+- **Sample high-volume logs.** If `INFO` or `DEBUG` volume is very high, keep 1 record in N. That leaves you a representative trail, and dropping the whole level does not. Always keep 100% of `ERROR` and `FATAL`.
+- **Watch volume, retention and cardinality.** They multiply into the bill. JSON fields are cheap to query, but each indexed field has a cost. Do not promote unbounded values (raw user input, a GUID per request) to indexed columns unless you query them.
+- **Tier by age and use.** Keep recent logs in a fast queryable tier (the Log Analytics Analytics plan, CloudWatch Logs Standard). Put high-volume, rarely queried logs on a cheaper plan: Log Analytics Basic or Auxiliary / Lake, or CloudWatch Logs [Essentials](https://docs.aws.amazon.com/AmazonCloudWatch/latest/logs/CloudWatch_Logs_Log_Classes.html), formerly Infrequent Access, which you can only choose when you create the log group. For older data, use in-workspace long-term retention (up to 12 years) or an archive to Blob/S3, as your retention policy says.
+- **Do not block the request path.** Buffer and send in batches asynchronously, and flush on shutdown. If the backend is down, fall back to local stdout. An outage there must never stall or crash the app.
+- **Sync the clocks with NTP.** Skew between services shows up as events in an impossible order.
 
 ---
 
 ## Anti-patterns
 
-- 🚨 **Unstructured / free-text logs** - `"order 4412 failed for user bob@x.com"`. Unqueryable, un-alertable, and it just leaked PII. Emit fields, not sentences.
-- 🚨 **Logging secrets or unmasked PII** - tokens, connection strings, card numbers in a record. The backend is not a vault and retains for months. Redact before serialising.
-- 🚨 **Hand-built JSON via string concatenation** - breaks on a quote/newline in user input and is a log-injection vector. Always use a real JSON encoder.
-- 🚨 **Logging to stdout's data channel in a pipeline** - diagnostics that corrupt a function's return value or a piped command's output. Use a non-success stream (stderr / information).
-- 🚨 **Logging that can throw** - an exception inside the logger takes down the caller. Logging is side-effect-only; `ERROR` records must not terminate.
-- ⚠️ **Local time / no timezone** - unsortable and unjoinable across regions; DST duplicates or drops an hour. UTC ISO-8601 with an explicit offset, always.
-- ⚠️ **Pretty-printed JSON in production** - multi-line records break line-based collectors. Compact NDJSON in prod; indented is local-debug only.
-- ⚠️ **Inventing per-service level names** - `NOTICE`, `VERBOSE`, `SEVERE`. Use the one canonical six-level scale so alerts and filters are portable.
-- ⚠️ **`WARN` as "small error" / `ERROR` as "caught an exception"** - trains responders to ignore the channel. `WARN` = recovered; `ERROR` = operation failed.
-- ⚠️ **Variable data interpolated into `message`** - kills grouping and alerting. Constant `message`, variable data in fields.
-- 🔬 **Vendor SDK calls scattered through business code** - couples the app to one backend. Emit the neutral record; let a collector translate to Azure/AWS/OTLP.
-- 🔬 **Configuring level/format inside library functions** - makes behaviour untunable in production. Decide once at the process entry point from env/config.
-- 🔬 **Unbounded fields** - logging whole request bodies/blobs balloons ingestion cost and can DoS the pipeline. Truncate and cap.
+What to send back in a review. The linked sections have the reasons.
 
----
-
-## Compliance checklist
-
-A service meets this standard when:
-
-- [ ] Every log record is JSON, one object per line (NDJSON), on stdout.
-- [ ] `timestamp` is RFC 3339 / ISO-8601, UTC, ≥ ms precision, stamped at event time.
-- [ ] `level` is one of `TRACE/DEBUG/INFO/WARN/ERROR/FATAL` and maps to OTel `SeverityNumber`.
-- [ ] `message` is constant; variable data is in separate fields.
-- [ ] `service.name` (and ideally `service.version`, `deployment.environment.name`) is present.
-- [ ] `trace_id`/`span_id` are present whenever a trace context is active.
-- [ ] No secrets or unmasked PII appear in any field; redaction happens before serialisation.
-- [ ] Minimum level and output format are set from environment/config at the entry point.
-- [ ] The human-readable/coloured format is opt-in and never the production default.
-- [ ] Logging is side-effect-only: it cannot throw, block the hot path, or corrupt return values.
-- [ ] Records reach the backend via a collector/exporter; the application carries no vendor logging SDK in business code.
+- 🚨 [Free-text logs](#why-json-and-why-one-object-per-line), such as `"order 4412 failed for user bob@x.com"`. You cannot query that line or alert on it, and it has just leaked PII.
+- 🚨 [Secrets or unmasked PII in a record](#what-never-goes-in-a-log)
+- 🚨 [JSON built by joining strings](#what-never-goes-in-a-log)
+- 🚨 [Log lines on a stdout that carries data](#why-json-and-why-one-object-per-line)
+- 🚨 [Logging that can throw](#core-principles). An exception inside the logger takes down the caller.
+- ⚠️ [Local time, or no timezone](#timestamps)
+- ⚠️ [Indented JSON in production](#why-json-and-why-one-object-per-line)
+- ⚠️ [Level names of your own](#log-levels)
+- ⚠️ [`WARN` for a small error, `ERROR` for any caught exception](#log-levels)
+- ⚠️ [Variable data in `message`](#the-structured-log-record)
+- 🔬 [Vendor SDK calls through business code](#exporting-getting-logs-to-a-backend). They tie the app to one backend.
+- 🔬 [Level or format set inside a library function](#core-principles). Nobody can change it in production.
+- 🔬 [Whole request bodies or blobs in a field](#what-never-goes-in-a-log)
 
 ---
 
 ## See Also
 
-- [OpenTelemetry logs data model](https://opentelemetry.io/docs/specs/otel/logs/data-model/) - the canonical record shape this standard mirrors
-- [OpenTelemetry semantic conventions](https://opentelemetry.io/docs/specs/semconv/) - standardised field names
-- [OpenTelemetry Collector](https://opentelemetry.io/docs/collector/) - the receive/transform/export pipeline
-- [RFC 5424 - syslog severities](https://www.rfc-editor.org/rfc/rfc5424) - the level/severity lineage
-- [The Twelve-Factor App - Logs](https://12factor.net/logs) - logs as event streams on stdout
-- [Azure Monitor Logs Ingestion API](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-ingestion-api-overview) - custom structured logs into Log Analytics
-- [Azure Monitor OpenTelemetry](https://learn.microsoft.com/en-us/azure/azure-monitor/app/opentelemetry-enable) - correlated logs/traces in Application Insights
-- [AWS Distro for OpenTelemetry](https://aws-otel.github.io/) - exporting to CloudWatch Logs and X-Ray
-- **Per-language loggers:** [structlog](https://www.structlog.org/) (Python) · [Serilog](https://serilog.net/) / [.NET OpenTelemetry](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/observability-with-otel) (C#) · [`log/slog`](https://pkg.go.dev/log/slog) (Go) · [pino](https://getpino.io/) (Node) · [PSFramework](https://psframework.org/) (PowerShell)
-- [LibreDevOpsHelpers on the PowerShell Gallery](https://www.powershellgallery.com/packages/LibreDevOpsHelpers) - the canonical reference implementation
-- **Language standards & cheatsheets:** [PowerShell Standards](/docs/documents/powershell-standards) · [Python Standards](/docs/documents/python-standards) · [Bash Standards](/docs/documents/bash-standards) · [CI/CD Standards](/docs/documents/cicd-standards)
+- [.NET observability with OpenTelemetry](https://learn.microsoft.com/en-us/dotnet/core/diagnostics/observability-with-otel)
+- **Standards:** [PowerShell](/docs/documents/powershell-standards) · [Python](/docs/documents/python-standards) · [Bash](/docs/documents/bash-standards) · [CI/CD](/docs/documents/cicd-standards)
 - **Cheatsheets:** [Bash](/docs/cheatsheets/bash-cheatsheet) · [Python](/docs/cheatsheets/python-cheatsheet) · [.NET](/docs/cheatsheets/dotnet-cheatsheet) · [Go](/docs/cheatsheets/go-cheatsheet) · [TypeScript](/docs/cheatsheets/typescript-cheatsheet) · [PowerShell](/docs/cheatsheets/powershell-cheatsheet)

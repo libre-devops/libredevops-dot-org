@@ -490,7 +490,7 @@ Set-LdoTraceContext -Generate
 
 Write-LdoLog -Level INFO  -Message 'Created resource group' -Data @{ resource_group = 'rg-prod' }
 try { Invoke-LdoTerraformApply -CodePath $code -SkipApprove }
-catch { Write-LdoLog -Level ERROR -Message "Apply failed: $($_.Exception.Message)"; throw }
+catch { Write-LdoLog -Level ERROR -Message 'Apply failed' -Data @{ 'error.type' = $_.Exception.GetType().FullName; 'exception.message' = $_.Exception.Message }; throw }
 ```
 
 `LDO_LOG_FORMAT` and `LDO_LOG_LEVEL` mean the same to `Write-LdoLog` and the `ldo` CLI. Set `LDO_LOG_FORMAT=otlp` once in the pipeline and both write OTLP/JSON lines, which an OpenTelemetry Collector's `otlp_json_file` receiver reads with no parser config.
