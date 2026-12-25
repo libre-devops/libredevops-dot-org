@@ -172,6 +172,22 @@ export const TOOLS: Tool[] = [
             { name: 'terraform-azurerm-role-assignment', url: 'https://registry.terraform.io/modules/libre-devops/role-assignment/azurerm/latest' },
         ],
     },
+    {
+        slug: 'workload-namer',
+        title: 'Workload namer',
+        purpose: 'Name every Azure resource in a workload at once, and copy the names as Terraform locals.',
+        group: 'Azure',
+        keywords: ['Azure naming convention', 'resource names in bulk', 'Terraform locals', 'private endpoint name', 'subnet name', 'storage account name length'],
+        takes: 'entries',
+        sources: [
+            { name: 'Libre DevOps Azure naming convention', url: 'https://libredevops.org/docs/documents/azure-naming-convention/' },
+            { name: 'Naming rules for Azure resources', url: 'https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules', licence: 'CC BY 4.0' },
+            { name: 'Terraform local values', url: 'https://developer.hashicorp.com/terraform/language/values/locals' },
+            { name: 'Terraform workspaces', url: 'https://developer.hashicorp.com/terraform/language/state/workspaces' },
+        ],
+        checked: '2026-12-25',
+        badge: 'New',
+    },
 ];
 
 export const toolHref = (t: Tool) => t.href ?? `/docs/tools/${t.slug}/`;

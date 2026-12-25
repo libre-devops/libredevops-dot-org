@@ -1,0 +1,59 @@
+---
+title: Workload namer
+description: Name every Azure resource in a workload from one short code, region and environment, and copy the names as Terraform locals.
+---
+
+import { WorkloadNamer } from '@/components/tools/lazy'
+import { ToolShell } from '@/components/tools/tool-shell'
+
+# Workload namer
+
+<ToolShell slug="workload-namer">
+
+A key vault is called `kv-ldo-uks-prd-001`, so its private endpoint is `pep-vault-kv-ldo-uks-prd-001`. Move the workload to West Europe and both names change. The storage account changes too, and it takes no hyphens and stops at 24 characters.
+
+Give the short code, region, environment and number once and you get every name, checked against the [naming convention](/docs/documents/azure-naming-convention/) and what Azure allows, with the Terraform locals that build them. The example is a Function App with a private key vault. Put in your own values, then add and remove resources.
+
+<WorkloadNamer />
+
+</ToolShell>
+
+## Use the locals
+
+Put them in `locals.tf` and pass them to the modules that create the resources:
+
+```hcl
+variable "short" {
+  description = "Short code for the product or team, used in resource names."
+  type        = string
+  default     = "ldo"
+}
+
+variable "loc" {
+  description = "Region code used in resource names."
+  type        = string
+  default     = "uks"
+}
+
+module "rg" {
+  source  = "libre-devops/rg/azurerm"
+  version = "~> 5.0"
+
+  resource_groups = [
+    {
+      name     = local.rg_name
+      location = "uksouth"
+      tags     = {}
+    },
+  ]
+}
+```
+
+The environment is the name of the Terraform workspace, so run `terraform workspace new prd` first. In the workspace Terraform starts with, every name says `default` where it should say `prd`.
+
+## What it leaves out
+
+- **Whether a name is free.** A name that must be unique across Azure is marked, and nothing is looked up. A deleted key vault keeps its name until it is purged.
+- **Subnets Azure names for you.** A virtual network gateway needs [`GatewaySubnet`](https://learn.microsoft.com/en-us/azure/vpn-gateway/vpn-gateway-about-vpn-gateway-settings#gwsub) and Bastion needs [`AzureBastionSubnet`](https://learn.microsoft.com/en-us/azure/bastion/configuration-settings#subnet). Do not name those from the convention.
+- **The optional outfix**, such as `mgt`. The generator on the naming convention page takes one, for a single name at a time.
+- **Names already in use.** For most resources, a new name in Terraform destroys the old one and creates another, so use this for new resources.

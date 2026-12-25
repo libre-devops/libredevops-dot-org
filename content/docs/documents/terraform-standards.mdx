@@ -4,6 +4,7 @@ description: Rules for writing, structuring, testing and publishing Terraform mo
 ---
 
 import { AiExport } from '@/components/ai-export'
+import { ToolLink } from '@/components/tools/tool-link'
 
 # Terraform Standards
 
@@ -564,6 +565,8 @@ locals {
 > **Rule:** If a value is used only once, write it inline. A local that only renames a variable (`local.name = var.name`) is one more thing to look up: use `var.name`. ([HashiCorp style guide - Locals](https://developer.hashicorp.com/terraform/language/style))
 
 If the locals block exceeds ~10 entries, or a local is used in more than one file, move it to `locals.tf`.
+
+<ToolLink slug="workload-namer" action="Write the locals for a workload's resource names" />
 
 ---
 

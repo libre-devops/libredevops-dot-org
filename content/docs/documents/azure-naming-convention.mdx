@@ -4,6 +4,7 @@ description: A naming convention for Azure resources, with a prefix, a pattern a
 ---
 
 import { AzureNameGenerator, AzureNamingTable, OtherNamingTable, RegionCodes } from '@/components/tools/lazy'
+import { ToolLink } from '@/components/tools/tool-link'
 
 # Azure Naming Convention
 
@@ -38,6 +39,8 @@ Some resources take no hyphens, storage accounts and container registries among 
 Pick a resource and fill in your values. The name is checked against the pattern and against what Azure allows.
 
 <AzureNameGenerator />
+
+<ToolLink slug="workload-namer" action="Name every resource in a workload at once" />
 
 ---
 

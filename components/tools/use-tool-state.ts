@@ -35,8 +35,10 @@ export function useToolState<S extends StateSpec>(spec: S): ToolState<S> {
             });
         };
         read();
-        window.addEventListener('hashchange', read);
-        return () => window.removeEventListener('hashchange', read);
+        // Only a link with entries: a jump to a heading on the page must not undo what the reader has entered.
+        const opened = () => { if (window.location.hash.startsWith('#in=')) read(); };
+        window.addEventListener('hashchange', opened);
+        return () => window.removeEventListener('hashchange', opened);
     }, [spec, defaults]);
 
     useEffect(() => {
