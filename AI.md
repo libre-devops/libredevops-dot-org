@@ -22,7 +22,7 @@ answer, and they will act on what the page says.
   `npm run lint`. `just` wraps the same commands.
 - `npm run weight`, after a build, prints what every page weighs and fails when one is over its
   limit. Every docs page is the same route, so a tool a page imports is downloaded by all of
-  them: import tools from `components/tools.tsx`, which loads each on its own page only.
+  them: import tools from `components/tools/lazy.tsx`, which loads each on its own page only.
 - `npm run prose` prints every break of the wording rules below. `npm test` fails on the hard
   ones.
 - Every change is a branch and a pull request, squash-merged when the build is green. Branch
@@ -46,6 +46,30 @@ answer, and they will act on what the page says.
 - Counts the site states about itself are computed from the content, never typed.
 - A page that goes out of date (versions, prices, model names, preview features) says the date
   it was last checked.
+
+## Adding a tool
+
+A tool takes what the reader already has (an error, a list, a file, a setting) and gives back
+something they paste into the job. It is these files:
+
+1. An entry in `TOOLS` in `lib/tools.ts`, with its sources and the day they were checked. The
+   index, the home page count and the page itself read it.
+2. The logic in `lib/<slug>.ts`, with no imports from React, and its tests in
+   `scripts/tests/<slug>.test.mjs`. Every rule it applies has a test and a source.
+3. The component in `components/tools/<slug>.tsx`, exported from `components/tools/lazy.tsx`. Use
+   the shared parts: `tool-fields.tsx` (inputs, code to copy, findings), `tool-controls.tsx`
+   (search, filters, actions), `tool-table.tsx`, and `useToolState` for the settings.
+4. The page, `content/docs/tools/<slug>.mdx`: a heading, `<ToolShell slug="...">` with the tool
+   on the same line, then any notes below it.
+
+- What the reader types or pastes never leaves the browser and never reaches the address by
+  itself. Mark such a setting `entry: true`. A plan, an export or a log stays in component state.
+- The page opens with a worked example or a full list, never with an empty box.
+- Data a tool needs is fetched by a script in the build, which keeps the last good copy in the
+  repository, or it is written in the code with its source. Check the licence before copying
+  data or adding a library.
+- Link to it from the standard or cheatsheet it belongs to with
+  `<ToolLink slug="..." action="Plan the ranges" />`.
 
 ## Words
 

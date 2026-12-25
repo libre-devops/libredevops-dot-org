@@ -1,10 +1,11 @@
 import Link from 'next/link';
-import { ArrowRight, ArrowUpRight, BookOpen, Boxes, FileText, Layers, Newspaper, type LucideIcon } from 'lucide-react';
+import { ArrowRight, ArrowUpRight, BookOpen, Boxes, FileText, Layers, Newspaper, Wrench, type LucideIcon } from 'lucide-react';
 
 import { BrandIcon } from '@/components/brand-icon';
 import { BadgePill, GroupedCatalog } from '@/components/catalog-card';
 import { ACTIVE_MODULES, COUNTS, DOCUMENT_GROUPS, DOCUMENTS, LAST_FULL_REVIEW, RECENT_UPDATES } from '@/lib/catalog';
 import { siteConfig } from '@/lib/site';
+import { TOOLS } from '@/lib/tools';
 
 interface Tile {
     href: string;
@@ -29,6 +30,13 @@ const TILES: Tile[] = [
         stat: String(COUNTS.documents),
         blurb: `${COUNTS.standards} production standards, plus the naming convention and table reference.`,
         Icon: FileText,
+    },
+    {
+        href: '/docs/tools',
+        title: 'Tools',
+        stat: String(TOOLS.length),
+        blurb: 'For Azure, Terraform, Sentinel and Defender XDR. They run in your browser.',
+        Icon: Wrench,
     },
     {
         href: '/projects',
@@ -115,7 +123,7 @@ export function DocumentGrid() {
 export function DocsHub() {
     return (
         <div className="docs-hub">
-            <SectionTiles only={['Cheatsheets', 'Standards & references', 'Terraform modules']} />
+            <SectionTiles only={['Cheatsheets', 'Standards & references', 'Tools', 'Terraform modules']} />
             <p className="docs-hub-search">
                 Looking for something specific? Press <kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>⌘</kbd> <kbd>K</kbd>) to
                 search every page, including every table in the Defender XDR &amp; Sentinel reference.

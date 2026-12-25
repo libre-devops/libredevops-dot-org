@@ -2568,3 +2568,55 @@ html:not(.light) .brand-icon--invert {
     -webkit-line-clamp: 2;
   }
 }
+
+/* ── Tools index and links to tools ────────────────────────────── */
+/* The tools themselves are styled in components/tools/tools.css. */
+.tools-index-group {
+  margin-top: 2rem;
+}
+
+.tools-index {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+}
+
+.tools-index li {
+  padding: 0.7rem 0;
+  border-top: 1px solid var(--border-color);
+}
+
+.tools-index a {
+  font-weight: 650;
+}
+
+.tools-index p {
+  margin: 0.15rem 0 0;
+  color: var(--text-secondary);
+}
+
+.tool-link {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 1rem;
+}
+
+.tool-link svg {
+  flex: none;
+}
+
+/* The header has no room for four links on a phone, so About moves into the More menu. */
+.more-menu-item--narrow {
+  display: none;
+}
+
+@media (max-width: 480px) {
+  .nav-link--wide {
+    display: none;
+  }
+
+  .more-menu-item--narrow {
+    display: flex;
+  }
+}

@@ -1,12 +1,13 @@
 'use client';
 
-import { Ellipsis } from 'lucide-react';
+import { Ellipsis, Info } from 'lucide-react';
+import Link from 'next/link';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { iconMap } from '@/components/social-links';
 import { socialLinks } from '@/lib/site';
 
-/** Header overflow menu holding the social and contact links. */
+/** Header overflow menu: the social and contact links, and About on a phone. */
 export function MoreMenu() {
     const [open, setOpen] = useState(false);
     const rootRef = useRef<HTMLDivElement>(null);
@@ -48,6 +49,10 @@ export function MoreMenu() {
             </button>
             {open && (
                 <div id={menuId} className="more-menu-panel">
+                    <Link href="/about" className="more-menu-item more-menu-item--narrow" onClick={() => setOpen(false)}>
+                        <span className="more-menu-item-icon"><Info size={16} aria-hidden="true" /></span>
+                        About
+                    </Link>
                     {socialLinks.map((link) => (
                         <a
                             key={link.label}
