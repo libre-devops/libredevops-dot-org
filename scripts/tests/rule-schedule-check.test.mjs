@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import {
-    clock, example, faults, findings, fix, missedShare, parseSpan, queryLines, runsPerEvent, suppressionGap,
+    clock, example, faults, findings, fix, missedShare, nrtFaults, nrtFindings, parseSpan, queryLines, runsPerEvent, scheduledFor, suppressionGap,
     terraform, toIso, toKql, toPortal, toWords,
 } from '../../lib/rule-schedule-check.ts';
 
@@ -165,4 +165,36 @@ test('the clock goes past midnight', () => assert.equal(clock(15 * H, true), '01
 test('suppression goes into the Terraform lines', () => {
     assert.equal(terraform(S(H, H, 0, { suppression: 2 * H })),
         'query_frequency      = "PT1H"\nquery_period         = "PT1H"\nsuppression_enabled  = true\nsuppression_duration = "PT2H"');
+});
+
+const N = (delay, more = {}) => ({ delay, suppression: 0, window: 0, ago: 0, ...more });
+const nrtTitles = (rule) => nrtFindings(rule).map((f) => f.title);
+
+test('an NRT rule suits single events that arrive in less than 12 hours', () => {
+    assert.deepEqual(nrtTitles(N(2)), ['An NRT rule reads every event once']);
+    assert.deepEqual(nrtTitles(N(12 * H - 1, { window: 1 })), ['An NRT rule reads every event once']);
+    assert.deepEqual(nrtTitles(N(12 * H)), ['The events arrive too late for an NRT rule']);
+});
+test('an NRT rule cannot count over more than its one minute', () => {
+    assert.deepEqual(nrtTitles(N(2, { window: 10 })), ['An NRT rule cannot count over 10 minutes']);
+});
+test('a time filter in an NRT query drops an event by the time the rule reads it', () => {
+    assert.deepEqual(nrtTitles(N(2, { ago: 4 })), ['ago(4m) in the query drops late events']);
+    assert.deepEqual(nrtTitles(N(2, { ago: 5 })), ['An NRT rule reads every event once']);
+    assert.deepEqual(nrtTitles(N(30, { ago: 5, suppression: H })), ['ago(5m) in the query drops late events', 'Suppression leaves up to 1 hour unchecked after each alert']);
+});
+test('NRT entries out of range are refused', () => {
+    assert.deepEqual(nrtFaults(N(2)), {});
+    assert.deepEqual(Object.keys(nrtFaults(N(2 * D + 1, { suppression: D + 1, window: 14 * D }))), ['delay', 'suppression', 'window']);
+});
+test('the scheduled rule offered instead is allowed, and one run holds every event of a count', () => {
+    for (const delay of [0, 2, 30, 12 * H, 2 * D]) for (const window of [0, 1, 2, 10, H, D, 11 * D]) {
+        const s = scheduledFor(N(delay, { window }));
+        assert.deepEqual(faults(s), {}, JSON.stringify({ delay, window }));
+        if (window <= 1) { assert.equal(missedShare(s), 0); continue; }
+        for (let first = 1; first <= s.frequency; first++) { // the first event of the count, its last one a whole window later
+            const run = Math.ceil((first + window + delay) / s.frequency) * s.frequency;
+            assert.ok(first > run - s.lookback, JSON.stringify({ delay, window, first }));
+        }
+    }
 });

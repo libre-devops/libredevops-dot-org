@@ -67,10 +67,10 @@ export const TOOLS: Tool[] = [
     },
     {
         slug: 'rule-schedule-check',
-        title: 'Rule schedule check',
-        purpose: 'Enter how often a Sentinel analytics rule runs and how far it looks back, and see whether it misses late events or counts them twice.',
+        title: 'Sentinel rule schedule check',
+        purpose: 'Find out if a Microsoft Sentinel analytics rule misses events that arrive late, and get the settings that fix it.',
         group: 'Sentinel',
-        keywords: ['query_frequency', 'query_period', 'ingestion delay', 'ingestion_time', 'lookback period', 'scheduled analytics rule'],
+        keywords: ['query_frequency', 'query_period', 'ingestion delay', 'ingestion_time', 'lookback period', 'scheduled analytics rule', 'near-real-time (NRT) rule'],
         takes: 'entries',
         badge: 'New',
         checked: '2026-12-25',

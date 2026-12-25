@@ -1,5 +1,5 @@
-// Whether a scheduled analytics rule misses late events or counts them twice, and the settings that
-// stop it. No imports, so it runs under node --test. Every time is in whole minutes.
+// Whether an analytics rule misses late events or counts them twice, and the settings that stop it:
+// scheduled rules first, near-real-time (NRT) rules at the end. No imports, so it runs under node --test. Every time is in whole minutes.
 //
 // A run at time T reads the events created in (T - lookback, T] that have arrived by T. So an event
 // has lookback - delay minutes in which a run can see it, and there is a run every frequency minutes.
@@ -25,6 +25,10 @@ export const LONG_LOOKBACK_FREQUENCY = HOUR;
 export const MAX_SUPPRESSION = DAY;
 /** NRT rules need less delay than this. https://learn.microsoft.com/en-us/azure/sentinel/near-real-time-rules#considerations */
 export const NRT_DELAY = 12 * HOUR;
+/** What Sentinel waits before each NRT run, and how often there is one.
+ *  https://learn.microsoft.com/en-us/azure/sentinel/near-real-time-rules#how-nrt-rules-work */
+export const NRT_WAIT = 2;
+export const NRT_FREQUENCY = 1;
 /** Azure Monitor replaces an older TimeGenerated with the time it received the record.
  *  https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-ingestion-time#check-ingestion-time */
 export const MAX_DELAY = 2 * DAY;
@@ -264,3 +268,78 @@ export function clock(minute: number, days: boolean): string {
     const time = `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
     return days ? `${time} on day ${d + 1}` : time;
 }
+
+/** The longest from an event's arrival to the run that reads it, for a scheduled rule and for an NRT rule. */
+export const alertWait = (frequency: number) => frequency + RUN_WAIT;
+export const NRT_ALERT_WAIT = NRT_FREQUENCY + NRT_WAIT;
+
+/** A rule that runs every minute on the events that arrived in the minute before. */
+export interface NrtRule {
+    delay: number;
+    suppression: number;
+    /** What the query counts over, or 0 when one event is enough. */
+    window: number;
+    /** The ago() on TimeGenerated in the query itself, or 0 when it has none. */
+    ago: number;
+}
+
+export type NrtField = 'delay' | 'suppression' | 'window' | 'ago';
+
+export function nrtFaults({ delay, suppression, window }: NrtRule): Partial<Record<NrtField, string>> {
+    const out: Partial<Record<NrtField, string>> = {};
+    const { delay: late, suppression: stop } = faults({ frequency: HOUR, lookback: HOUR, delay, suppression, filter: false });
+    if (late) out.delay = late;
+    if (stop) out.suppression = stop;
+    if (window + Math.min(delay, MAX_DELAY) + LONG_LOOKBACK_FREQUENCY > MAX_SPAN) out.window = 'Out of range. The longest lookback is 14 days, and it has to cover the delay as well.';
+    return out;
+}
+
+/** The scheduled rule that does the same job and misses nothing. A count has every event of its window in one run. */
+export function scheduledFor({ delay, window }: NrtRule): Schedule {
+    if (window <= NRT_FREQUENCY) return fix({ frequency: MIN_SPAN, lookback: MIN_SPAN, delay, suppression: 0, filter: false });
+    const frequency = window + delay + MIN_SPAN >= LONG_LOOKBACK ? LONG_LOOKBACK_FREQUENCY : MIN_SPAN;
+    return { frequency, lookback: window + delay + frequency, delay, suppression: 0, filter: false };
+}
+
+export function nrtFindings({ delay, suppression, window, ago }: NrtRule): Finding[] {
+    const out: Finding[] = [];
+    if (delay >= NRT_DELAY) {
+        out.push({ kind: 'bad', title: 'The events arrive too late for an NRT rule', text: 'An NRT rule needs them in less than 12 hours. Use a scheduled rule.' });
+    }
+    if (window > NRT_FREQUENCY) {
+        out.push({
+            kind: 'bad',
+            title: `An NRT rule cannot count over ${toWords(window)}`,
+            text: 'Each run reads only the events that arrived in the minute before, so the count starts again every minute. Nothing reports an error. Use a scheduled rule.',
+        });
+    }
+    if (ago > 0 && ago < delay + NRT_ALERT_WAIT) {
+        out.push({
+            kind: 'bad',
+            title: `ago(${toKql(ago)}) in the query drops late events`,
+            text: `The rule reads an event up to ${toWords(NRT_ALERT_WAIT)} after it arrives. By then, one that was ${toWords(delay)} late is older than the filter allows. Take the filter out: the rule already reads each event once.`,
+        });
+    }
+    if (out.length === 0) {
+        out.push({ kind: 'good', title: 'An NRT rule reads every event once', text: 'It goes by when an event arrived, so a late one is not missed.' });
+    }
+    if (suppression > 0) {
+        out.push({
+            kind: 'warn',
+            title: `Suppression leaves up to ${toWords(suppression)} unchecked after each alert`,
+            text: 'The query stops, and the next run reads only the minute before it. To get fewer incidents and still check every event, turn suppression off and group the alerts into one incident.',
+        });
+    }
+    return out;
+}
+
+/** One rule for nrt_alert_rules. The module takes no frequency or lookback, because there is none to set. */
+export const NRT_TERRAFORM = `nrt_alert_rules = {
+  "break-glass-sign-in" = {
+    query    = file("\${path.module}/break-glass-sign-in.kql")
+    severity = "High"
+
+    # One alert for each event, up to 30 a run. SingleAlert puts them all in one.
+    event_grouping = { aggregation_method = "AlertPerResult" }
+  }
+}`;

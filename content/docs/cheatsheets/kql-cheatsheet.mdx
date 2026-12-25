@@ -1282,7 +1282,9 @@ CommonSecurityLog
 
 Leave the second filter out of a rule that counts over the whole lookback: it needs the overlap.
 
-<ToolLink slug="rule-schedule-check" action="Check a frequency and lookback" />
+A near-real-time (NRT) rule has no schedule to set. It runs every minute on what arrived in the minute before, so it misses no late event, but it cannot count over more than that minute.
+
+<ToolLink slug="rule-schedule-check" action="Check a scheduled or NRT rule for missed events" />
 
 ### Suppress known-good activity with a watchlist
 
