@@ -122,6 +122,23 @@ export const TOOLS: Tool[] = [
         ],
         checked: '2026-12-25',
     },
+    {
+        slug: 'module-call-check',
+        title: 'Module call check',
+        purpose: 'Paste Terraform that calls Libre DevOps modules and see each argument Terraform will ignore or refuse.',
+        group: 'Terraform',
+        keywords: ['module inputs', 'unsupported argument', 'missing required argument', 'misspelt attribute', 'terraform validate'],
+        takes: 'entries',
+        sources: [
+            { name: 'Libre DevOps module repositories', url: 'https://github.com/libre-devops', licence: 'MIT' },
+            { name: 'Libre DevOps modules on the Terraform Registry', url: 'https://registry.terraform.io/namespaces/libre-devops' },
+            { name: 'Terraform type constraints', url: 'https://developer.hashicorp.com/terraform/language/expressions/type-constraints' },
+            { name: 'Terraform version constraints', url: 'https://developer.hashicorp.com/terraform/language/expressions/version-constraints' },
+            { name: 'Terraform module block', url: 'https://developer.hashicorp.com/terraform/language/block/module' },
+        ],
+        checked: '2026-12-25',
+        badge: 'New',
+    },
 ];
 
 export const toolHref = (t: Tool) => t.href ?? `/docs/tools/${t.slug}/`;

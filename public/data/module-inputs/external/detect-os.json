@@ -1,0 +1,1 @@
+{"version":"4.0.0","versions":["4.0.0"],"inputs":{"working_dir":{"type":"string","optional":true,"default":"null","description":"Optional working directory the detection program runs in."}}}

@@ -1,0 +1,1 @@
+{"version":"2.0.8","versions":["2.0.5","2.0.7","2.0.8"],"inputs":{"working_dir":{"type":"string","optional":true,"default":"null","description":"The working directory for the module"}}}

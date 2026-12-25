@@ -130,6 +130,9 @@ scripts/                    # Run by `npm run build` before `next build`
   fetch-terraform-modules.mjs
                             # Refreshes lib/generated/terraform-modules.json; keeps the
                             # committed snapshot if the Registry or GitHub is unreachable
+  fetch-module-inputs.mjs   # Refreshes public/data/module-inputs/ for the module call check
+                            # (committed): fetches only modules released since the last
+                            # run. On its own: `npm run module-inputs`
   build-ai-exports.mjs      # Writes public/md/ (every page as Markdown), public/ai/
                             # (Copilot instructions + AGENTS.md per standard) and
                             # public/llms.txt - generated, gitignored
