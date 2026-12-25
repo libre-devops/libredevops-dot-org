@@ -50,6 +50,8 @@ article .tool-shell a { color: var(--tool-accent); text-decoration: underline; t
 .tool-table tbody tr:target { background: var(--bg-tertiary); }
 
 .tool-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem; align-items: start; }
+/* An input that stays in view beside a long result. Below this width a grid of two has one column. */
+@media screen and (min-width: 1200px) and (min-height: 800px) { .tool-beside { position: sticky; top: calc(var(--tool-top) + 1rem); } }
 .tool-field { display: grid; gap: .3rem; min-width: 0; }
 .tool-field label { font-size: .82rem; font-weight: 600; color: var(--text-primary); }
 .tool-field :is(input, select, textarea) { width: 100%; min-height: 44px; padding: .5rem .8rem; font: inherit; color: var(--text-primary); background: var(--bg-secondary); border: 1px solid var(--tool-line); border-radius: var(--radius-sm); }

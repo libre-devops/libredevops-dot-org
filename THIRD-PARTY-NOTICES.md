@@ -373,3 +373,18 @@ The names of the Azure regions, for the private endpoint lookup.
 - **Changed:** only the name and the display name of each region are kept.
 - **Licence:** MIT, Copyright (c) Microsoft Corporation. The terms are the ones printed above for the
   IAM Dataset.
+
+## Terraform provider for Azure (azurerm)
+
+The arguments that azurerm 5.0 removed or made required, and what the upgrade guide says about each, for
+the azurerm 5 upgrade check.
+
+- **Source:** [github.com/hashicorp/terraform-provider-azurerm](https://github.com/hashicorp/terraform-provider-azurerm),
+  Copyright (c) 2017 HashiCorp, Inc.: the schemas of 4.81.0 and 5.0.0, and
+  `website/docs/guides/5.0-upgrade-guide.html.markdown` at 5.16.0. The versions are in
+  `public/data/azurerm-upgrade.json`, which `npm run azurerm-upgrade` writes.
+- **Changed:** cut down to the differences, with each sentence of the guide put beside its argument, a
+  deprecation message added where the guide names no replacement, and three wrong names in the guide corrected.
+- **What it sends:** nothing. It is a data file, and only the upgrade check's page loads it.
+- **Licence:** [MPL-2.0](https://github.com/hashicorp/terraform-provider-azurerm/blob/v5.16.0/LICENSE).
+  `public/data/azurerm-upgrade.json` stays under it.

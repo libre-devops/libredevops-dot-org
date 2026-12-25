@@ -1,0 +1,44 @@
+---
+title: azurerm 5 upgrade check
+description: Paste Terraform written for azurerm 4 and see each line that stops on azurerm 5.0, what replaces it, and the defaults that change.
+---
+
+import { AzurermUpgradeCheck } from '@/components/tools/lazy'
+import { ToolShell } from '@/components/tools/tool-shell'
+
+# azurerm 5 upgrade check
+
+<ToolShell slug="azurerm-upgrade-check"><AzurermUpgradeCheck /></ToolShell>
+
+## Prove it
+
+The check reads text. Terraform with the new provider is the test. Change the constraint first, because `init -upgrade` stays on 4.x while the constraint allows nothing newer:
+
+```hcl
+terraform {
+  required_providers {
+    azurerm = {
+      source  = "hashicorp/azurerm"
+      version = ">= 5.0.0, < 6.0.0"
+    }
+  }
+}
+```
+
+```bash
+terraform init -upgrade
+terraform validate
+terraform plan
+```
+
+`validate` finds the removed and required arguments. It does not find a changed default, or a setting that was renamed to its opposite and kept its old value. Read the plan for those.
+
+## What it does not see
+
+- A value from a variable, a local or a function. When azurerm 5 refuses some values of a setting, it is listed to check by hand.
+- The resources inside a module you call. A Libre DevOps module is judged by its version, any other module is listed as not checked, and a module in your own repository is checked when you add its files.
+- A removed attribute that is read through a local or a `for` expression.
+- An argument that neither version has, and `.tf.json` files.
+- The state. A resource type that azurerm 5 removed stays in yours until you remove it or import what replaces it.
+
+The list is the difference between the schemas of azurerm 4.81.0 and 5.0.0. The sentences are from the provider's [5.0 upgrade guide](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/guides/5.0-upgrade-guide), or from the deprecation message in 4.81.0 where the guide names no replacement. The guide leaves a few changes out. It also names the wrong replacement for two arguments of `azurerm_cdn_frontdoor_rule` and for `azurerm_redis_enterprise_database`. The tool shows the right ones.

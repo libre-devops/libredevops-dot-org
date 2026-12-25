@@ -304,6 +304,22 @@ export const TOOLS: Tool[] = [
             { name: 'libre-devops/private-dns-zone/azurerm', url: 'https://registry.terraform.io/modules/libre-devops/private-dns-zone/azurerm/latest' },
         ],
     },
+    {
+        slug: 'azurerm-upgrade-check',
+        title: 'azurerm 5 upgrade check',
+        purpose: 'Paste Terraform written for azurerm 4 and see each line that stops on azurerm 5.0, what replaces it, and the defaults that change.',
+        group: 'Terraform',
+        keywords: ['azurerm 5.0', 'azurerm v5', 'provider upgrade', 'breaking changes', 'removed arguments', 'unsupported argument', 'missing required argument'],
+        takes: 'entries',
+        badge: 'New',
+        checked: '2026-12-25',
+        sources: [
+            { name: 'azurerm 5.0 upgrade guide, at 5.16.0', url: 'https://github.com/hashicorp/terraform-provider-azurerm/blob/v5.16.0/website/docs/guides/5.0-upgrade-guide.html.markdown', licence: 'MPL-2.0' },
+            { name: 'azurerm 4.81.0 and 5.0.0 schemas', url: 'https://registry.terraform.io/providers/hashicorp/azurerm/5.0.0', licence: 'MPL-2.0' },
+            { name: 'terraform providers schema', url: 'https://developer.hashicorp.com/terraform/cli/commands/providers/schema' },
+            { name: 'Libre DevOps modules on the Terraform Registry', url: 'https://registry.terraform.io/namespaces/libre-devops' },
+        ],
+    },
 ];
 
 export const toolHref = (t: Tool) => t.href ?? `/docs/tools/${t.slug}/`;

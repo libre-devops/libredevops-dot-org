@@ -42,6 +42,8 @@ provider "azurerm" {
 
 > **AzureRM 5.0 (July 2026):** the provider no longer registers Resource Providers by default (`resource_provider_registrations` now defaults to `none`). List the ones you need in `resource_providers_to_register`, or set `resource_provider_registrations = "legacy"` to keep the 4.x behaviour. 5.0 also removed many long-deprecated arguments. The snippets below use the 5.x names. See the [5.0 upgrade guide](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/guides/5.0-upgrade-guide).
 
+<ToolLink slug="azurerm-upgrade-check" action="Check azurerm 4 code for what stops on 5.0" />
+
 ### Authentication options
 
 #### OIDC / Workload Identity Federation ✅ Current preferred CI/CD auth pattern (as of 2026)
