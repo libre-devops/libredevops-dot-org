@@ -19,3 +19,4 @@ export const ModuleCallCheck = dynamic(() => import('./module-call-check').then(
 export const RoleFinder = dynamic(() => import('./role-finder').then((m) => m.RoleFinder));
 export const WorkloadNamer = dynamic(() => import('./workload-namer').then((m) => m.WorkloadNamer));
 export const GraphPermissionFinder = dynamic(() => import('./graph-permission-finder').then((m) => m.GraphPermissionFinder));
+export const WatchlistBuilder = dynamic(() => import('./watchlist-builder').then((m) => m.WatchlistBuilder));

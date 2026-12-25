@@ -209,6 +209,27 @@ export const TOOLS: Tool[] = [
             { name: 'libre-devops/service-principal/azuread', url: 'https://registry.terraform.io/modules/libre-devops/service-principal/azuread/latest' },
         ],
     },
+    {
+        slug: 'watchlist-builder',
+        title: 'Watchlist builder',
+        purpose: 'Paste a CSV and get a clean Microsoft Sentinel watchlist, the KQL that uses it and the Terraform that creates it.',
+        group: 'Sentinel',
+        keywords: ['_GetWatchlist', 'SearchKey', 'watchlist alias', 'CSV to watchlist', 'ipv4_lookup', 'azurerm_sentinel_watchlist', 'allowlist', 'VIP users'],
+        takes: 'entries',
+        badge: 'New',
+        checked: '2026-12-25',
+        sources: [
+            { name: 'Watchlists: limits and naming', url: 'https://learn.microsoft.com/en-us/azure/sentinel/watchlists#watchlist-limitations' },
+            { name: 'Sentinel service limits: watchlists', url: 'https://learn.microsoft.com/en-us/azure/sentinel/sentinel-service-limits#watchlist-limits' },
+            { name: 'Create watchlists', url: 'https://learn.microsoft.com/en-us/azure/sentinel/watchlists-create' },
+            { name: 'Queries and rules with watchlists', url: 'https://learn.microsoft.com/en-us/azure/sentinel/watchlists-queries' },
+            { name: 'Manage watchlists: bulk update', url: 'https://learn.microsoft.com/en-us/azure/sentinel/watchlists-manage#bulk-update-a-watchlist' },
+            { name: 'KQL entity names', url: 'https://learn.microsoft.com/en-us/kusto/query/schema-entities/entity-names' },
+            { name: 'KQL ipv4_is_in_any_range()', url: 'https://learn.microsoft.com/en-us/kusto/query/ipv4-is-in-any-range-function' },
+            { name: 'KQL ipv4_lookup plugin', url: 'https://learn.microsoft.com/en-us/kusto/query/ipv4-lookup-plugin' },
+            { name: 'Libre DevOps Sentinel watchlist module', url: 'https://registry.terraform.io/modules/libre-devops/sentinel-watchlist/azapi/5.1.0' },
+        ],
+    },
 ];
 
 export const toolHref = (t: Tool) => t.href ?? `/docs/tools/${t.slug}/`;

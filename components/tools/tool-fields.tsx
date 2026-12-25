@@ -64,8 +64,8 @@ export function ToolSelect({ label, hint, error, value, onChange, options }: Fie
     );
 }
 
-/** Text to take away: a title, copy, an optional download, and the text itself. */
-export function ToolCode({ title, code, what, filename }: { title: string; code: string; what: string; filename?: string }) {
+/** Text to take away: a title, copy, an optional download, and the text itself. `preview` is shown in place of a very long text: the buttons still take all of it. */
+export function ToolCode({ title, code, what, filename, preview }: { title: string; code: string; what: string; filename?: string; preview?: string }) {
     const id = useId();
     return (
         <section className="tool-code" aria-labelledby={id}>
@@ -76,7 +76,7 @@ export function ToolCode({ title, code, what, filename }: { title: string; code:
                     {filename && <DownloadButton content={code} what={what} filename={filename} />}
                 </div>
             </div>
-            <pre tabIndex={0} aria-labelledby={id}><code>{code}</code></pre>
+            <pre tabIndex={0} aria-labelledby={id}><code>{preview ?? code}</code></pre>
         </section>
     );
 }
