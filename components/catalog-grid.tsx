@@ -48,7 +48,7 @@ export function CatalogGrid({ items, categories, noun }: CatalogGridProps) {
                     <input
                         type="search"
                         className="cheatsheet-search-input"
-                        placeholder={`Filter ${items.length} ${noun}…`}
+                        placeholder={`Filter ${items.length} ${noun}...`}
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         aria-label={`Filter ${noun}`}

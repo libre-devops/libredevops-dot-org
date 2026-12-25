@@ -36,7 +36,7 @@ npm run lint                # ESLint
 
 That covers prose edits. For new pages, sidebar ordering, diagrams, or nav, see [Adding content](#adding-content). Deeper local-dev detail (preview the production build, regenerate diagrams) is under [Local development](#local-development).
 
-**House style:** use ASCII hyphens, not em or en dashes; keep the existing voice and structure of nearby files; and always run `npm run build` before opening a PR (search and static export only fail at build time, not in `npm run dev`).
+**House style:** [AI.md](AI.md) has the rules for wording, facts and pull requests, for people as much as for assistants. `npm run prose` lists every break of the wording rules and `npm test` fails on the hard ones (an em or en dash, a curly quote, an attribution such as `Microsoft says`). Always run `npm run build` before opening a PR: search and the static export only fail at build time, not in `npm run dev`.
 
 ## Stack
 

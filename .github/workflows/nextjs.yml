@@ -57,7 +57,10 @@ jobs:
       - name: Type check
         run: npx tsc --noEmit
 
-      # The naming convention's patterns, and that every example in it follows its own rule.
+      - name: Lint
+        run: npm run lint
+
+      # The naming convention's patterns, the estimator's arithmetic, and the wording rules in AI.md.
       - name: Unit tests
         run: npm test
 

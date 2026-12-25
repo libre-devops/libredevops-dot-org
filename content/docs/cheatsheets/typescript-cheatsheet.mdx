@@ -920,7 +920,7 @@ const fetcher = (url: string) => fetch(url).then(r => r.json())
 
 export function PostList() {
   const { data, error, isLoading } = useSWR<Post[]>('/api/posts', fetcher)
-  if (isLoading) return <p>Loading…</p>
+  if (isLoading) return <p>Loading...</p>
   if (error)     return <p>Error: {error.message}</p>
   return <ul>{data?.map(p => <li key={p.id}>{p.title}</li>)}</ul>
 }
