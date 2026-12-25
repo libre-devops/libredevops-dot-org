@@ -1,5 +1,5 @@
 // Every tool on the site. The index, the home page, the page shell and the AI exports read this list.
-export const TOOL_GROUPS = ['Azure', 'Terraform', 'Sentinel', 'Defender XDR'] as const;
+export const TOOL_GROUPS = ['Azure', 'Terraform', 'Sentinel', 'Defender XDR', 'Microsoft Graph'] as const;
 export type ToolGroup = (typeof TOOL_GROUPS)[number];
 
 export interface ToolSource {
@@ -187,6 +187,27 @@ export const TOOLS: Tool[] = [
         ],
         checked: '2026-12-25',
         badge: 'New',
+    },
+    {
+        slug: 'graph-permission-finder',
+        title: 'Graph permission finder',
+        purpose: 'Paste a script that calls Microsoft Graph, and get the least privileged permission for each call and the Terraform that grants them.',
+        group: 'Microsoft Graph',
+        keywords: ['Graph API permissions', 'managed identity app role', 'azuread_app_role_assignment', 'Authorization_RequestDenied', 'Insufficient privileges to complete the operation', 'admin consent'],
+        takes: 'entries',
+        badge: 'New',
+        checked: '2026-12-25',
+        sources: [
+            { name: 'Microsoft Graph permission data', url: 'https://github.com/microsoftgraph/microsoft-graph-devx-content/blob/master/permissions/new/permissions.json', licence: 'MIT' },
+            { name: 'Microsoft Graph PowerShell command metadata', url: 'https://github.com/microsoftgraph/msgraph-sdk-powershell/blob/main/src/Authentication/Authentication/custom/common/MgCommandMetadata.json', licence: 'MIT' },
+            { name: 'Graph permissions overview', url: 'https://learn.microsoft.com/en-us/graph/permissions-overview' },
+            { name: 'Graph permissions reference', url: 'https://learn.microsoft.com/en-us/graph/permissions-reference', licence: 'CC BY 4.0' },
+            { name: 'Selected permissions in SharePoint and OneDrive', url: 'https://learn.microsoft.com/en-us/graph/permissions-selected-overview' },
+            { name: 'RBAC for Applications in Exchange Online', url: 'https://learn.microsoft.com/en-us/exchange/permissions-exo/application-rbac' },
+            { name: 'Resource-specific consent for Teams apps', url: 'https://learn.microsoft.com/en-us/microsoftteams/platform/graph-api/rsc/resource-specific-consent' },
+            { name: 'libre-devops/role-assignment/azuread', url: 'https://registry.terraform.io/modules/libre-devops/role-assignment/azuread/latest' },
+            { name: 'libre-devops/service-principal/azuread', url: 'https://registry.terraform.io/modules/libre-devops/service-principal/azuread/latest' },
+        ],
     },
 ];
 

@@ -72,7 +72,7 @@ That covers prose edits. For a new page, a diagram or a project, see [Adding con
 
 `npm run build` also refreshes the Terraform module list, from the Terraform Registry and GitHub, and writes the AI downloads. If either source fails it keeps the committed list. `npm run modules` refreshes the list on its own. CI passes `GITHUB_TOKEN`, because GitHub allows 60 anonymous requests an hour.
 
-`npm run prices` refreshes the Sentinel prices from the Azure Retail Prices API. `npm run name-rules` refreshes Azure's naming rules, and `npm run tables` compares the tables reference with the public lists. `npm run roles` refreshes the role finder's data, and `azure-roles.yml` does the same once a week and opens a pull request. The build runs none of them: commit the result and have it reviewed.
+`npm run prices` refreshes the Sentinel prices from the Azure Retail Prices API. `npm run name-rules` refreshes Azure's naming rules, and `npm run tables` compares the tables reference with the public lists. `npm run roles` refreshes the role finder's data, and `azure-roles.yml` does the same once a week and opens a pull request. `npm run graph-permissions` refreshes the data of the Graph permission finder. The build runs none of them: commit the result and have it reviewed.
 
 ### Architecture diagrams
 
