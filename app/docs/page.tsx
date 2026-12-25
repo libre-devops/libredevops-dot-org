@@ -15,6 +15,7 @@ export default async function DocsPage() {
     const { wrapper: Wrapper } = getMDXComponents()
     return (
         <Wrapper toc={toc} metadata={metadata} {...rest}>
+            <div id="main-content" />
             <MDXContent />
         </Wrapper>
     )

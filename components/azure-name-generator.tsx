@@ -6,6 +6,7 @@ import { useMemo, useState } from 'react';
 import { azurermData, namingRegions, namingTokens } from '@/components/azure-naming-data';
 import styles from '@/components/azure-naming.module.css';
 import { CopyButton } from '@/components/tools/copy-button';
+import { ToolCheck } from '@/components/tools/tool-check';
 import { ToolSearch } from '@/components/tools/tool-controls';
 import { ToolInput, ToolSelect } from '@/components/tools/tool-fields';
 import { ToolTable } from '@/components/tools/tool-table';
@@ -79,6 +80,7 @@ export function AzureNameGenerator() {
 
     return (
         <div className={`tool-shell ${styles.scope}`}>
+            <ToolCheck />
             <div className={styles.card}>
                 <div className={styles.pick}>
                     <ToolSearch label="Filter resources" value={filter} onChange={filterResources} placeholder="key vault, nsg or Microsoft.Storage" />

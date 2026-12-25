@@ -15,7 +15,7 @@ export const metadata: Metadata = {
 
 export default function HomePage() {
     return (
-        <main>
+        <main id="main-content">
             <section className="hero">
                 <div className="hero-content hero-grid">
                     <div className="hero-copy">

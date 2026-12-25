@@ -1,11 +1,13 @@
+'use client'
+
 import { MessageSquarePlus } from 'lucide-react'
+import { usePathname } from 'next/navigation'
 
 import { siteConfig } from '@/lib/site'
 
-export function DocsChangeButton({ page }: { page?: string }) {
-    const url = page
-        ? `${siteConfig.docsChangeRequest}${encodeURIComponent(page)}`
-        : siteConfig.docsChangeRequest
+/** Opens an issue on GitHub with this page's address in the title. */
+export function DocsChangeButton() {
+    const url = `${siteConfig.docsChangeRequest}${encodeURIComponent(usePathname())}`
 
     return (
         <a
@@ -13,9 +15,8 @@ export function DocsChangeButton({ page }: { page?: string }) {
             target="_blank"
             rel="noopener noreferrer"
             className="docs-change-btn"
-            aria-label="Suggest a change to this page"
         >
-            <MessageSquarePlus size={14} />
+            <MessageSquarePlus size={14} aria-hidden="true" />
             Suggest a change
         </a>
     )

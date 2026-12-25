@@ -104,10 +104,11 @@ The SVGs are committed, and CI draws them again before it builds the site.
 
 ## Nextra patches
 
-`patches/nextra-theme-docs+4.6.1.patch` is applied automatically by `patch-package` as a `postinstall` hook. It makes two changes to the compiled Nextra output:
+`patches/nextra-theme-docs+4.6.1.patch` is applied automatically by `patch-package` as a `postinstall` hook. It changes the compiled Nextra output:
 
 1. `schemas.js` - marks the `children` prop as optional to allow the docs layout to render without a page body (fixes a Zod validation error).
-2. `navbar/index.client.js` - changes the search wrapper class from `x:max-md:hidden` to `x:flex-1` so the search bar is visible on mobile as well as desktop.
+2. `components/copy-page.js` - names the arrow beside "Copy page", which had no name for a screen reader.
+3. `components/sidebar.js` - names the sidebar, says whether a group is open (`aria-expanded`) and marks the current page (`aria-current`).
 
 If you upgrade Nextra, re-apply and regenerate the patch with `npx patch-package nextra-theme-docs`.
 

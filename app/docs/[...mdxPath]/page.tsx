@@ -4,6 +4,9 @@ import { getPageMap } from 'nextra/page-map'
 // use* name react-hooks/rules-of-hooks rejects it inside an async component.
 import { useMDXComponents as getMDXComponents } from 'nextra-theme-docs'
 
+import { PageToc } from '@/components/page-toc'
+import { PageTools } from '@/components/page-tools'
+
 type PageMapItem = {
     route?: string
     children?: PageMapItem[]
@@ -44,7 +47,9 @@ export default async function Page(props: {
     const { default: MDXContent, toc, metadata, ...rest } = result
     const { wrapper: Wrapper } = getMDXComponents()
     return (
-        <Wrapper toc={toc} metadata={metadata} {...rest}>
+        <Wrapper toc={toc} metadata={metadata} bottomContent={<PageTools />} {...rest}>
+            <div id="main-content" />
+            <PageToc toc={toc} />
             <MDXContent {...props} params={params} />
         </Wrapper>
     )

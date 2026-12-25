@@ -2,6 +2,7 @@ import Image from 'next/image';
 import Link from 'next/link';
 
 import { MoreMenu } from './more-menu';
+import { SiteSearch } from './site-search';
 import { iconMap } from './social-links';
 import { ThemeToggle } from './theme-toggle';
 import { siteConfig } from '@/lib/site';
@@ -9,11 +10,11 @@ import { siteConfig } from '@/lib/site';
 export function Navbar() {
     return (
         <header className="site-header">
-            <nav className="site-nav">
-                <Link href="/" className="nav-logo">
+            <nav className="site-nav" aria-label="Site">
+                <Link href="/" className="nav-logo" aria-label="Libre DevOps home">
                     <Image
                         src="/assets/libre-devops-white.png"
-                        alt="Libre DevOps logo"
+                        alt=""
                         width={36}
                         height={36}
                         priority
@@ -36,6 +37,7 @@ export function Navbar() {
                         >
                             {iconMap.github}
                         </a>
+                        <SiteSearch />
                         <MoreMenu />
                         <ThemeToggle />
                     </div>

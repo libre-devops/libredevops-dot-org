@@ -62,7 +62,7 @@ export default async function AboutPage() {
     const contributors = await getContributors();
 
     return (
-        <main>
+        <main id="main-content">
             <section className="content-section">
                 <div className="content-container">
                     <h1 className="content-title">About</h1>

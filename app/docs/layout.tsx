@@ -1,11 +1,10 @@
-import { Layout, Navbar } from 'nextra-theme-docs'
+import { LastUpdated, Layout } from 'nextra-theme-docs'
 import { getPageMap } from 'nextra/page-map'
 
 import 'nextra-theme-docs/style.css'
 
-import { DocsChangeButton } from '@/components/docs-change-button'
-import { NavbarToggle } from '@/components/navbar-toggle'
-import { PrintButton } from '@/components/print-button'
+import { DocsBar } from '@/components/docs-bar'
+import { PageTools } from '@/components/page-tools'
 import { ScrollNav } from '@/components/scroll-nav'
 
 export default async function DocsLayout({
@@ -18,29 +17,13 @@ export default async function DocsLayout({
         <Layout
             pageMap={pageMap}
             docsRepositoryBase="https://github.com/libre-devops/libredevops-dot-org/tree/main"
-            navbar={
-                <Navbar
-                    logo={<></>}
-                    projectLink="https://github.com/libre-devops"
-                />
-            }
-            footer={
-                <div key="docs-footer" className="docs-footer">
-                    <span style={{ color: 'var(--text-secondary)', fontSize: '0.875rem' }}>
-                        Libre DevOps
-                    </span>
-                    <div style={{ display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
-                        <NavbarToggle />
-                        <PrintButton />
-                        <DocsChangeButton />
-                    </div>
-                </div>
-            }
-            nextThemes={{
-                attribute: 'class',
-                defaultTheme: 'dark',
-                disableTransitionOnChange: false
-            }}
+            navbar={<DocsBar />}
+            // The bar has the search box, so the phone menu does not need another.
+            search={false}
+            lastUpdated={<LastUpdated locale="en-GB" />}
+            // PageTools has the one link for reporting a mistake.
+            feedback={{ content: null }}
+            toc={{ title: 'On this page', extraContent: <PageTools /> }}
         >
             {children}
             <ScrollNav />

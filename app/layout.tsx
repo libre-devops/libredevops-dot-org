@@ -4,6 +4,7 @@ import { ThemeProvider } from 'next-themes';
 
 import { Navbar } from '@/components/navbar';
 import { SearchMemory } from '@/components/search-memory';
+import { SiteFooter } from '@/components/site-footer';
 
 const SITE_DESCRIPTION =
     'Open-source platform engineering standards, cheatsheets, and tooling for DevOps, Azure, Terraform, and security.';
@@ -60,7 +61,7 @@ export default function RootLayout({
     children: React.ReactNode;
 }) {
     return (
-        <html lang="en" suppressHydrationWarning>
+        <html lang="en-GB" suppressHydrationWarning>
         <head>
             <script
                 type="application/ld+json"
@@ -73,14 +74,13 @@ export default function RootLayout({
             />
         </head>
         <body>
-        <ThemeProvider
-            attribute="class"
-            defaultTheme="dark"
-            enableSystem={false}
-        >
+        <a className="skip-link" href="#main-content">Skip to content</a>
+        {/* The only theme provider: Nextra's own does nothing inside this one, so both switches set the same theme. */}
+        <ThemeProvider attribute="class" defaultTheme="dark">
             <Navbar />
             <SearchMemory />
             {children}
+            <SiteFooter />
         </ThemeProvider>
         </body>
         </html>
