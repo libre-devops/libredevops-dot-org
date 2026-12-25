@@ -18,7 +18,7 @@ export function ToolsIndex() {
                             {tools.map((t) => (
                                 <li key={t.slug}>
                                     <Link href={toolHref(t)} prefetch={false}>{t.title}</Link>
-                                    {t.badge && <BadgePill badge={t.badge} />}
+                                    {t.badge && <>{' '}<BadgePill badge={t.badge} /></>}
                                     <p>{t.purpose}</p>
                                 </li>
                             ))}

@@ -2758,6 +2758,11 @@ html:not(.light) .brand-icon--invert {
   font-weight: 650;
 }
 
+.tools-index .catalog-badge {
+  margin-left: 0.3rem;
+  vertical-align: 0.1em;
+}
+
 .tools-index p {
   margin: 0.15rem 0 0;
   color: var(--text-secondary);
