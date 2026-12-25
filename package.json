@@ -6,9 +6,9 @@
     "node": ">=22"
   },
   "scripts": {
-    "predev": "node scripts/build-ai-exports.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs",
+    "predev": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-ai-exports.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs",
     "dev": "NODE_OPTIONS=--max-old-space-size=8192 next dev",
-    "build": "node scripts/fetch-terraform-modules.mjs && node scripts/build-ai-exports.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs && next build && npx pagefind --site out --output-subdir _pagefind",
+    "build": "node scripts/fetch-terraform-modules.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-ai-exports.mjs && node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs && next build && npx pagefind --site out --output-subdir _pagefind",
     "modules": "node scripts/fetch-terraform-modules.mjs",
     "prices": "node scripts/fetch-sentinel-prices.mjs",
     "naming": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs",

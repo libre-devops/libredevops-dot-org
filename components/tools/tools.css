@@ -1,0 +1,99 @@
+/* The shared parts of a tool page. tool-controls.tsx and tool-fields.tsx import it, so no other page loads it. */
+.tool-shell {
+  --tool-accent: var(--accent-text); --tool-fill: var(--accent-fill); --tool-line: #6e7681; --tool-quiet: #8d96a0;
+  --tool-ok: #3fb950; --tool-warn: #d29922; --tool-bad: #ff7b72;
+  --tool-top: var(--nextra-navbar-height, 64px);
+  container: tool / inline-size;
+  margin-top: 1rem;
+  color: var(--text-secondary);
+}
+.light .tool-shell {
+  --tool-line: #7a828c; --tool-quiet: #59636e;
+  --tool-ok: #116329; --tool-warn: #7d4e00; --tool-bad: #a40e26;
+}
+body:not(.banner-hidden) .tool-shell { --tool-top: calc(var(--site-header-height) + var(--nextra-navbar-height, 64px)); }
+article .tool-shell a { color: var(--tool-accent); text-decoration: underline; text-underline-offset: 2px; }
+.tool-shell :is(a, button, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--tool-accent); outline-offset: 2px; box-shadow: none; }
+.tool-purpose { font-size: 1.05rem; color: var(--text-primary); margin: 0 0 .5rem; }
+.tool-privacy { display: flex; align-items: center; gap: .4rem; font-size: .85rem; margin: 0 0 1rem; }
+.tool-privacy svg { flex: none; }
+.tool-body { display: grid; gap: 1rem; }
+
+.tool-shell :is(.tool-search label, .tool-chips-label) { font-size: .82rem; font-weight: 600; }
+.tool-search { display: grid; gap: .3rem; }
+.tool-search-box { position: relative; display: block; }
+.tool-search-box svg { position: absolute; left: .8rem; top: 50%; translate: 0 -50%; color: var(--tool-quiet); }
+.tool-search-box input { width: 100%; min-height: 44px; padding: .5rem .8rem .5rem 2.4rem; font: inherit; color: var(--text-primary); background: var(--bg-secondary); border: 1px solid var(--tool-line); border-radius: var(--radius-sm); }
+.tool-search-box input::placeholder { color: var(--tool-quiet); }
+.tool-chips, .tool-actions { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+.tool-chip, .tool-button { display: inline-flex; align-items: center; justify-content: center; gap: .4rem; min-height: 32px; padding: .3rem .8rem; font: inherit; font-size: .82rem; font-weight: 600; line-height: 1.2; color: var(--text-primary); background: var(--bg-secondary); border: 1px solid var(--tool-line); border-radius: 999px; cursor: pointer; }
+.tool-button { border-radius: 8px; }
+.tool-chip:hover, .tool-button:hover:not(:disabled) { border-color: var(--tool-accent); }
+.tool-chip[aria-pressed='true'] { color: #fff; background: var(--tool-fill); border-color: var(--tool-fill); }
+.tool-chip-count { font-weight: 400; }
+.tool-button:disabled { opacity: .55; cursor: default; }
+.tool-button--compact { width: 32px; padding: 0; }
+.tool-button[data-state='copied'] { border-color: var(--tool-ok); }
+.tool-button[data-state='failed'] { border-color: var(--tool-bad); }
+.tool-count { margin: 0; font-size: .88rem; }
+.tool-empty, .tool-error { padding: 1.5rem; border: 1px dashed var(--tool-line); border-radius: var(--radius-sm); }
+.tool-error { border: 1px solid var(--tool-bad); }
+.tool-empty p, .tool-error p { margin: 0 0 .8rem; }
+
+.tool-table { width: 100%; border-collapse: collapse; font-size: .85rem; table-layout: fixed; }
+.tool-table thead th { position: sticky; top: var(--tool-top); z-index: 1; padding: .5rem .7rem; text-align: left; color: var(--text-primary); background: var(--bg-tertiary); }
+.tool-table thead button { font: inherit; color: inherit; background: none; border: 0; padding: .2rem 0; min-height: 24px; cursor: pointer; text-decoration: underline dotted; text-underline-offset: 3px; }
+.tool-table tbody :is(th, td) { padding: .5rem .7rem; text-align: left; vertical-align: top; font-weight: 400; border-bottom: 1px solid var(--border-color); overflow-wrap: anywhere; }
+.tool-table tbody th { font-weight: 600; color: var(--text-primary); }
+.tool-table tbody tr { scroll-margin-top: calc(var(--tool-top) + 3rem); }
+.tool-table tbody tr:target { background: var(--bg-tertiary); }
+
+.tool-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 1rem; align-items: start; }
+.tool-field { display: grid; gap: .3rem; min-width: 0; }
+.tool-field label { font-size: .82rem; font-weight: 600; color: var(--text-primary); }
+.tool-field :is(input, select, textarea) { width: 100%; min-height: 44px; padding: .5rem .8rem; font: inherit; color: var(--text-primary); background: var(--bg-secondary); border: 1px solid var(--tool-line); border-radius: var(--radius-sm); }
+.tool-field textarea { font-family: var(--font-mono, ui-monospace, monospace); font-size: .85rem; line-height: 1.5; resize: vertical; }
+.tool-field [aria-invalid] { border-color: var(--tool-bad); }
+.tool-field ::placeholder { color: var(--tool-quiet); opacity: 1; }
+.tool-shell .tool-hint { margin: 0; font-size: .82rem; color: var(--tool-quiet); }
+.tool-shell .tool-hint.is-bad { color: var(--tool-bad); }
+
+.tool-code { min-width: 0; border: 1px solid var(--border-color); border-radius: var(--radius-sm); overflow: hidden; }
+.tool-code-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding: .5rem .5rem .5rem .9rem; background: var(--bg-tertiary); }
+.tool-code-head h3 { margin: 0; font-size: .88rem; font-weight: 650; color: var(--text-primary); }
+.tool-code pre { margin: 0; padding: .9rem; max-height: 32rem; overflow: auto; font-size: .82rem; line-height: 1.55; color: var(--text-primary); background: var(--bg-secondary); }
+.tool-code pre:focus-visible { outline: 2px solid var(--tool-accent); outline-offset: -2px; }
+
+.tool-note { --note: var(--tool-line); display: flex; gap: .6rem; padding: .7rem .9rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-left: 3px solid var(--note); border-radius: var(--radius-sm); font-size: .9rem; }
+.tool-note svg { flex: none; margin-top: .15rem; color: var(--note); }
+.tool-note p { margin: 0; }
+.tool-note .tool-note-title { font-weight: 650; color: var(--text-primary); }
+.tool-note.is-good { --note: var(--tool-ok); }
+.tool-note.is-warn { --note: var(--tool-warn); }
+.tool-note.is-bad { --note: var(--tool-bad); }
+
+@container tool (max-width: 700px) {
+  .tool-table, .tool-table tbody { display: block; }
+  .tool-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .tool-table tbody tr { display: block; margin-bottom: .75rem; padding: .7rem .9rem; background: var(--bg-secondary); border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+  .tool-table tbody th { display: block; padding: 0 0 .4rem; font-size: .95rem; border: 0; }
+  .tool-table tbody td { display: grid; grid-template-columns: 7rem minmax(0, 1fr); gap: .5rem; padding: .25rem 0; border: 0; }
+  .tool-table tbody td::before { content: attr(data-label); color: var(--tool-quiet); }
+}
+
+.tool-sources { margin-top: 2.5rem; font-size: .85rem; }
+.tool-sources h2 { font-size: 1.05rem; font-weight: 650; color: var(--text-primary); }
+.tool-sources p { margin: .3rem 0; }
+.tool-sources ul { list-style: none; margin: 0; padding: 0; }
+.tool-keywords { font-size: .82rem; color: var(--tool-quiet); }
+.tool-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.tool-toast { position: fixed; left: 1rem; right: 1rem; bottom: 1rem; z-index: 200; max-width: 32rem; margin-inline: auto; padding: .8rem 1rem; color: var(--text-primary); background: var(--bg-tertiary); border: 1px solid currentColor; border-radius: 10px; }
+
+@media (forced-colors: active) { .tool-chip[aria-pressed='true'] { border-width: 3px; } }
+@media print {
+  .tool-shell, .light .tool-shell { --text-primary: #000; --text-secondary: #222; --bg-tertiary: #eee; --bg-secondary: #fff; --border-color: #999; --tool-accent: #000; --tool-quiet: #333; }
+  .tool-code pre { max-height: none; white-space: pre-wrap; }
+  .tool-privacy, .tool-search, .tool-chips, .tool-actions, .tool-button, .tool-keywords, .tool-toast { display: none !important; }
+  .tool-table thead th { position: static; }
+  .tool-table tbody tr { break-inside: avoid; }
+}

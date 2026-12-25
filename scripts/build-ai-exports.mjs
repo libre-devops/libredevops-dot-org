@@ -10,6 +10,8 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { TOOLS, toolHref } from '../lib/tools.ts';
+
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CONTENT = join(ROOT, 'content', 'docs');
 const PUBLIC = join(ROOT, 'public');
@@ -50,6 +52,12 @@ function parse(src) {
     return { fm, body: m ? src.slice(m[0].length) : src };
 }
 
+function toolNamed(slug) {
+    const tool = TOOLS.find((t) => t.slug === slug);
+    if (!tool) throw new Error(`No tool "${slug}" in lib/tools.ts`);
+    return tool;
+}
+
 /** Drops MDX-only lines (imports, interactive components) outside code fences. */
 function toMarkdown(body, url) {
     const out = [];
@@ -60,6 +68,21 @@ function toMarkdown(body, url) {
         if (fence === null && !f) {
             if (/^import\s.+\sfrom\s['"]/.test(line)) continue;
             if (/^\s*<AiExport\b/.test(line)) continue;
+            const shell = line.match(/^\s*<ToolShell slug="([a-z0-9-]+)">/);
+            if (shell) {
+                out.push(`${toolNamed(shell[1]).purpose} It runs in the browser at ${url}`);
+                continue;
+            }
+            const link = line.match(/^\s*<ToolLink slug="([a-z0-9-]+)" action="([^"]+)"/);
+            if (link) {
+                const tool = toolNamed(link[1]);
+                out.push(`[${link[2]}](${SITE}${toolHref(tool)}) in ${tool.title}.`);
+                continue;
+            }
+            if (/^\s*<ToolsIndex\b/.test(line)) {
+                out.push(...TOOLS.map((t) => `- [${t.title}](${SITE}${toolHref(t)}): ${t.purpose}`));
+                continue;
+            }
             if (/^\s*<[A-Z][A-Za-z]*\b[^>]*\/>\s*$/.test(line)) {
                 out.push(`_(Interactive on the website: ${url})_`);
                 continue;
@@ -129,7 +152,8 @@ async function main() {
         section('Standards', (p) => /-standards$/.test(p.route)) +
         section('Reference', (p) => p.route.startsWith('/docs/documents/') && !/-standards$/.test(p.route)) +
         section('Cheatsheets', (p) => p.route.startsWith('/docs/cheatsheets/')) +
-        section('Optional', (p) => !p.route.startsWith('/docs/cheatsheets/') && !p.route.startsWith('/docs/documents/'));
+        section('Tools', (p) => p.route.startsWith('/docs/tools')) +
+        section('Optional', (p) => !p.route.startsWith('/docs/tools') && !p.route.startsWith('/docs/cheatsheets/') && !p.route.startsWith('/docs/documents/'));
     await writeFile(join(PUBLIC, 'llms.txt'), llms.trimEnd() + '\n');
     console.log(`ai exports: ${pages.length} pages as Markdown, ${Object.keys(APPLY_TO).length} standards as instructions -> public/md, public/ai, public/llms.txt`);
 }

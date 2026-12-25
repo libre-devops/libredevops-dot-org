@@ -24,8 +24,9 @@ export function Navbar() {
                 <div className="nav-right">
                     <div className="nav-scroll">
                         <Link href="/docs" className="nav-link">Docs</Link>
+                        <Link href="/docs/tools" className="nav-link">Tools</Link>
                         <Link href="/projects" className="nav-link">Projects</Link>
-                        <Link href="/about" className="nav-link">About</Link>
+                        <Link href="/about" className="nav-link nav-link--wide">About</Link>
                         <a
                             href={siteConfig.github}
                             target="_blank"

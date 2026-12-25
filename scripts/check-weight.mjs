@@ -16,7 +16,7 @@ const KB = 1024;
 
 /** The first rule that matches a route sets its limits, in gzipped kilobytes. */
 export const LIMITS = [
-    { name: 'tool', routes: /^\/docs\/(documents\/(azure-naming-convention|defender-xdr-sentinel-tables|isoc-cost-estimator)|terraform-modules)\/$/, html: 150, js: 300, css: 30 },
+    { name: 'tool', routes: /^\/docs\/(documents\/(azure-naming-convention|defender-xdr-sentinel-tables|isoc-cost-estimator)|terraform-modules|tools\/[a-z0-9-]+)\/$/, html: 150, js: 300, css: 30 },
     { name: 'docs', routes: /^\/docs\//, html: 260, js: 255, css: 30 },
     { name: 'site', routes: /^\//, html: 40, js: 165, css: 15 },
 ];
