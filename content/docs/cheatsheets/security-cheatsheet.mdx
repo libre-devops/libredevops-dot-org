@@ -367,7 +367,7 @@ Get-ChildItem -Path C:\ -Recurse -ErrorAction SilentlyContinue -Include *.txt,*.
 Get-SmbShare -CimSession <target>
 ```
 
-### Check Windows Defender status
+### Check Microsoft Defender Antivirus status
 
 ```powershell
 Get-MpComputerStatus | Select-Object AMServiceEnabled, RealTimeProtectionEnabled, AntivirusEnabled
@@ -603,15 +603,15 @@ gitleaks git . --verbose --report-path gitleaks-report.json
 
 ```bash
 # Clone first - gitleaks scans a local path, not a URL
-git clone --depth=50 https://github.com/org/repo /tmp/repo
+git clone https://github.com/org/repo /tmp/repo
 gitleaks git /tmp/repo --verbose --report-path gitleaks-report.json
 ```
 
 ### Scan with Trufflehog (finds verified live secrets)
 
 ```bash
-trufflehog git file://. --only-verified
-trufflehog github --repo https://github.com/org/repo --only-verified
+trufflehog git file://. --results=verified
+trufflehog github --repo https://github.com/org/repo --results=verified
 ```
 
 ### Check git config for credentials stored in plain text
@@ -954,7 +954,7 @@ New-NetFirewallRule -DisplayName 'Allow RDP Internal' `
   -RemoteAddress 10.0.0.0/8,172.16.0.0/12,192.168.0.0/16 -Action Allow
 ```
 
-### Enable Windows Defender real-time protection
+### Enable Microsoft Defender Antivirus real-time protection
 
 ```powershell
 Set-MpPreference -DisableRealtimeMonitoring $false
@@ -1046,8 +1046,8 @@ New-Item -Path $llmnrPath -Force | Out-Null
 Set-ItemProperty -Path $llmnrPath -Name 'EnableMulticast' -Value 0
 
 # Disable NetBIOS over TCP/IP on all adapters
-$adapters = Get-WmiObject Win32_NetworkAdapterConfiguration | Where-Object { $_.TcpipNetbiosOptions -ne $null }
-$adapters | ForEach-Object { $_.SetTcpipNetbios(2) }
+$adapters = Get-CimInstance Win32_NetworkAdapterConfiguration | Where-Object { $_.TcpipNetbiosOptions -ne $null }
+$adapters | ForEach-Object { Invoke-CimMethod -InputObject $_ -MethodName SetTcpipNetbios -Arguments @{ TcpipNetbiosOptions = 2 } }
 ```
 
 ### Disable WDigest authentication 🔐 Must-do - prevents cleartext credentials in LSASS memory
@@ -1129,11 +1129,11 @@ Set-ItemProperty -Path 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies
 ### Baseline AppLocker policy (allow signed, block unsigned in user dirs)
 
 ```powershell
-# Export current policy
-Get-AppLockerPolicy -Effective | Set-AppLockerPolicy -XMLPolicy C:\applocker_backup.xml
+# Export current policy (run as admin)
+Get-AppLockerPolicy -Effective -Xml | Out-File C:\applocker_backup.xml
 
-# Create default rules (run as admin)
-Get-AppLockerPolicy -Local | Test-AppLockerPolicy -Path C:\Windows\System32\cmd.exe -User Everyone
+# Test whether that policy lets a user run a file
+Test-AppLockerPolicy -XmlPolicy C:\applocker_backup.xml -Path C:\Windows\System32\cmd.exe -User Everyone
 ```
 
 > **See also:** [Windows](/docs/cheatsheets/windows-cheatsheet) for firewall rules and environment hardening. [PowerShell](/docs/cheatsheets/powershell-cheatsheet) for advanced defensive automation and log collection.
@@ -1149,6 +1149,8 @@ Get-AppLockerPolicy -Local | Test-AppLockerPolicy -Path C:\Windows\System32\cmd.
 cat >> /etc/ssh/sshd_config << 'EOF'
 PermitRootLogin no
 PasswordAuthentication no
+KbdInteractiveAuthentication no
+# OpenSSH before 8.7 needs the old name for the same switch
 ChallengeResponseAuthentication no
 UsePAM yes
 X11Forwarding no
@@ -1160,7 +1162,6 @@ LoginGraceTime 30
 ClientAliveInterval 300
 ClientAliveCountMax 2
 PermitEmptyPasswords no
-Protocol 2
 EOF
 systemctl reload sshd
 ```
@@ -1243,7 +1244,7 @@ kernel.dmesg_restrict = 1
 # Hide kernel pointers
 kernel.kptr_restrict = 2
 
-# Restrict ptrace to root
+# Restrict ptrace to a process's own descendants (2 = admin only)
 kernel.yama.ptrace_scope = 1
 
 # Disable core dumps for SUID programs
@@ -1294,29 +1295,41 @@ apt install auditd audispd-plugins -y
 # Key audit rules
 cat >> /etc/audit/rules.d/hardening.rules << 'EOF'
 # Watch passwd/shadow changes
--w /etc/passwd -p wa -k identity
--w /etc/shadow -p wa -k identity
--w /etc/group -p wa -k identity
--w /etc/sudoers -p wa -k sudoers
+-a always,exit -F arch=b64 -F path=/etc/passwd -F perm=wa -F key=identity
+-a always,exit -F arch=b32 -F path=/etc/passwd -F perm=wa -F key=identity
+-a always,exit -F arch=b64 -F path=/etc/shadow -F perm=wa -F key=identity
+-a always,exit -F arch=b32 -F path=/etc/shadow -F perm=wa -F key=identity
+-a always,exit -F arch=b64 -F path=/etc/group -F perm=wa -F key=identity
+-a always,exit -F arch=b32 -F path=/etc/group -F perm=wa -F key=identity
+-a always,exit -F arch=b64 -F path=/etc/sudoers -F perm=wa -F key=sudoers
+-a always,exit -F arch=b32 -F path=/etc/sudoers -F perm=wa -F key=sudoers
 
 # Watch SSH config
--w /etc/ssh/sshd_config -p wa -k sshd
+-a always,exit -F arch=b64 -F path=/etc/ssh/sshd_config -F perm=wa -F key=sshd
+-a always,exit -F arch=b32 -F path=/etc/ssh/sshd_config -F perm=wa -F key=sshd
 
 # Log all privileged command execution
 -a always,exit -F arch=b64 -S execve -F euid=0 -k root_commands
 -a always,exit -F arch=b32 -S execve -F euid=0 -k root_commands
 
-# Log failed access attempts
--a always,exit -F arch=b64 -S open -F exit=-EACCES -k access_denied
--a always,exit -F arch=b64 -S open -F exit=-EPERM -k access_denied
+# Log failed access attempts by logged-in users (glibc open() makes the openat call, so list the family)
+# arm64 has no open or creat call: take both out of the two b64 lines there, or the file stops loading
+-a always,exit -F arch=b64 -S open,openat,openat2,open_by_handle_at,creat,truncate,ftruncate -F exit=-EACCES -F auid>=1000 -F auid!=unset -k access_denied
+-a always,exit -F arch=b64 -S open,openat,openat2,open_by_handle_at,creat,truncate,ftruncate -F exit=-EPERM -F auid>=1000 -F auid!=unset -k access_denied
+-a always,exit -F arch=b32 -S open,openat,openat2,open_by_handle_at,creat,truncate,ftruncate -F exit=-EACCES -F auid>=1000 -F auid!=unset -k access_denied
+-a always,exit -F arch=b32 -S open,openat,openat2,open_by_handle_at,creat,truncate,ftruncate -F exit=-EPERM -F auid>=1000 -F auid!=unset -k access_denied
 
 # Watch /tmp and /dev/shm for executed files
--w /tmp -p x -k tmp_exec
--w /dev/shm -p x -k shm_exec
+-a always,exit -F arch=b64 -F dir=/tmp -F perm=x -F key=tmp_exec
+-a always,exit -F arch=b32 -F dir=/tmp -F perm=x -F key=tmp_exec
+-a always,exit -F arch=b64 -F dir=/dev/shm -F perm=x -F key=shm_exec
+-a always,exit -F arch=b32 -F dir=/dev/shm -F perm=x -F key=shm_exec
 
 # Log sudo usage
--w /usr/bin/sudo -p x -k sudo_usage
--w /etc/sudoers.d -p wa -k sudoers
+-a always,exit -F arch=b64 -F path=/usr/bin/sudo -F perm=x -F key=sudo_usage
+-a always,exit -F arch=b32 -F path=/usr/bin/sudo -F perm=x -F key=sudo_usage
+-a always,exit -F arch=b64 -F dir=/etc/sudoers.d -F perm=wa -F key=sudoers
+-a always,exit -F arch=b32 -F dir=/etc/sudoers.d -F perm=wa -F key=sudoers
 EOF
 
 augenrules --load
@@ -1328,9 +1341,9 @@ systemctl start auditd
 
 ```bash
 # Failed logins
-ausearch -m USER_FAILED_LOGIN -ts today
+ausearch -m USER_LOGIN -sv no -ts today
 # All privileged commands
-ausearch -k root_commands -ts today | aureport -f -i
+ausearch -k root_commands -ts today --raw | aureport -x -i
 # Changes to sudoers
 ausearch -k sudoers -ts today
 ```
@@ -1338,24 +1351,23 @@ ausearch -k sudoers -ts today
 ### Install and configure fail2ban ✅ Current preferred brute-force mitigation (as of December 2026)
 
 ```bash
-apt install fail2ban -y
+apt install fail2ban python3-systemd -y
 cat > /etc/fail2ban/jail.local << 'EOF'
 [DEFAULT]
 bantime  = 1h
 findtime = 10m
 maxretry = 5
-banaction = nftables-multiport
+banaction = nftables
 
 [sshd]
 enabled = true
 port    = ssh
-logpath = %(sshd_log)s
-backend = %(sshd_backend)s
+backend = systemd
 maxretry = 3
 bantime = 24h
 EOF
 systemctl enable fail2ban
-systemctl start fail2ban
+systemctl restart fail2ban   # apt already started it, so start would not read jail.local
 # Check ban status
 fail2ban-client status sshd
 ```
@@ -1368,27 +1380,37 @@ systemctl enable apparmor
 systemctl start apparmor
 # Check status
 aa-status
-# Put a profile into enforce mode
-aa-enforce /etc/apparmor.d/usr.sbin.nginx
-# Audit mode (log violations without blocking)
-aa-audit /etc/apparmor.d/usr.bin.python3
+# Put a profile into enforce mode (list them with: ls /etc/apparmor.d)
+aa-enforce /etc/apparmor.d/<profile>
+# Complain mode (log violations without blocking; explicit deny rules still apply)
+aa-complain /etc/apparmor.d/<profile>
+# Audit mode (still enforced, logs allowed access as well)
+aa-audit /etc/apparmor.d/<profile>
 ```
 
-### Configure SELinux (RHEL/CentOS/Fedora)
+### Configure SELinux (RHEL/CentOS Stream/Fedora)
 
 ```bash
 # Check current status
 sestatus
 getenforce
 
-# Enable enforcing mode
+# Enable enforcing mode (SELinux already on, in permissive mode)
 setenforce 1
 sed -i 's/^SELINUX=.*/SELINUX=enforcing/' /etc/selinux/config
 
+# If sestatus shows "disabled", relabel in permissive mode first, or the system may not boot
+grubby --update-kernel ALL --remove-args selinux   # only if /proc/cmdline has selinux=0
+sed -i 's/^SELINUX=.*/SELINUX=permissive/' /etc/selinux/config
+fixfiles onboot && reboot
+# After the reboot, check for denials, then switch to enforcing as above
+ausearch -m AVC,USER_AVC,SELINUX_ERR,USER_SELINUX_ERR -ts recent
+
 # List AVC denials
 ausearch -m avc -ts recent
-# Generate a policy module from denials
-audit2allow -a -M mypolicy
+# Generate a policy module for one process, read it, then install it
+ausearch -m avc -c <process> --raw | audit2allow -M mypolicy
+cat mypolicy.te    # check every allow rule: some denials are SELinux doing its job
 semodule -i mypolicy.pp
 
 # Restore default context on a file
@@ -1403,10 +1425,16 @@ visudo
 # Ensure no NOPASSWD lines remain
 grep -r 'NOPASSWD' /etc/sudoers /etc/sudoers.d/
 
-# Require re-authentication every session
-echo 'Defaults timestamp_timeout=0' >> /etc/sudoers.d/00-security
-# Log all sudo commands
-echo 'Defaults logfile=/var/log/sudo.log' >> /etc/sudoers.d/00-security
+# Write the settings to a temporary file first: a syntax error in a live sudoers file can lock you out
+f=$(mktemp)
+# Ask for the password on every sudo command
+echo 'Defaults timestamp_timeout=0' >> "$f"
+# Log all sudo commands to a file as well as syslog.
+# Leave this line out on sudo-rs (the default sudo from Ubuntu 25.10): it rejects logfile and only logs to syslog
+echo 'Defaults logfile=/var/log/sudo.log' >> "$f"
+# Install the file only if the syntax check passes
+visudo -cf "$f" && install -m 0440 -o root -g root "$f" /etc/sudoers.d/00-security
+rm -f "$f"
 ```
 
 ### Enable automatic security updates (Debian/Ubuntu)
@@ -1428,6 +1456,8 @@ cat /etc/apt/apt.conf.d/20auto-upgrades
 dnf install dnf-automatic -y
 sed -i 's/^apply_updates = .*/apply_updates = yes/' /etc/dnf/automatic.conf
 sed -i 's/^upgrade_type = .*/upgrade_type = security/' /etc/dnf/automatic.conf
+# CentOS Stream repositories carry no security advisories, so upgrade_type = security installs nothing there.
+# On CentOS Stream use upgrade_type = default
 systemctl enable --now dnf-automatic.timer
 ```
 
@@ -1436,6 +1466,8 @@ systemctl enable --now dnf-automatic.timer
 ```bash
 # Find world-writable files (excluding /proc and /sys)
 find / -xdev -type f -perm -0002 2>/dev/null | grep -v '/proc\|/sys'
+# Remove the world-writable bit from a file
+chmod o-w /path/to/file
 
 # Find SUID/SGID binaries and verify they are expected
 find / -xdev \( -perm -4000 -o -perm -2000 \) -type f 2>/dev/null
@@ -1450,6 +1482,9 @@ chmod u-s /path/to/binary
 echo '* hard core 0' >> /etc/security/limits.conf
 echo 'fs.suid_dumpable = 0' >> /etc/sysctl.d/99-hardening.conf
 sysctl -p /etc/sysctl.d/99-hardening.conf
+# limits.conf only covers login sessions. Where systemd-coredump is in use it can still store dumps from services, so turn it off too
+mkdir -p /etc/systemd/coredump.conf.d
+printf '[Coredump]\nStorage=none\nProcessSizeMax=0\n' > /etc/systemd/coredump.conf.d/disable.conf
 ```
 
 ### Check for accounts with empty passwords
@@ -1492,10 +1527,15 @@ nmap --script ssl-enum-ciphers -p 443 <target>
 ### Check TLS version support (reject TLS 1.0 / 1.1)
 
 ```bash
-openssl s_client -connect <target>:443 -tls1   2>&1 | grep -E 'Cipher|alert'
-openssl s_client -connect <target>:443 -tls1_1 2>&1 | grep -E 'Cipher|alert'
-openssl s_client -connect <target>:443 -tls1_2 2>&1 | grep -E 'Cipher|alert'
-openssl s_client -connect <target>:443 -tls1_3 2>&1 | grep -E 'Cipher|alert'
+# OpenSSL 3 only offers TLS 1.0 and 1.1 with the security level lowered to 0, hence the -cipher option.
+# A cipher name means the server accepted that version, (NONE) means it did not.
+# "no protocols available" or "invalid digest" means your own OpenSSL refused, as on RHEL 9 and later:
+# use the nmap check above, which lists every version the server accepts.
+for v in tls1 tls1_1 tls1_2 tls1_3; do
+  echo "== $v"
+  openssl s_client -connect <target>:443 -"$v" -cipher 'DEFAULT@SECLEVEL=0' </dev/null 2>&1 |
+    grep -E 'Cipher is|alert|no protocols|invalid digest'
+done
 ```
 
 ### Nginx - secure TLS configuration
@@ -1507,9 +1547,12 @@ ssl_prefer_server_ciphers off;
 ssl_session_timeout 1d;
 ssl_session_cache shared:SSL:10m;
 ssl_session_tickets off;
-ssl_stapling on;
-ssl_stapling_verify on;
-add_header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload" always;
+# OCSP stapling: only if your CA still runs OCSP (Let's Encrypt switched its service off on 6 August 2025)
+# ssl_stapling on;
+# ssl_stapling_verify on;
+# resolver <dns-server>;
+# Add "; preload" only when every subdomain will serve HTTPS for good and you mean to submit the domain at hstspreload.org: coming off the list takes months
+add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
 add_header X-Frame-Options DENY always;
 add_header X-Content-Type-Options nosniff always;
 add_header Content-Security-Policy "default-src 'self'" always;
@@ -1529,6 +1572,9 @@ curl -sI https://<target> | grep -iE 'strict-transport|content-security|x-frame|
 dig +dnssec <domain> A
 dig @8.8.8.8 +dnssec <domain> DNSKEY
 
+# DNS over HTTPS query (dig from BIND 9.18 or later). The SERVER line of the reply ends in (HTTPS)
+dig +https @1.1.1.1 <domain> A
+
 # Test DMARC, SPF, DKIM records
 dig TXT _dmarc.<domain>
 dig TXT <domain>          # look for v=spf1
@@ -1538,8 +1584,11 @@ dig TXT <selector>._domainkey.<domain>
 ### Block outbound DNS to prevent bypass of internal resolvers (nftables)
 
 ```bash
-nft add rule inet filter output udp dport 53 ip daddr != 10.0.0.53 drop
-nft add rule inet filter output tcp dport 53 ip daddr != 10.0.0.53 drop
+# Loopback is left alone so a local stub resolver (127.0.0.53) keeps working
+nft add rule inet filter output oif != lo meta l4proto { tcp, udp } th dport { 53, 853 } ip daddr != 10.0.0.53 drop
+# The resolver here is IPv4 only, so all IPv6 DNS is dropped
+nft add rule inet filter output oif != lo meta nfproto ipv6 meta l4proto { tcp, udp } th dport { 53, 853 } drop
+# 853 is DNS over TLS and QUIC. DNS over HTTPS uses 443, so block known resolvers at the proxy or firewall
 ```
 
 ---
@@ -1549,7 +1598,7 @@ nft add rule inet filter output tcp dport 53 ip daddr != 10.0.0.53 drop
 ### Linux - capture process list with full command lines
 
 ```bash
-ps auxf
+ps auxfww
 # Or with network connections
 ss -tlnp
 lsof -i -n -P
@@ -1587,7 +1636,7 @@ done
 ### Linux - check for active network connections to unexpected IPs
 
 ```bash
-ss -tnp state established | awk 'NR>1 {print $4, $5, $6}' | sort -k2
+ss -tnp state established | awk 'NR>1 {print $3, $4, $5}' | sort -k2
 # Resolve process names for suspicious connections
 lsof -i -n -P | grep ESTABLISHED
 ```
@@ -1603,6 +1652,13 @@ diff /tmp/suid_baseline.txt /tmp/suid_now.txt
 ### Windows - check recently created accounts
 
 ```powershell
+# Created (4720) and deleted (4726) accounts. Run elevated: otherwise the Security log reads as empty
+Get-WinEvent -FilterHashtable @{LogName='Security'; Id=4720,4726; StartTime=(Get-Date).AddDays(-30)} |
+  Select-Object TimeCreated, Id,
+    @{N='Account';E={$_.Properties[0].Value}},
+    @{N='By';E={$_.Properties[4].Value}}
+
+# Get-LocalUser has no creation date: this sorts by the last password change
 Get-LocalUser | Select-Object Name, Enabled, LastLogon, PasswordLastSet |
   Sort-Object PasswordLastSet -Descending
 ```
@@ -1620,7 +1676,7 @@ Get-NetTCPConnection -State Established |
 
 ```powershell
 $cutoff = (Get-Date).AddHours(-24)
-Get-ChildItem -Path C:\Windows\Temp, $env:TEMP, 'C:\Users' -Recurse -ErrorAction SilentlyContinue |
+Get-ChildItem -Path C:\Windows\Temp, $env:TEMP, 'C:\Users' -Recurse -Force -ErrorAction SilentlyContinue |
   Where-Object { $_.CreationTime -gt $cutoff } |
   Select-Object FullName, CreationTime, Length
 ```
@@ -1628,6 +1684,7 @@ Get-ChildItem -Path C:\Windows\Temp, $env:TEMP, 'C:\Users' -Recurse -ErrorAction
 ### Windows - check for suspicious scheduled tasks
 
 ```powershell
+# Leaves out \Microsoft\ to cut noise. Attackers put tasks there too, so run it again without the filter
 Get-ScheduledTask | Where-Object { $_.TaskPath -notlike '\Microsoft\*' } |
   Select-Object TaskName, TaskPath, @{N='Action';E={$_.Actions.Execute}} |
   Sort-Object TaskPath
@@ -1661,25 +1718,27 @@ foreach ($key in $runKeys) {
 ### Windows - check WMI subscriptions (common APT persistence)
 
 ```powershell
-Get-WMIObject -Namespace root\subscription -Class __EventFilter
-Get-WMIObject -Namespace root\subscription -Class __EventConsumer
-Get-WMIObject -Namespace root\subscription -Class __FilterToConsumerBinding
+Get-CimInstance -Namespace root\subscription -ClassName __EventFilter
+Get-CimInstance -Namespace root\subscription -ClassName __EventConsumer
+Get-CimInstance -Namespace root\subscription -ClassName __FilterToConsumerBinding
 ```
 
 ### Collect a memory dump for forensics (Linux)
 
 ```bash
+# Write to external or network storage, never the suspect disk or /tmp (often a tmpfs, which is RAM)
 # Using LiME (requires kernel module compile)
-insmod lime-$(uname -r).ko "path=/tmp/mem.lime format=lime"
-# Or with avml
-avml /tmp/memory.raw
+insmod lime-$(uname -r).ko "path=/mnt/evidence/mem.lime format=lime"
+# Or with avml 0.19.0 and later (before 0.19.0: avml <file>). The output is LiME format
+avml acquire /mnt/evidence/memory.lime
 ```
 
 ### Collect a memory dump for forensics (Windows)
 
 ```powershell
 # Using WinPmem
-.\winpmem_mini_x64_rc2.exe --output C:\mem.raw --format raw
+# Write to external or network storage, not the disk you may need to image
+.\winpmem_mini_x64_rc2.exe E:\mem.raw
 ```
 
 ---
@@ -1688,27 +1747,19 @@ avml /tmp/memory.raw
 
 Encode security and compliance rules as machine-checkable policy so they run in CI and at admission, not in a reviewer's head. Two engines dominate: **OPA / Rego** (general-purpose, evaluates any JSON - Terraform plans, Dockerfiles, Kubernetes manifests) and **Kyverno** (Kubernetes-native, policies written as YAML resources). Run them shift-left in the pipeline and again as a Kubernetes admission controller for defence in depth.
 
-### OPA / Rego - deny unencrypted storage in a Terraform plan
+### OPA / Rego - deny storage accounts that allow plain HTTP in a Terraform plan
 
 ```rego
 # policy/terraform/encryption.rego
 package terraform.encryption
 
-import future.keywords.in
-
 # conftest feeds the parsed `terraform show -json` plan as input.
-deny[msg] {
+deny contains msg if {
     some change in input.resource_changes
     change.type == "azurerm_storage_account"
+    change.change.after != null # skip accounts being destroyed
     not change.change.after.https_traffic_only_enabled
     msg := sprintf("Storage account '%s' must enforce HTTPS-only traffic", [change.address])
-}
-
-deny[msg] {
-    some change in input.resource_changes
-    change.type == "aws_s3_bucket"
-    not change.change.after.server_side_encryption_configuration
-    msg := sprintf("S3 bucket '%s' must define server-side encryption", [change.address])
 }
 ```
 
@@ -1717,7 +1768,7 @@ deny[msg] {
 ```bash
 terraform plan -out tfplan.binary
 terraform show -json tfplan.binary > tfplan.json
-conftest test --policy policy/terraform tfplan.json
+conftest test --all-namespaces --policy policy/terraform tfplan.json
 ```
 
 ### Rego - block privileged or root containers in a manifest
@@ -1726,24 +1777,30 @@ conftest test --policy policy/terraform tfplan.json
 # policy/kubernetes/containers.rego
 package kubernetes.security
 
-import future.keywords.in
+# The pod spec of a bare Pod, or the pod template of a workload.
+pod_spec := input.spec if input.kind == "Pod"
+pod_spec := input.spec.template.spec if input.kind in {"Deployment", "StatefulSet", "DaemonSet", "Job"}
+pod_spec := input.spec.jobTemplate.spec.template.spec if input.kind == "CronJob"
 
-deny[msg] {
-    input.kind == "Pod"
-    some c in input.spec.containers
+containers contains c if some c in pod_spec.containers
+containers contains c if some c in pod_spec.initContainers
+
+deny contains msg if {
+    some c in containers
     c.securityContext.privileged == true
     msg := sprintf("Container '%s' must not run privileged", [c.name])
 }
 
-deny[msg] {
-    input.kind == "Pod"
-    some c in input.spec.containers
-    not c.securityContext.runAsNonRoot
+# A container's own runAsNonRoot wins over the pod's.
+deny contains msg if {
+    some c in containers
+    pod_default := object.get(pod_spec, ["securityContext", "runAsNonRoot"], false)
+    object.get(c, ["securityContext", "runAsNonRoot"], pod_default) != true
     msg := sprintf("Container '%s' must set runAsNonRoot: true", [c.name])
 }
 ```
 
-### OPA Gatekeeper - enforce the same rule at admission
+### OPA Gatekeeper - require labels at admission
 
 ```yaml
 apiVersion: templates.gatekeeper.sh/v1
@@ -1768,7 +1825,7 @@ spec:
       rego: |
         package k8srequiredlabels
         violation[{"msg": msg}] {
-          required := input.parameters.labels
+          required := {label | label := input.parameters.labels[_]}
           provided := {label | input.review.object.metadata.labels[label]}
           missing := required - provided
           count(missing) > 0
@@ -1791,111 +1848,119 @@ spec:
 ### Kyverno - validate (reject `:latest` and require resource limits)
 
 ```yaml
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# Kyverno 1.20 no longer runs ClusterPolicy (kyverno.io/v1). ValidatingPolicy replaces it.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
 metadata:
   name: workload-hardening
 spec:
-  validationFailureAction: Enforce   # Audit to report-only, Enforce to block
-  background: true
-  rules:
-    - name: disallow-latest-tag
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-      validate:
-        message: "Using a mutable ':latest' tag is not allowed."
-        pattern:
-          spec:
-            containers:
-              - image: "!*:latest"
-    - name: require-resource-limits
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-      validate:
-        message: "CPU and memory limits are required."
-        pattern:
-          spec:
-            containers:
-              - resources:
-                  limits:
-                    memory: "?*"
-                    cpu: "?*"
+  validationActions: [Deny]   # Audit to report only, Deny to block
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["pods"]
+  variables:
+    - name: containers
+      expression: object.spec.containers + object.spec.?initContainers.orValue([])
+  validations:
+    - message: "Images need a tag other than ':latest', or a digest."
+      expression: >-
+        variables.containers.all(c, c.image.contains('@') ||
+        (c.image.matches(':[^:/]+$') && !c.image.endsWith(':latest')))
+    - message: "CPU and memory limits are required."
+      expression: >-
+        variables.containers.all(c,
+        has(c.resources) && has(c.resources.limits) &&
+        'memory' in c.resources.limits && 'cpu' in c.resources.limits)
 ```
 
 ### Kyverno - mutate (inject a hardened securityContext by default)
 
 ```yaml
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+apiVersion: policies.kyverno.io/v1
+kind: MutatingPolicy
 metadata:
   name: add-default-securitycontext
 spec:
-  rules:
-    - name: default-non-root
-      match:
-        any:
-          - resources:
-              kinds: ["Pod"]
-      mutate:
-        patchStrategicMerge:
-          spec:
-            securityContext:
-              runAsNonRoot: true
-              seccompProfile:
-                type: RuntimeDefault
-            containers:
-              - (name): "*"
-                securityContext:
-                  allowPrivilegeEscalation: false
-                  readOnlyRootFilesystem: true
-                  capabilities:
-                    drop: ["ALL"]
+  evaluation:
+    useServerSideApply: true   # needed to set capabilities.drop, an atomic list
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE"]
+        resources: ["pods"]
+  mutations:
+    - patchType: ApplyConfiguration
+      applyConfiguration:
+        expression: >
+          Object{
+            spec: Object.spec{
+              securityContext: Object.spec.securityContext{
+                runAsNonRoot: true,
+                seccompProfile: Object.spec.securityContext.seccompProfile{type: "RuntimeDefault"}
+              },
+              containers: object.spec.containers.map(c, Object.spec.containers{
+                name: c.name,
+                securityContext: Object.spec.containers.securityContext{
+                  allowPrivilegeEscalation: false,
+                  readOnlyRootFilesystem: true,
+                  capabilities: Object.spec.containers.securityContext.capabilities{drop: ["ALL"]}
+                }
+              })
+            }
+          }
 ```
 
 ### Kyverno - generate (auto-create a default-deny NetworkPolicy per namespace)
 
 ```yaml
-apiVersion: kyverno.io/v1
-kind: ClusterPolicy
+# Denies all egress, DNS included: add an allow policy for DNS to each namespace.
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
 metadata:
   name: default-deny-netpol
 spec:
-  rules:
-    - name: add-default-deny
-      match:
-        any:
-          - resources:
-              kinds: ["Namespace"]
-      generate:
-        apiVersion: networking.k8s.io/v1
-        kind: NetworkPolicy
-        name: default-deny
-        namespace: "{{request.object.metadata.name}}"
-        synchronize: true
-        data:
-          spec:
-            podSelector: {}
-            policyTypes: ["Ingress", "Egress"]
+  evaluation:
+    synchronize:
+      enabled: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: ["v1"]
+        operations: ["CREATE", "UPDATE"]
+        resources: ["namespaces"]
+  variables:
+    - name: nsName
+      expression: object.metadata.name
+    - name: downstream
+      expression: >-
+        [{
+          "apiVersion": dyn("networking.k8s.io/v1"),
+          "kind": dyn("NetworkPolicy"),
+          "metadata": dyn({"name": "default-deny", "namespace": string(variables.nsName)}),
+          "spec": dyn({"podSelector": dyn({}), "policyTypes": dyn(["Ingress", "Egress"])})
+        }]
+  generate:
+    - expression: generator.Apply(variables.nsName, variables.downstream)
 ```
 
 ### Test policies in CI before they ever reach the cluster
 
 ```bash
-# Kyverno CLI - unit-test a policy against sample resources
+# Kyverno CLI - evaluate a policy against sample resources
 kyverno apply policy.yaml --resource workload.yaml
 
 # Kyverno declarative test suite (kyverno-test.yaml in the dir)
 kyverno test .
 
 # Conftest in a pipeline - non-zero exit fails the build
-conftest test --policy policy/ k8s/*.yaml
+conftest test --all-namespaces --policy policy/ k8s/*.yaml
 ```
 
-> 🔬 Run the same policy twice: once in CI (Conftest / `kyverno test`) for fast feedback on a pull request, and again as a Gatekeeper or Kyverno admission webhook so nothing that bypasses CI can reach the cluster. CI catches it early; admission control makes it mandatory.
+> 🔬 Run the same policy twice: once in CI (Conftest / `kyverno test`) for fast feedback on a pull request, and again as a Gatekeeper or Kyverno admission webhook so nothing that bypasses CI can reach the cluster.
 
 > **See also:** [Terraform](/docs/cheatsheets/terraform) for the IaC these Rego policies scan, [Containers](/docs/cheatsheets/containers-cheatsheet) for the Kubernetes manifests Kyverno governs, [Terraform Policy Standards](/docs/documents/terraform-policy-standards) for HashiCorp's own policy language, and [CI/CD Standards](/docs/documents/cicd-standards) for wiring policy gates into the pipeline.
 
@@ -1923,7 +1988,7 @@ conftest test --policy policy/ k8s/*.yaml
 
 - 🚨 **`0.0.0.0/0` inbound on port 22 or 3389 in firewall rules** - restrict to known IPs, a VPN, or a bastion host.
 
-- 🚨 **Disabling Windows Defender without a tested, deployed replacement already in place**.
+- 🚨 **Disabling Microsoft Defender Antivirus without a tested, deployed replacement already in place**.
 
 - 🚨 **WDigest enabled** - `UseLogonCredential=1` stores credentials in cleartext in LSASS and is the primary target of Mimikatz-style attacks.
 

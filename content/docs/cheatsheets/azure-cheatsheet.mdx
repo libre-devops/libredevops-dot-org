@@ -5,9 +5,9 @@ description: Azure platform engineering reference - CLI, Bicep, RBAC, networking
 
 # Azure Cheat Sheet
 
-Azure CLI, Bicep, and platform engineering patterns. Covers auth, RBAC, compute, networking, AKS, storage, monitoring, policy, and governance.
+Azure CLI and Bicep commands for auth, RBAC, compute, networking, AKS, storage, monitoring, policy, governance and cost.
 
-> **Versions:** az CLI 2.69+ / AzureRM provider 4.x or 5.x / Bicep 0.28+ / AKS 1.35+. Most CLI examples require `jq`. PowerShell examples assume Az module 12+ / PowerShell 7+. Examples target `uksouth` - adjust location as needed.
+> **Versions:** az CLI 2.69+ / AzureRM provider 4.x or 5.x / Bicep 0.28+ / AKS 1.35+. A few examples need `jq`. The PowerShell example assumes Az module 12+ / PowerShell 7+. Examples use `uksouth`.
 >
 > **Last reviewed:** December 2026
 
@@ -17,9 +17,9 @@ Azure CLI, Bicep, and platform engineering patterns. Covers auth, RBAC, compute,
 
 ### Login methods
 
-> ✅ **Managed identity** (VM/container) or **OIDC federation** (GitHub Actions, Azure Pipelines) - no stored secrets, preferred for all automation (as of 2026)
-> ⚠️ **Client secret** - acceptable for legacy systems or where OIDC isn't supported; rotate regularly
-> ⚠️ **Interactive login** - development and ad-hoc use only, not for automation
+> - ✅ **Managed identity** (VM/container) or **OIDC federation** (GitHub Actions, Azure Pipelines) - no stored secrets, use one of these for all automation
+> - ⚠️ **Client secret** - acceptable for legacy systems or where OIDC isn't supported; rotate regularly
+> - ⚠️ **Interactive login** - development and ad-hoc use only, not for automation
 
 ```bash
 # Interactive browser login
@@ -31,7 +31,7 @@ az login --service-principal \
   --password "$ARM_CLIENT_SECRET" \
   --tenant   "$ARM_TENANT_ID"
 
-# Service principal (certificate - --password no longer accepts a cert since 2.67)
+# Service principal (certificate: --password stopped accepting one in 2.67)
 az login --service-principal \
   --username    "$ARM_CLIENT_ID" \
   --tenant      "$ARM_TENANT_ID" \
@@ -39,9 +39,9 @@ az login --service-principal \
 
 # Managed identity (from an Azure VM / container / App Service)
 az login --identity
-az login --identity --client-id "<client-id-of-uami>"   # or --object-id / --resource-id (--username is deprecated)
+az login --identity --client-id "<client-id-of-uami>"   # or --object-id / --resource-id (--username stopped working in 2.73)
 
-# Federated (OIDC) - GitHub Actions
+# Federated (OIDC) - GitHub Actions (the job needs permissions: id-token: write)
 az login \
   --service-principal \
   --username     "$AZURE_CLIENT_ID" \
@@ -66,7 +66,7 @@ az account set --subscription "00000000-0000-0000-0000-000000000000"
 # Verify caller identity
 az account show --query '{sub:id, tenant:tenantId, user:user.name}' -o json
 
-# Set default subscription and resource group
+# Set default resource group and location
 az configure --defaults group=rg-myapp-prod-uksouth location=uksouth
 
 # Clear defaults
@@ -156,9 +156,11 @@ az rest --method PUT \
 --output / -o       # json | table | tsv | yaml | jsonc | none
 --query             # JMESPath expression
 --only-show-errors  # suppress warnings
---no-wait           # async - don't block for long operations
---verbose           # show HTTP requests
---debug             # full wire-level logging
+--verbose           # more progress detail (az rest also logs its request and response)
+--debug             # full debug log, including HTTP requests and responses
+
+# Not global: only some long-running commands accept it
+--no-wait           # return without waiting for the operation to finish
 ```
 
 ---
@@ -177,8 +179,12 @@ az group list --query "[?location=='uksouth']" -o table
 # Show
 az group show -n rg-myapp-prod-uksouth -o json
 
-# Update tags (replace - use ARM API or Bicep for merge)
+# Replace all tags (any tag not listed is removed)
 az group update -n rg-myapp-prod-uksouth --tags Environment=prod Owner=platform-team
+
+# Add or change tags and keep the rest
+az tag update --resource-id "/subscriptions/$SUB/resourceGroups/rg-myapp-prod-uksouth" \
+  --operation merge --tags Environment=prod
 
 # Lock (prevent accidental deletion)
 az lock create --name no-delete --lock-type CanNotDelete \
@@ -207,7 +213,7 @@ az account management-group show --name "mg-platform" --expand --recurse
 
 # Create hierarchy
 az account management-group create --name "mg-workloads" --display-name "Workloads" \
-  --parent-id "/providers/Microsoft.Management/managementGroups/mg-root"
+  --parent "/providers/Microsoft.Management/managementGroups/mg-root"
 
 # Move subscription under management group
 az account management-group subscription add \
@@ -249,7 +255,7 @@ az role assignment delete \
   --scope    "/subscriptions/$SUB/resourceGroups/rg-myapp-prod-uksouth"
 
 # List built-in roles
-az role definition list --custom-role-only false --query '[].roleName' -o tsv | sort
+az role definition list --query "[?roleType=='BuiltInRole'].roleName" -o tsv | sort
 ```
 
 ### Custom role definition
@@ -281,7 +287,7 @@ az role definition delete --name "Custom Deployment Operator"
 
 ---
 
-## Entra ID (Azure AD)
+## Microsoft Entra ID
 
 ### Service principals
 
@@ -292,24 +298,29 @@ APP_ID=$(az ad app list --display-name "myapp-deploy" --query '[0].appId' -o tsv
 az ad sp create --id "$APP_ID"
 
 # Create SP with auto-generated secret ⚠️ Quick shortcut - assigns no role unless you pass --role/--scopes; keep the scope tight
+# An existing app with the same name is reused and its client secrets are deleted
 az ad sp create-for-rbac \
-  --name     "myapp-deploy" \
+  --name     "myapp-deploy-rbac" \
   --role     "Contributor" \
   --scopes   "/subscriptions/$SUB/resourceGroups/rg-myapp-prod-uksouth" \
   -o json
 
-# Add client secret
+# Add a client secret (without --append this deletes every existing secret on the app)
 az ad app credential reset \
   --id      "$APP_ID" \
+  --append \
   --years   1 \
   --display-name "ci-secret"
-# Output contains clientSecret - capture immediately
+# The secret is in the password field of the output and is shown once
 
 # Add federated credential (GitHub Actions OIDC) ✅ Preferred over client secrets for CI/CD
+# Repositories created, renamed or transferred after 15 July 2026 have ids in the subject. Print it:
+#   gh api repos/myorg/myrepo --jq '"repo:\(.owner.login)@\(.owner.id)/\(.name)@\(.id):ref:refs/heads/main"'
+# Older ones send repo:myorg/myrepo:ref:refs/heads/main until they opt in
 az ad app federated-credential create --id "$APP_ID" --parameters '{
   "name":        "github-main",
   "issuer":      "https://token.actions.githubusercontent.com",
-  "subject":     "repo:myorg/myrepo:ref:refs/heads/main",
+  "subject":     "repo:myorg@<owner-id>/myrepo@<repo-id>:ref:refs/heads/main",
   "audiences":   ["api://AzureADTokenExchange"]
 }'
 
@@ -335,7 +346,7 @@ az identity show -n mi-myapp-prod -g rg-myapp-prod-uksouth \
 MI_PID=$(az identity show -n mi-myapp-prod -g rg-myapp-prod-uksouth --query principalId -o tsv)
 az role assignment create \
   --assignee-object-id   "$MI_PID" \
-  --assignee-principal-type ManagedIdentity \
+  --assignee-principal-type ServicePrincipal \
   --role  "Key Vault Secrets User" \
   --scope "/subscriptions/$SUB"
 
@@ -379,11 +390,13 @@ az ad group member check --group "$GROUP_ID" --member-id "$USER_OID" --query val
 
 ```bash
 # Create with RBAC authorization model ✅ - the CLI default; set it explicitly (access policies are legacy)
+# Purge protection cannot be turned off once it is on
 az keyvault create \
   --name              kv-myapp-prod \
   --resource-group    rg-myapp-prod-uksouth \
   --location          uksouth \
   --enable-rbac-authorization true \
+  --enable-purge-protection true \
   --sku               standard
 
 # Secrets
@@ -392,14 +405,14 @@ az keyvault secret show  --vault-name kv-myapp-prod --name db-password --query v
 az keyvault secret list  --vault-name kv-myapp-prod -o table
 az keyvault secret delete --vault-name kv-myapp-prod --name db-password
 
-# Recover / purge soft-deleted secret
+# Recover / purge soft-deleted secret (purge is refused while purge protection is on)
 az keyvault secret recover --vault-name kv-myapp-prod --name db-password
 az keyvault secret purge   --vault-name kv-myapp-prod --name db-password
 
 # Keys
 az keyvault key create --vault-name kv-myapp-prod --name my-key --kty RSA --size 4096
 az keyvault key list   --vault-name kv-myapp-prod -o table
-az keyvault key encrypt --vault-name kv-myapp-prod --name my-key --algorithm RSA-OAEP --value "$(echo -n 'plaintext' | base64)"
+az keyvault key encrypt --vault-name kv-myapp-prod --name my-key --algorithm RSA-OAEP-256 --value "$(echo -n 'plaintext' | base64)"
 
 # Certificates
 az keyvault certificate create \
@@ -416,7 +429,7 @@ az monitor diagnostic-settings create \
   --name              kv-diag \
   --resource          "/subscriptions/$SUB/resourceGroups/rg-myapp-prod-uksouth/providers/Microsoft.KeyVault/vaults/kv-myapp-prod" \
   --logs              '[{"category":"AuditEvent","enabled":true}]' \
-  --workspace         "/subscriptions/$SUB/resourceGroups/rg-sentinel/providers/Microsoft.OperationalInsights/workspaces/law-prod"
+  --workspace         "/subscriptions/$SUB/resourceGroups/rg-monitoring/providers/Microsoft.OperationalInsights/workspaces/law-prod"
 ```
 
 ---
@@ -425,24 +438,24 @@ az monitor diagnostic-settings create \
 
 ```bash
 # Create VM
+# Use the subnet id: a name not found in the VM's own resource group creates a new VNet
 az vm create \
   --name              my-vm \
   --resource-group    rg-myapp-prod-uksouth \
   --location          uksouth \
-  --image             Ubuntu2204 \
+  --image             Ubuntu2404 \
   --size              Standard_D2s_v5 \
   --admin-username    azureuser \
   --ssh-key-values    ~/.ssh/id_rsa.pub \
-  --vnet-name         vnet-prod \
-  --subnet            snet-compute \
+  --subnet            "/subscriptions/$SUB/resourceGroups/rg-networking/providers/Microsoft.Network/virtualNetworks/vnet-prod/subnets/snet-compute" \
   --public-ip-address "" \
   --nsg               "" \
   --tags              Environment=prod
 
 # Lifecycle
 az vm start      -n my-vm -g rg-myapp-prod-uksouth
-az vm stop       -n my-vm -g rg-myapp-prod-uksouth
-az vm deallocate -n my-vm -g rg-myapp-prod-uksouth
+az vm stop       -n my-vm -g rg-myapp-prod-uksouth   # powers off, still billed for compute
+az vm deallocate -n my-vm -g rg-myapp-prod-uksouth   # releases the hardware, compute billing stops
 az vm restart    -n my-vm -g rg-myapp-prod-uksouth
 az vm delete     -n my-vm -g rg-myapp-prod-uksouth --yes
 
@@ -459,10 +472,21 @@ az vm resize -n my-vm -g rg-myapp-prod-uksouth --size Standard_D4s_v5
 # List sizes available in region (az vm list-sizes is deprecated)
 az vm list-skus --location uksouth --resource-type virtualMachines --size Standard_D -o table
 
-# Capture image
+# Capture an image to a Compute Gallery (one way: the source VM cannot be started again)
+# First, inside the VM: sudo waagent -deprovision+user
 az vm deallocate -n my-vm -g rg-myapp-prod-uksouth
 az vm generalize -n my-vm -g rg-myapp-prod-uksouth
-az image create  -n my-golden-image -g rg-images --source my-vm
+
+# az image create does not work for Trusted Launch VMs, the default for Gen2 images
+az sig create -g rg-images --gallery-name galImages
+az sig image-definition create -g rg-images --gallery-name galImages \
+  --gallery-image-definition my-golden-image \
+  --publisher MyOrg --offer Ubuntu --sku golden \
+  --os-type Linux --os-state Generalized \
+  --hyper-v-generation V2 --features SecurityType=TrustedLaunch
+az sig image-version create -g rg-images --gallery-name galImages \
+  --gallery-image-definition my-golden-image --gallery-image-version 1.0.0 \
+  --virtual-machine "/subscriptions/$SUB/resourceGroups/rg-myapp-prod-uksouth/providers/Microsoft.Compute/virtualMachines/my-vm"
 
 # Extensions
 az vm extension set \
@@ -472,7 +496,8 @@ az vm extension set \
   --publisher      Microsoft.Azure.Extensions \
   --settings       '{"fileUris":["https://mystg.blob.core.windows.net/scripts/setup.sh"],"commandToExecute":"bash setup.sh"}'
 
-# Connect via Azure Bastion (no public IP)
+# Connect via Azure Bastion (no public IP) - Standard or Premium SKU with native client support on
+# Needs the bastion and ssh extensions: az extension add --name <name>
 az network bastion ssh \
   --name           bastion-prod \
   --resource-group rg-networking \
@@ -488,13 +513,14 @@ az network bastion ssh \
 az vmss create \
   --name           vmss-myapp \
   --resource-group rg-myapp-prod-uksouth \
-  --image          Ubuntu2204 \
+  --image          Ubuntu2404 \
   --vm-sku         Standard_D2s_v5 \
   --instance-count 3 \
   --lb-sku         Standard \
-  --upgrade-policy-mode Automatic
+  --upgrade-policy-mode Manual
 
 az vmss scale     -n vmss-myapp -g rg-myapp-prod-uksouth --new-capacity 5
+# Manual mode: instances take a model change only when you update them
 az vmss update-instances -n vmss-myapp -g rg-myapp-prod-uksouth --instance-ids '*'
 az vmss list-instances -n vmss-myapp -g rg-myapp-prod-uksouth -o table
 ```
@@ -515,7 +541,8 @@ az webapp create \
   --name            app-myapp-prod \
   --resource-group  rg-myapp-prod-uksouth \
   --plan            asp-myapp-prod \
-  --runtime         "NODE:22-lts"
+  --runtime         "NODE:24-lts" \
+  --https-only      true
 
 # Configuration
 az webapp config set \
@@ -536,7 +563,8 @@ az webapp config connection-string set \
   --settings       DefaultDb="Server=..." \
   --connection-string-type SQLAzure
 
-# Custom domain + managed certificate
+# Custom domain + managed certificate (az webapp config ssl create is in preview)
+# DNS first: CNAME myapp to app-myapp-prod.azurewebsites.net, TXT asuid.myapp with the app's domain verification ID
 az webapp config hostname add \
   --webapp-name    app-myapp-prod \
   --resource-group rg-myapp-prod-uksouth \
@@ -570,12 +598,12 @@ az webapp identity assign \
   --name           app-myapp-prod \
   --resource-group rg-myapp-prod-uksouth
 
-# VNet integration
+# VNet integration (--vnet takes the resource ID when the VNet is in another resource group)
 az webapp vnet-integration add \
   --name           app-myapp-prod \
   --resource-group rg-myapp-prod-uksouth \
-  --vnet           vnet-prod \
-  --subnet         snet-appservice
+  --vnet           "/subscriptions/$SUB/resourceGroups/rg-networking/providers/Microsoft.Network/virtualNetworks/vnet-prod" \
+  --subnet         snet-web
 ```
 
 ### Function Apps
@@ -588,7 +616,7 @@ az functionapp create \
   --storage-account  stdataprod \
   --flexconsumption-location uksouth \
   --runtime          python \
-  --runtime-version  3.11
+  --runtime-version  3.13
 
 # Deploy code
 func azure functionapp publish func-myapp-prod
@@ -599,7 +627,7 @@ az functionapp config appsettings set \
   --resource-group rg-myapp-prod-uksouth \
   --settings       MY_VAR=value
 
-# Scale plan
+# Elastic Premium plan: pass its name to az functionapp create with --plan, in place of --flexconsumption-location
 az functionapp plan create \
   --name           asp-functions-prod \
   --resource-group rg-myapp-prod-uksouth \
@@ -629,6 +657,8 @@ az aks create \
   --enable-oidc-issuer \
   --enable-workload-identity \
   --enable-managed-identity \
+  --enable-aad \
+  --enable-azure-rbac \
   --enable-cluster-autoscaler \
   --min-count         2 \
   --max-count         10 \
@@ -636,13 +666,15 @@ az aks create \
   --tier              Standard \
   --tags              Environment=prod
 
-# Get credentials
+# Get credentials (kubectl then needs kubelogin and an Azure Kubernetes Service RBAC role)
+# On a cluster without --enable-aad these are cluster admin credentials too
 az aks get-credentials -n aks-myapp-prod -g rg-myapp-prod-uksouth --overwrite-existing
 
-# 🚨 Admin credentials (bypasses all RBAC - emergency break-glass only, never for automation)
+# 🚨 Admin credentials (cluster admin, skips Entra ID sign-in - emergency break-glass only, never for automation)
+# --disable-local-accounts on the cluster turns these off
 az aks get-credentials -n aks-myapp-prod -g rg-myapp-prod-uksouth --admin
 
-# Add node pool
+# Add a GPU node pool (--enable-managed-gpu adds the driver and device plugin, creation only, CLI 2.92+)
 az aks nodepool add \
   --cluster-name   aks-myapp-prod \
   --resource-group rg-myapp-prod-uksouth \
@@ -650,13 +682,24 @@ az aks nodepool add \
   --node-count     1 \
   --node-vm-size   Standard_NC4as_T4_v3 \
   --node-taints    sku=gpu:NoSchedule \
-  --labels         sku=gpu
+  --labels         sku=gpu \
+  --enable-managed-gpu
 
+# Scale by hand (fails on a pool with the cluster autoscaler on)
 az aks nodepool scale \
   --cluster-name   aks-myapp-prod \
   --resource-group rg-myapp-prod-uksouth \
+  --name           gpupool \
+  --node-count     2
+
+# Autoscaled pool: change the limits
+az aks nodepool update \
+  --cluster-name   aks-myapp-prod \
+  --resource-group rg-myapp-prod-uksouth \
   --name           nodepool1 \
-  --node-count     5
+  --update-cluster-autoscaler \
+  --min-count      3 \
+  --max-count      15
 
 # Upgrade
 az aks get-upgrades -n aks-myapp-prod -g rg-myapp-prod-uksouth -o table
@@ -670,24 +713,25 @@ az aks enable-addons \
   --workspace-resource-id "/subscriptions/$SUB/resourceGroups/rg-monitoring/providers/Microsoft.OperationalInsights/workspaces/law-prod"
 
 # Workload identity federation (for pods to access Azure resources)
+# MI_CLIENT_ID goes in the service account's azure.workload.identity/client-id annotation, MI_OID in the role assignment
 OIDC_ISSUER=$(az aks show -n aks-myapp-prod -g rg-myapp-prod-uksouth --query oidcIssuerProfile.issuerUrl -o tsv)
-MI_CLIENT_ID=$(az identity show -n mi-myapp -g rg-myapp-prod-uksouth --query clientId -o tsv)
-MI_OID=$(az identity show -n mi-myapp -g rg-myapp-prod-uksouth --query principalId -o tsv)
+MI_CLIENT_ID=$(az identity show -n mi-myapp-prod -g rg-myapp-prod-uksouth --query clientId -o tsv)
+MI_OID=$(az identity show -n mi-myapp-prod -g rg-myapp-prod-uksouth --query principalId -o tsv)
 
 az identity federated-credential create \
   --name              federated-aks-myapp \
-  --identity-name     mi-myapp \
+  --identity-name     mi-myapp-prod \
   --resource-group    rg-myapp-prod-uksouth \
   --issuer            "$OIDC_ISSUER" \
   --subject           "system:serviceaccount:my-namespace:my-service-account" \
-  --audience          "api://AzureADTokenExchange"
+  --audiences         "api://AzureADTokenExchange"
 
 # Stop / start cluster (save cost in dev)
 az aks stop  -n aks-myapp-prod -g rg-myapp-prod-uksouth
 az aks start -n aks-myapp-prod -g rg-myapp-prod-uksouth
 ```
 
-> **See also:** [Containers](/docs/cheatsheets/containers-cheatsheet) - kubectl commands, Helm, and AKS-specific patterns for day-2 cluster operations.
+> **See also:** [Containers](/docs/cheatsheets/containers-cheatsheet) - kubectl, Helm and running an AKS cluster day to day.
 
 ---
 
@@ -696,45 +740,46 @@ az aks start -n aks-myapp-prod -g rg-myapp-prod-uksouth
 ```bash
 # Create
 az acr create \
-  --name            acrMyAppProd \
+  --name            acrmyappprod \
   --resource-group  rg-myapp-prod-uksouth \
   --sku             Premium \
   --admin-enabled   false
 
 # Login
-az acr login --name acrMyAppProd
+az acr login --name acrmyappprod
 
 # Build + push with ACR Tasks (no local Docker needed)
 az acr build \
-  --registry    acrMyAppProd \
+  --registry    acrmyappprod \
   --image       myapp:$(git rev-parse --short HEAD) \
   --file        Dockerfile \
   .
 
 # Import from Docker Hub / another registry
 az acr import \
-  --name     acrMyAppProd \
-  --source   docker.io/library/nginx:1.27 \
-  --image    nginx:1.27
+  --name     acrmyappprod \
+  --source   docker.io/library/nginx:1.30 \
+  --image    nginx:1.30
 
 # List images and tags
-az acr repository list --name acrMyAppProd -o table
-az acr repository show-tags --name acrMyAppProd --repository myapp --orderby time_desc -o table
+az acr repository list --name acrmyappprod -o table
+az acr repository show-tags --name acrmyappprod --repository myapp --orderby time_desc -o table
 
-# Delete untagged manifests (cleanup)
-az acr run --registry acrMyAppProd --cmd 'acr purge --filter "myapp:.*" --ago 30d --untagged' /dev/null
+# Delete untagged manifests only (no undo: check the --dry-run output, then run it without the flag)
+# --untagged in place of --untagged-only also deletes every matching tag older than 30 days
+az acr run --registry acrmyappprod --cmd 'acr purge --filter "myapp:.*" --ago 30d --untagged-only --dry-run' /dev/null
 
 # Grant AKS pull access
 AKS_KUBELET_MI=$(az aks show -n aks-myapp-prod -g rg-myapp-prod-uksouth \
   --query identityProfile.kubeletidentity.objectId -o tsv)
 az role assignment create \
   --assignee-object-id    "$AKS_KUBELET_MI" \
-  --assignee-principal-type ManagedIdentity \
+  --assignee-principal-type ServicePrincipal \
   --role   "AcrPull" \
-  --scope  "$(az acr show -n acrMyAppProd --query id -o tsv)"
+  --scope  "$(az acr show -n acrmyappprod --query id -o tsv)"
 
 # Geo-replication
-az acr replication create --registry acrMyAppProd --location eastus
+az acr replication create --registry acrmyappprod --location eastus
 ```
 
 ---
@@ -754,11 +799,11 @@ az storage account create \
   --allow-blob-public-access false \
   --require-infrastructure-encryption true
 
-# Get connection string / key
+# Get connection string / key (full access to the whole account - prefer --auth-mode login)
 CONN=$(az storage account show-connection-string -n stdataprod001 -g rg-myapp-prod-uksouth --query connectionString -o tsv)
 KEY=$(az storage account keys list -n stdataprod001 -g rg-myapp-prod-uksouth --query '[0].value' -o tsv)
 
-# Blob containers
+# Blob containers (--auth-mode login needs a data role such as Storage Blob Data Contributor, Owner alone is refused)
 az storage container create  --name raw   --account-name stdataprod001 --auth-mode login
 az storage container list    --account-name stdataprod001 --auth-mode login -o table
 az storage container delete  --name raw   --account-name stdataprod001 --auth-mode login
@@ -803,21 +848,25 @@ az storage account blob-service-properties update \
   --delete-retention-days   30 \
   --enable-versioning       true
 
-# Lifecycle management policy
+# Lifecycle management policy (tierToArchive needs an LRS, GRS or RA-GRS account)
+# A blob is not deleted while it has previous versions, so version needs its own delete
 az storage account management-policy create \
   --account-name stdataprod001 \
   --resource-group rg-myapp-prod-uksouth \
   --policy '{
     "rules": [{
-      "name": "archive-old",
+      "name": "cold-then-delete",
       "enabled": true,
       "type": "Lifecycle",
       "definition": {
         "filters": {"blobTypes": ["blockBlob"], "prefixMatch": ["data/"]},
         "actions": {
           "baseBlob": {
-            "tierToArchive": {"daysAfterModificationGreaterThan": 90},
+            "tierToCold":    {"daysAfterModificationGreaterThan": 90},
             "delete":        {"daysAfterModificationGreaterThan": 365}
+          },
+          "version": {
+            "delete":        {"daysAfterCreationGreaterThan": 365}
           }
         }
       }
@@ -844,10 +893,11 @@ az network vnet subnet create \
   --vnet-name vnet-prod --address-prefixes 10.0.1.0/24 \
   --delegations Microsoft.Web/serverFarms
 
-for name_prefix in "aks 10.0.2.0/23" "pe 10.0.4.0/24" "bastion 10.0.5.0/27" "appgw 10.0.6.0/26"; do
+# Azure Bastion needs a subnet named AzureBastionSubnet, /26 or larger
+for name_prefix in "snet-aks 10.0.2.0/23" "snet-pe 10.0.4.0/24" "AzureBastionSubnet 10.0.5.0/26" "snet-appgw 10.0.6.0/26" "snet-compute 10.0.7.0/24"; do
   read snet cidr <<< "$name_prefix"
   az network vnet subnet create \
-    --name "snet-$snet" --resource-group rg-networking \
+    --name "$snet" --resource-group rg-networking \
     --vnet-name vnet-prod --address-prefixes "$cidr"
 done
 
@@ -866,12 +916,21 @@ az network vnet subnet update \
   --name snet-compute --resource-group rg-networking --vnet-name vnet-prod \
   --network-security-group nsg-compute
 
-# Peering
+# Peering (create both sides: no traffic flows until both show Connected)
 az network vnet peering create \
   --name           prod-to-hub \
   --resource-group rg-networking \
   --vnet-name      vnet-prod \
   --remote-vnet    "/subscriptions/$HUB_SUB/resourceGroups/rg-hub/providers/Microsoft.Network/virtualNetworks/vnet-hub" \
+  --allow-vnet-access \
+  --allow-forwarded-traffic
+
+az network vnet peering create \
+  --name           hub-to-prod \
+  --subscription   "$HUB_SUB" \
+  --resource-group rg-hub \
+  --vnet-name      vnet-hub \
+  --remote-vnet    "/subscriptions/$SUB/resourceGroups/rg-networking/providers/Microsoft.Network/virtualNetworks/vnet-prod" \
   --allow-vnet-access \
   --allow-forwarded-traffic
 ```
@@ -919,6 +978,12 @@ az network private-dns record-set a add-record \
   --resource-group rg-networking \
   --record-set-name kv-myapp-prod \
   --ipv4-address "$PE_IP"
+
+# The public endpoint stays open until you close it: check private DNS resolves first
+az keyvault update \
+  --name           kv-myapp-prod \
+  --resource-group rg-myapp-prod-uksouth \
+  --public-network-access Disabled
 ```
 
 ### DNS Zones
@@ -957,21 +1022,34 @@ az monitor log-analytics query \
 ### Diagnostic settings
 
 ```bash
-# Enable all logs + metrics for a resource → Log Analytics
+# Send a resource's logs and metrics to Log Analytics
 RESOURCE_ID="/subscriptions/$SUB/resourceGroups/rg-myapp-prod-uksouth/providers/Microsoft.ContainerService/managedClusters/aks-myapp-prod"
 LAW_ID="/subscriptions/$SUB/resourceGroups/rg-monitoring/providers/Microsoft.OperationalInsights/workspaces/law-prod"
 
+# AKS: name the categories, because allLogs includes kube-audit and that is expensive to ingest
 az monitor diagnostic-settings create \
   --name   aks-diag \
   --resource "$RESOURCE_ID" \
   --workspace "$LAW_ID" \
-  --logs   '[{"categoryGroup":"allLogs","enabled":true}]' \
+  --logs   '[{"category":"kube-audit-admin","enabled":true},{"category":"kube-apiserver","enabled":true},{"category":"guard","enabled":true}]' \
+  --export-to-resource-specific true \
   --metrics '[{"category":"AllMetrics","enabled":true}]'
+
+# To send every log from another resource: --logs '[{"categoryGroup":"allLogs","enabled":true}]'
 ```
 
 ### Alerts
 
 ```bash
+# Action group (email + webhook) - create it first, the alerts below need its id
+ACTION_GROUP_ID=$(az monitor action-group create \
+  --name           ag-platform-alerts \
+  --resource-group rg-monitoring \
+  --short-name     platform \
+  --action email   oncall    oncall@example.com \
+  --action webhook pagerduty https://events.pagerduty.com/integration/abc123/enqueue \
+  --query id -o tsv)
+
 # Metric alert - CPU > 85% for 5 min
 az monitor metrics alert create \
   --name              cpu-alert \
@@ -983,14 +1061,6 @@ az monitor metrics alert create \
   --action            "$ACTION_GROUP_ID" \
   --severity          2 \
   --description       "VM CPU over 85%"
-
-# Action group (email + webhook)
-az monitor action-group create \
-  --name           ag-platform-alerts \
-  --resource-group rg-monitoring \
-  --short-name     platform \
-  --action email   oncall    oncall@example.com \
-  --action webhook pagerduty https://events.pagerduty.com/integration/abc123/enqueue
 
 # Log alert (KQL-based) - --condition names a placeholder that --condition-query defines
 az monitor scheduled-query create \
@@ -1021,11 +1091,11 @@ az monitor app-insights workbook list --resource-group rg-monitoring --category 
 
 # Export dashboard definition (az portal is not a built-in command - use az rest)
 az rest --method GET \
-  --url "https://management.azure.com/subscriptions/$SUB/resourceGroups/rg-monitoring/providers/Microsoft.Portal/dashboards/MyDashboard?api-version=2020-09-01-preview" \
+  --url "https://management.azure.com/subscriptions/$SUB/resourceGroups/rg-monitoring/providers/Microsoft.Portal/dashboards/MyDashboard?api-version=2025-04-01-preview" \
   -o json > dashboard.json
 ```
 
-> **See also:** [KQL](/docs/cheatsheets/kql-cheatsheet) - query language for Log Analytics, Sentinel, and Defender. Covers fundamentals, threat hunting queries, and Sentinel analytic rule patterns.
+> **See also:** [KQL](/docs/cheatsheets/kql-cheatsheet) - query basics, threat hunting queries and Sentinel analytic rules.
 
 ---
 
@@ -1034,8 +1104,8 @@ az rest --method GET \
 ### Policy definitions and assignments
 
 ```bash
-# List built-in policies
-az policy definition list --query "[?policyType=='BuiltIn'].{Name:displayName, Id:name}" -o table | grep -i tag
+# List built-in policies with "tag" in the name (contains is case-sensitive)
+az policy definition list --query "[?policyType=='BuiltIn' && contains(displayName, 'tag')].{Name:displayName, Id:name}" -o table
 
 # Assign built-in policy (require tag)
 az policy assignment create \
@@ -1103,14 +1173,17 @@ function Get-AllPolicyAssignments {
     $subs = Get-AzSubscription -TenantId $TenantId
 
     $mgAssignments = foreach ($mg in $mgs) {
+        # Get-AzPolicyAssignment also returns assignments inherited from parent scopes
         Get-AzPolicyAssignment -Scope $mg.Id -WarningAction SilentlyContinue |
-            Select-Object @{ N='Scope'; E={ $mg.DisplayName } }, Name, DisplayName
+            Where-Object Scope -eq $mg.Id |
+            Select-Object @{ N='ManagementGroup'; E={ $mg.DisplayName } }, Scope, Name, DisplayName
     }
 
     $subAssignments = foreach ($sub in $subs) {
         Set-AzContext -SubscriptionId $sub.Id | Out-Null
         Get-AzPolicyAssignment -Scope "/subscriptions/$($sub.Id)" -IncludeDescendent -WarningAction SilentlyContinue |
-            Select-Object @{ N='Scope'; E={ $sub.Name } }, Name, DisplayName
+            Where-Object Scope -like "/subscriptions/$($sub.Id)*" |
+            Select-Object @{ N='Subscription'; E={ $sub.Name } }, Scope, Name, DisplayName
     }
 
     [PSCustomObject]@{
@@ -1126,8 +1199,6 @@ $result.Subscriptions | Format-Table -AutoSize
 ---
 
 ## Bicep & ARM Deployments
-
-> 🛠️ Deeper reference - covers Bicep CLI, all deployment scopes (resource group, subscription, management group, tenant), what-if dry runs, deployment stacks, and a minimal Bicep starter. For quick deploys, jump to "Deployment patterns".
 
 ### Bicep CLI
 
@@ -1221,9 +1292,13 @@ az stack group create \
 # Show stack
 az stack group show -n stack-myapp-prod -g rg-myapp-prod-uksouth
 
-# Delete stack (and optionally managed resources)
+# Delete the stack and keep its resources
 az stack group delete -n stack-myapp-prod -g rg-myapp-prod-uksouth \
-  --action-on-unmanage deleteResources --yes
+  --action-on-unmanage detachAll
+
+# Delete the stack AND every resource it manages (deleteAll takes managed resource groups too)
+az stack group delete -n stack-myapp-prod -g rg-myapp-prod-uksouth \
+  --action-on-unmanage deleteResources
 ```
 
 ### Minimal Bicep starter
@@ -1272,11 +1347,11 @@ az pipelines list -o table
 az pipelines run --name "MyPipeline" --branch main --variables myVar=value
 az pipelines show --name "MyPipeline" --open
 
-# Pipeline variables
+# Secret pipeline variable - no --value: it is read from AZURE_DEVOPS_EXT_PIPELINE_VAR_<name>, or prompted for
+export AZURE_DEVOPS_EXT_PIPELINE_VAR_API_KEY="$SECRET"
 az pipelines variable create \
   --pipeline-name "MyPipeline" \
-  --name           ARM_CLIENT_SECRET \
-  --value          "$SECRET" \
+  --name           API_KEY \
   --secret         true
 
 # Environments have no dedicated az command - call the REST API
@@ -1299,7 +1374,7 @@ az repos pr create \
 
 # Work items
 az boards work-item create --title "Fix the thing" --type Bug --assigned-to "user@example.com"
-az boards work-item update --id 1234 --state "In Progress"
+az boards work-item update --id 1234 --state "Active"   # Agile and CMMI; a Scrum bug uses "Committed"
 ```
 
 ---
@@ -1308,10 +1383,19 @@ az boards work-item update --id 1234 --state "In Progress"
 
 ```bash
 # Cost by service (last 30 days)
-az consumption usage list \
-  --start-date "$(date -d '-30 days' '+%Y-%m-%d')" \
-  --end-date   "$(date '+%Y-%m-%d')" \
-  --query      '[].{Service:instanceName, Cost:pretaxCost, Currency:currency}' \
+az rest --method POST \
+  --url "https://management.azure.com/subscriptions/$SUB/providers/Microsoft.CostManagement/query?api-version=2026-06-01" \
+  --body '{
+    "type": "ActualCost",
+    "timeframe": "Custom",
+    "timePeriod": {"from": "'"$(date -d '-30 days' '+%Y-%m-%d')"'", "to": "'"$(date '+%Y-%m-%d')"'"},
+    "dataset": {
+      "granularity": "None",
+      "aggregation": {"totalCost": {"name": "PreTaxCost", "function": "Sum"}},
+      "grouping": [{"type": "Dimension", "name": "ServiceName"}]
+    }
+  }' \
+  --query 'properties.rows[*].{Service:[1], Cost:[0], Currency:[2]}' \
   -o table
 
 # Budgets
@@ -1323,11 +1407,16 @@ az consumption budget create \
   --start-date    "$(date '+%Y-%m-01')" \
   --end-date      "2027-12-31" \
   --category      Cost
-# Note: subscription scope (add --resource-group for an RG budget). This command has no alert flags -
-# add notification thresholds with `az consumption budget create-with-rg --notifications`, Bicep, or the portal
+# Note: subscription scope (add --resource-group for an RG budget). This command has no alert flags, so it notifies nobody -
+# add thresholds with `az consumption budget update --notifications` (`update-with-rg` for an RG budget), Bicep, or the portal
 
-# Rate card / pricing
+# Billing accounts you can access
 az billing account list -o table
+
+# Retail list prices (public API, no sign-in; filter values are case-sensitive)
+curl -sG https://prices.azure.com/api/retail/prices \
+  --data-urlencode "\$filter=armRegionName eq 'uksouth' and armSkuName eq 'Standard_D4s_v5' and priceType eq 'Consumption'" \
+  | jq -r '.Items[] | [.productName, .skuName, .retailPrice, .currencyCode] | @tsv'
 ```
 
 ---
@@ -1393,7 +1482,7 @@ az group list -o table   # confirm access
 # tenantId and (for WIF) idToken to the script.
 ```
 
-### Useful aliases for $PROFILE / .bashrc
+### Useful aliases for .bashrc
 
 ```bash
 # Bash
@@ -1410,18 +1499,18 @@ alias aztoken='az account get-access-token --query accessToken -o tsv'
 
 ## Anti-patterns
 
-- ⚠️ **Client secrets for CI/CD pipelines** - when OIDC federation or managed identity is available, prefer those instead. Client secrets have expiry dates, get stored in pipeline variables, and create rotation burden. Use `az ad app federated-credential create` instead.
+- ⚠️ **Client secrets for CI/CD pipelines** - they expire, sit in pipeline variables and have to be rotated. Use OIDC federation (`az ad app federated-credential create`) or a managed identity where you can.
 
-- 🚨 **`az aks get-credentials --admin` in automated pipelines** - admin kubeconfig bypasses all Kubernetes RBAC and is a break-glass credential. Use workload identity or Entra ID RBAC integration for normal operations.
+- 🚨 **`az aks get-credentials --admin` in automated pipelines** - the admin kubeconfig is cluster admin with no Entra ID sign-in. Keep it for break-glass. Use workload identity or Entra ID RBAC for normal operations.
 
-- ⚠️ **`az ad sp create-for-rbac --role Contributor --scopes /subscriptions/...`** - copy-pasted from old examples, it grants far more than most workloads need. The command assigns no role by default; pass the narrowest role and scope explicitly.
+- ⚠️ **`az ad sp create-for-rbac --role Contributor --scopes /subscriptions/...`** - copied from old examples, and far more access than most workloads need. The command assigns no role by default, so pass the narrowest role and scope yourself.
 
-- 🚨 **Storing storage account keys in code or pipeline variables** - use managed identity with RBAC (`--auth-mode login`) or SAS tokens scoped to the minimum permissions and duration needed.
+- 🚨 **Storing storage account keys in code or pipeline variables** - use managed identity with RBAC (`--auth-mode login`), or SAS tokens with the fewest permissions and the shortest life that work.
 
-- ⚠️ **Key Vault access policies for new deployments** - the RBAC authorization model (`--enable-rbac-authorization`, now the CLI default) is the current standard and integrates with Entra ID role assignments rather than vault-local policies.
+- ⚠️ **Key Vault access policies for new deployments** - use the RBAC authorization model (`--enable-rbac-authorization`, now the CLI default). Access is then an ordinary Azure role assignment, and there is no separate policy list on each vault.
 
-- 🚨 **`az group delete` without double-checking the group name** - it deletes all resources inside with no undo. The `--yes --no-wait` flags suppress confirmation and return immediately.
+- 🚨 **`az group delete` without checking the group name twice** - it deletes everything inside with no undo. `--yes --no-wait` skips the confirmation and returns immediately.
 
-- ⚠️ **`az deployment group create` without `what-if` in production** - always run `az deployment group what-if` first to preview changes, especially for Bicep templates touching networking or IAM.
+- ⚠️ **`az deployment group create` without `what-if` in production** - run `az deployment group what-if` first, every time, and above all for templates that touch networking or IAM.
 
-- 🔬 **Parsing `az` output with `grep` or `cut`** - use `--query` (JMESPath) or pipe to `jq`. Text parsing breaks across CLI versions and output format changes.
+- 🔬 **Parsing `az` output with `grep` or `cut`** - use `--query` (JMESPath) or pipe to `jq`. Text parsing breaks when the CLI version or the output format changes.

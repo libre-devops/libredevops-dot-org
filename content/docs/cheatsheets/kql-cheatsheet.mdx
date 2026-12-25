@@ -1,13 +1,13 @@
 ---
 title: KQL / Microsoft Defender Cheatsheet
-description: KQL fundamentals plus threat hunting queries for Microsoft Defender XDR, Microsoft Sentinel, and Azure Data Explorer. Assumes Sentinel / Defender XDR (2024+).
+description: KQL fundamentals plus threat hunting queries for Microsoft Defender XDR, Microsoft Sentinel, and Azure Data Explorer.
 ---
 
 # KQL / Microsoft Defender Cheat Sheet
 
 Kusto Query Language (KQL) is used across Microsoft Sentinel, Defender XDR, Azure Monitor, and Azure Data Explorer (ADX). Queries pipe data through operators left-to-right - each `|` feeds the result of the previous step into the next.
 
-> **Versions:** Microsoft Sentinel (2024+) · Defender XDR · Azure Data Explorer · Azure Monitor Logs
+> **Versions:** Microsoft Sentinel · Defender XDR · Azure Data Explorer · Azure Monitor Logs
 >
 > **Last reviewed:** December 2026
 
@@ -89,7 +89,8 @@ DeviceProcessEvents
 ### Absolute time range
 
 ```kql
-| where TimeGenerated between (datetime(2024-06-01) .. datetime(2024-06-30))
+| where TimeGenerated >= datetime(2024-06-01) and TimeGenerated < datetime(2024-07-01)  // all of June
+// between (a .. b) includes both ends and a date on its own means 00:00, so ending on datetime(2024-06-30) drops 30 June
 ```
 
 ### Specific day
@@ -112,6 +113,7 @@ SecurityEvent
 
 ```kql
 SigninLogs
+| where ResultType != "0"  // 0 = success
 | summarize Failures = count() by bin(TimeGenerated, 1d), UserPrincipalName
 | render timechart
 ```
@@ -133,7 +135,7 @@ SigninLogs
 ### Case-insensitive matching
 
 ```kql
-| where tolower(FileName) == "powershell.exe"
+| where FileName =~ "powershell.exe"  // faster than tolower(FileName) == "powershell.exe"
 ```
 
 ### Regex match
@@ -162,21 +164,24 @@ SigninLogs
 
 ```kql
 DeviceProcessEvents
-| extend Domain = extract(@"([a-zA-Z0-9\-]+\.[a-zA-Z]{2,})", 1, ProcessCommandLine)
+| extend UrlHost = extract(@"(?i)https?://([a-z0-9.\-]+)", 1, ProcessCommandLine)
+| where isnotempty(UrlHost)
 ```
 
 ### Parse a structured string
 
 ```kql
-CommonSecurityLog
-| parse Message with * "src=" SrcIP " " * "dst=" DstIP " " *
+Syslog
+| where SyslogMessage has "Failed password"
+| parse SyslogMessage with * "Failed password for " User " from " SrcIP " port " SrcPort:int " " *
 ```
 
 ### Split a string into an array
 
 ```kql
 | extend Parts = split(ProcessCommandLine, " ")
-| extend FirstArg = tostring(Parts[0])
+| extend Program = tostring(Parts[0])
+// for real command lines use parse_command_line(ProcessCommandLine, "windows"), which respects quotes
 ```
 
 ### String length and manipulation
@@ -274,7 +279,7 @@ SecurityEvent
 | join kind=leftouter (
     SecurityEvent
     | where EventID == 4624
-    | project SuccessAccount = Account, SuccessTime = TimeGenerated
+    | summarize LastSuccess = max(TimeGenerated) by Account
   ) on Account
 ```
 
@@ -312,6 +317,7 @@ let Threshold = 10;
 let LookbackPeriod = 7d;
 SigninLogs
 | where TimeGenerated > ago(LookbackPeriod)
+| where ResultType != "0"  // 0 = success
 | summarize Failures = count() by UserPrincipalName
 | where Failures > Threshold
 ```
@@ -328,7 +334,7 @@ let SuccessLogins =
     | where EventID == 4624
     | summarize SuccessCount = count() by Account, IpAddress;
 FailedLogins
-| join kind=inner SuccessLogins on Account
+| join kind=inner SuccessLogins on Account, IpAddress
 | where FailCount > 10 and SuccessCount > 0
 ```
 
@@ -355,13 +361,14 @@ GetFailedLogons(1d, 20)
 | `Syslog` | Linux via AMA (MMA is retired) | Linux syslog and auth.log entries |
 | `SigninLogs` | Entra ID | Interactive user sign-ins |
 | `AADNonInteractiveUserSignInLogs` | Entra ID | Non-interactive sign-ins (OAuth tokens, legacy auth) |
-| `AADServicePrincipalSignInLogs` | Entra ID | Service principal and managed identity sign-ins |
+| `AADServicePrincipalSignInLogs` | Entra ID | Service principal (app) sign-ins |
+| `AADManagedIdentitySignInLogs` | Entra ID | Managed identity sign-ins |
 | `AuditLogs` | Entra ID | Directory change events (user/group/role/app changes) |
 | `DeviceProcessEvents` | Defender for Endpoint | Process creation events on enrolled devices |
-| `DeviceNetworkEvents` | Defender for Endpoint | Network connections initiated by enrolled devices |
+| `DeviceNetworkEvents` | Defender for Endpoint | Outbound and inbound connections and listening ports on enrolled devices |
 | `DeviceFileEvents` | Defender for Endpoint | File creation, modification, deletion on enrolled devices |
-| `DeviceLogonEvents` | Defender for Endpoint | Logon/logoff events on enrolled devices |
-| `DeviceRegistryEvents` | Defender for Endpoint | Registry key read/write/delete events |
+| `DeviceLogonEvents` | Defender for Endpoint | Sign-ins and other authentication events on enrolled devices |
+| `DeviceRegistryEvents` | Defender for Endpoint | Registry key and value creation, modification and deletion |
 | `DeviceEvents` | Defender for Endpoint | Generic device events (PowerShell, WMI, AMSI, etc.) |
 | `SecurityAlert` | All Defender products | All generated security alerts |
 | `SecurityIncident` | Microsoft Sentinel | Incidents (groups of correlated alerts) |
@@ -373,21 +380,23 @@ GetFailedLogons(1d, 20)
 | `EmailUrlInfo` | Defender for Office 365 | URLs found in emails |
 | `UrlClickEvents` | Defender for Office 365 | Safe Links clicks and verdicts |
 | `IdentityLogonEvents` | Defender for Identity / Defender for Cloud Apps | On-prem AD authentication events, plus Entra ID interactive and legacy-protocol sign-ins seen by Defender for Cloud Apps |
-| `IdentityQueryEvents` | Defender for Identity | LDAP/Kerberos/SAMR queries against AD |
+| `IdentityQueryEvents` | Defender for Identity | LDAP, SAMR and DNS queries against AD |
 | `IdentityDirectoryEvents` | Defender for Identity | AD object changes (groups, GPOs, accounts) |
 | `BehaviorAnalytics` | Sentinel UEBA | User and entity anomaly scores |
 | `ThreatIntelIndicators` | Threat Intelligence | STIX indicators (IPs, domains, hashes, URLs) - replaced `ThreatIntelligenceIndicator`, which stopped receiving data after July 2025 |
 | `CommonSecurityLog` | CEF via AMA | Third-party firewall/IDS/proxy logs in CEF format |
 | `AzureActivity` | Azure Resource Manager | Control-plane audit log - all ARM operations (create, delete, role assignments, policy changes) |
-| `AzureDiagnostics` | Azure resources | Diagnostic logs from Azure services (Key Vault access, NSG flow logs, SQL audit, App Service, etc.) |
-| `AzureMetrics` | Azure Monitor | Resource metrics (CPU, memory, request counts, latency) at configurable granularity |
+| `AzureDiagnostics` | Azure resources | Resource logs from services in Azure diagnostics mode (Key Vault access, NSG event and rule counter logs, SQL audit, etc.). NSG and VNet flow logs go to a storage account, and App Service logs to the `AppService*` tables |
+| `AzureMetrics` | Azure Monitor | Platform metrics (CPU, memory, request counts, latency) exported with a diagnostic setting, normally at one-minute grain |
 | `StorageBlobLogs` | Azure Storage | Blob read/write/delete operations - useful for data-exfiltration hunting |
 
 > **`Timestamp` vs `TimeGenerated`:** Defender XDR tables (`Device*`, `Email*`, `Identity*`, `Alert*`, `CloudAppEvents`) are keyed on `Timestamp`, the time the event happened. Sentinel / Log Analytics tables use `TimeGenerated`, and Defender tables streamed into Sentinel carry both - but `TimeGenerated` is reset to ingestion time when an event arrives more than 48 hours late, so project `Timestamp` when you need the real event time. Most queries below filter on `TimeGenerated` so they run unchanged in Sentinel; if `TimeGenerated` does not resolve in Defender XDR advanced hunting, filter on `Timestamp` instead.
 >
-> **Full list:** [Defender XDR & Sentinel Tables](/docs/documents/defender-xdr-sentinel-tables) covers 160+ tables with how each one is populated, the licence behind it and its Sentinel ingestion cost.
+> **Workspace tables:** `SigninLogs`, `AuditLogs`, `SecurityEvent`, `CommonSecurityLog`, `ThreatIntelIndicators` and the other Sentinel / Log Analytics tables only resolve in advanced hunting once a Sentinel workspace is connected to the Defender portal. Without one, use `EntraIdSignInEvents` for sign-ins: it needs Entra ID P2 and its columns have different names (`AccountUpn`, `ErrorCode`, `Application`).
 >
-> **See also:** [Azure - Azure Monitor & Log Analytics](/docs/cheatsheets/azure-cheatsheet) for workspace setup, diagnostic settings, and Log Analytics CLI commands. [PowerShell - Microsoft Sentinel](/docs/cheatsheets/powershell-cheatsheet) for watchlist and automation rule management.
+> **Full list:** [Defender XDR & Sentinel Tables](/docs/documents/defender-xdr-sentinel-tables) covers 370+ tables with how each one is populated, the licence behind it and its Sentinel ingestion cost.
+>
+> **See also:** [Azure - Azure Monitor & Log Analytics](/docs/cheatsheets/azure-cheatsheet#azure-monitor--log-analytics) for running KQL from the CLI, diagnostic settings and alerts. [PowerShell - Microsoft Sentinel](/docs/cheatsheets/powershell-cheatsheet#microsoft-sentinel) for watchlist export and bulk updates.
 
 ---
 
@@ -434,7 +443,8 @@ DeviceProcessEvents
 DeviceProcessEvents
 | where TimeGenerated > ago(7d)
 | where ProcessCommandLine matches regex @"[A-Za-z0-9+/]{100,}={0,2}"
-| extend DecodedAttempt = base64_decode_tostring(extract(@"([A-Za-z0-9+/]{100,}={0,2})", 1, ProcessCommandLine))
+// PowerShell -EncodedCommand is UTF-16LE, so strip the NULs after decoding
+| extend DecodedAttempt = replace_regex(base64_decode_tostring(extract(@"([A-Za-z0-9+/]{100,}={0,2})", 1, ProcessCommandLine)), @"\x00", "")
 | project Timestamp, DeviceName, FileName, ProcessCommandLine, DecodedAttempt
 ```
 
@@ -452,9 +462,9 @@ DeviceEvents
 ```kql
 DeviceEvents
 | where TimeGenerated > ago(1d)
-| where ActionType == "CreateRemoteThreadApiCall"
+| where ActionType in ("OpenProcessApiCall", "CreateRemoteThreadApiCall")  // handle opened to LSASS, or a thread injected into it
 | where FileName =~ "lsass.exe"
-| project Timestamp, DeviceName, InitiatingProcessFileName, InitiatingProcessCommandLine
+| project Timestamp, DeviceName, ActionType, InitiatingProcessFileName, InitiatingProcessCommandLine
 ```
 
 > **See also:** [Security](/docs/cheatsheets/security-cheatsheet) - nmap, netcat, and post-exploitation reference for host-level investigation once a suspicious process is identified.
@@ -468,6 +478,7 @@ DeviceEvents
 ```kql
 DeviceNetworkEvents
 | where TimeGenerated > ago(1d)
+| where ActionType in ("ConnectionSuccess", "ConnectionFailed", "ConnectionRequest")  // outbound only: on inbound rows RemotePort is the caller's source port
 | where RemotePort !in (80, 443, 53, 22, 25, 587, 465, 8080, 8443)
 | where RemoteIPType == "Public"
 | summarize Count = count() by DeviceName, RemoteIP, RemotePort, InitiatingProcessFileName
@@ -494,6 +505,7 @@ DeviceNetworkEvents
     StdDevInterval  = stdev(Interval / 1s)  // Interval / 1s turns the timespan into seconds (real)
   by DeviceName, RemoteIP, RemotePort
 | where ConnectionCount > 20
+| where AvgInterval > 1m      // drops bursts, which also have a tiny deviation
 | where StdDevInterval < 30  // very regular = suspicious (threshold in seconds)
 ```
 
@@ -504,7 +516,7 @@ DeviceNetworkEvents
 CommonSecurityLog
 | where TimeGenerated > ago(1d)
 | where DestinationPort == 443
-| where not(ipv4_is_private(DestinationIP))
+| where not(coalesce(ipv4_is_private(DestinationIP), false))  // coalesce keeps IPv6 rows
 | summarize
     BytesSent     = sum(SentBytes),
     BytesReceived = sum(ReceivedBytes),
@@ -533,7 +545,8 @@ let TIIps =
     ThreatIntelIndicators
     | where TimeGenerated > ago(14d)
     | where ObservableKey == "ipv4-addr:value"
-    | where IsActive and not(IsDeleted) and not(Revoked) and ValidUntil > now()
+    | summarize arg_max(TimeGenerated, *) by Id, ObservableValue  // newest version of each indicator, then filter
+    | where IsActive and not(IsDeleted) and not(Revoked) and (isnull(ValidUntil) or ValidUntil > now())
     | summarize Confidence = max(Confidence) by RemoteIP = ObservableValue;
 DeviceNetworkEvents
 | where Timestamp > ago(1d)
@@ -550,11 +563,10 @@ DeviceNetworkEvents
 ```kql
 SigninLogs
 | where TimeGenerated > ago(1d)
-| where ResultType != "0"  // 0 = success
+| where ResultType in ("50126", "50053", "50055")  // wrong password, account locked, expired password
 | summarize
     Failures    = count(),
-    UniqueUsers = dcount(UserPrincipalName),
-    UniqueIPs   = dcount(IPAddress)
+    UniqueUsers = dcount(UserPrincipalName)
   by IPAddress, AppDisplayName
 | where Failures > 50
 | sort by Failures desc
@@ -565,7 +577,7 @@ SigninLogs
 ```kql
 SigninLogs
 | where TimeGenerated > ago(1d)
-| where ResultType != "0"
+| where ResultType in ("50126", "50053", "50055")  // wrong password, account locked, expired password
 | summarize
     FailedUsers    = dcount(UserPrincipalName),
     TotalAttempts  = count()
@@ -573,12 +585,12 @@ SigninLogs
 | where FailedUsers > 20 and TotalAttempts < FailedUsers * 3
 ```
 
-### Impossible travel - same user, two locations within short window
+### Sign-ins from more than one country in a day (starting point for impossible travel)
 
 ```kql
 SigninLogs
 | where TimeGenerated > ago(1d)
-| where ResultType == "0"
+| where ResultType == "0"  // 0 = success
 | summarize
     Locations = make_set(Location),
     IPs       = make_set(IPAddress),
@@ -593,7 +605,7 @@ SigninLogs
 SigninLogs
 | where TimeGenerated > ago(1h)
 | where AuthenticationRequirement == "multiFactorAuthentication"
-| where ResultType in ("50074", "50076", "500121")  // 50074/50076 MFA required but not completed; 500121 MFA denied or timed out
+| where ResultType == "500121"  // MFA prompt denied or timed out; Status.additionalDetails says which
 | summarize MFADenials = count() by UserPrincipalName, IPAddress
 | where MFADenials > 10
 ```
@@ -601,10 +613,11 @@ SigninLogs
 ### Legacy authentication protocols (no MFA support)
 
 ```kql
-SigninLogs
+// both sign-in tables; isfuzzy=true skips one the workspace does not have
+union isfuzzy=true SigninLogs, AADNonInteractiveUserSignInLogs
 | where TimeGenerated > ago(7d)
-| where ClientAppUsed in ("Exchange ActiveSync", "IMAP4", "POP3", "Authenticated SMTP", "Other clients")
-| summarize Count = count() by UserPrincipalName, ClientAppUsed, IPAddress
+| where isnotempty(ClientAppUsed) and ClientAppUsed !in ("Browser", "Mobile Apps and Desktop clients")  // the two modern values; anything else is legacy
+| summarize Count = count() by UserPrincipalName, ClientAppUsed, IPAddress, Type
 | sort by Count desc
 ```
 
@@ -625,9 +638,9 @@ SecurityEvent
 AuditLogs
 | where TimeGenerated > ago(7d)
 | where OperationName == "Add user"
-| extend Hour = hourofday(TimeGenerated)
-| where Hour !between (8 .. 18)
-| project TimeGenerated, InitiatedBy, TargetResources
+| extend LocalTime = datetime_utc_to_local(TimeGenerated, "Europe/London")  // TimeGenerated is UTC
+| where hourofday(LocalTime) !between (8 .. 17)  // keeps 18:00 to 07:59
+| project TimeGenerated, LocalTime, InitiatedBy, TargetResources
 ```
 
 ### Admin role assignments
@@ -636,13 +649,16 @@ AuditLogs
 AuditLogs
 | where TimeGenerated > ago(7d)
 | where OperationName in ("Add member to role", "Add eligible member to role")
-| extend Actor  = tostring(InitiatedBy.user.userPrincipalName)
-| extend Target = tostring(TargetResources[0].displayName)
-| extend Role   = tostring(TargetResources[0].modifiedProperties[0].newValue)
-| project TimeGenerated, Actor, Target, Role
+| mv-expand TargetResource = TargetResources
+| mv-expand Property = TargetResource.modifiedProperties
+| where Property.displayName =~ "Role.DisplayName"
+| extend Actor  = coalesce(tostring(InitiatedBy.user.userPrincipalName), tostring(InitiatedBy.app.displayName))  // MS-PIM for a PIM activation
+| extend Target = coalesce(tostring(TargetResource.userPrincipalName), tostring(TargetResource.displayName))
+| extend Role   = trim('"', tostring(Property.newValue))
+| project TimeGenerated, OperationName, Actor, Target, Role
 ```
 
-> **See also:** [Azure - Entra ID](/docs/cheatsheets/azure-cheatsheet) for managing users, roles, and Conditional Access policies. [PowerShell - Microsoft Sentinel](/docs/cheatsheets/powershell-cheatsheet) for bulk watchlist operations and incident automation.
+> **See also:** [Azure - Entra ID](/docs/cheatsheets/azure-cheatsheet#microsoft-entra-id) for service principals, managed identities, users and groups. [PowerShell - Microsoft Sentinel](/docs/cheatsheets/powershell-cheatsheet#microsoft-sentinel) for bulk watchlist operations.
 
 ---
 
@@ -653,7 +669,7 @@ AuditLogs
 ```kql
 EmailEvents
 | where TimeGenerated > ago(7d)
-| where ThreatTypes has_any ("Malware", "Phish", "High confidence phish")
+| where ThreatTypes has_any ("Malware", "Phish")  // High or Low phish confidence is in ConfidenceLevel
 | where DeliveryAction == "Delivered"
 | project Timestamp, SenderFromAddress, RecipientEmailAddress, Subject, ThreatTypes, UrlCount, AttachmentCount
 ```
@@ -663,7 +679,7 @@ EmailEvents
 ```kql
 UrlClickEvents
 | where TimeGenerated > ago(7d)
-| where ActionType == "ClickAllowed"
+| where ActionType == "ClickAllowed" or IsClickedThrough  // or chose Continue anyway on the warning page
 | where ThreatTypes has "Phish"
 | project Timestamp, AccountUpn, Url, IsClickedThrough, IPAddress
 ```
@@ -684,7 +700,7 @@ EmailAttachmentInfo
 ```kql
 EmailEvents
 | where TimeGenerated > ago(1d)
-| where SenderFromDomain !endswith "yourdomain.com"
+| where EmailDirection in ("Outbound", "Intra-org")  // sent by your own accounts
 | summarize Count = count() by SenderFromAddress, SenderFromDomain
 | where Count > 100
 | sort by Count desc
@@ -699,7 +715,7 @@ EmailEvents
 ```kql
 AzureActivity
 | where TimeGenerated > ago(1d)
-| where ActivityStatusValue == "Success"
+| where ActivityStatusValue in~ ("Success", "Succeeded")  // both spellings are documented
 | where OperationNameValue has_any ("delete", "deallocate", "stop")
 | summarize
     OperationCount = count(),
@@ -715,8 +731,12 @@ AzureActivity
 AzureActivity
 | where TimeGenerated > ago(7d)
 | where OperationNameValue =~ "Microsoft.Authorization/roleAssignments/write"
-| where ActivityStatusValue == "Success"
 | extend Props = todynamic(Properties)
+// Start record has the request body, a later one has the outcome
+| summarize arg_min(TimeGenerated, Caller, CallerIpAddress, ResourceGroup, SubscriptionId, Props),
+            Succeeded = countif(ActivityStatusValue in~ ("Success", "Succeeded"))
+  by CorrelationId, Assignment = tolower(_ResourceId)
+| where Succeeded > 0
 | project TimeGenerated, Caller, CallerIpAddress, ResourceGroup, SubscriptionId,
           RequestBody = tostring(Props.requestbody)  // JSON holding RoleDefinitionId, PrincipalId and Scope
 ```
@@ -731,7 +751,7 @@ AzureActivity
     "Microsoft.Authorization/policyAssignments",
     "Microsoft.Network/networkSecurityGroups"
   )
-| where ActivityStatusValue == "Success"
+| where ActivityStatusValue in~ ("Success", "Succeeded")
 | project TimeGenerated, Caller, CallerIpAddress, OperationNameValue, ResourceGroup
 | sort by TimeGenerated desc
 ```
@@ -741,7 +761,7 @@ AzureActivity
 ```kql
 AzureActivity
 | where TimeGenerated > ago(1d)
-| where ActivityStatusValue == "Failure"  // pairs with "Success"; "Failed" was the legacy ActivityStatus value
+| where ActivityStatusValue in~ ("Failure", "Failed")  // both spellings are documented
 | summarize
     FailureCount = count(),
     Operations   = make_set(OperationNameValue, 10)
@@ -753,16 +773,26 @@ AzureActivity
 ### Key Vault secret access audit
 
 ```kql
+// Vaults with a resource-specific diagnostic setting log to AZKVAuditLogs: use the second query
 AzureDiagnostics
 | where TimeGenerated > ago(1d)
 | where ResourceType == "VAULTS"
 | where OperationName in ("SecretGet", "SecretList", "KeyGet", "KeyDecrypt")
 | where ResultType == "Success"
 | project TimeGenerated,
-          Identity   = identity_claim_oid_g,
+          // The caller's object ID is in one of these two columns
+          Identity   = coalesce(tostring(column_ifexists("identity_claim_oid_g", "")),
+                                tostring(column_ifexists("identity_claim_http_schemas_microsoft_com_identity_claims_objectidentifier_g", ""))),
           Operation  = OperationName,
           SecretId   = id_s,
           CallerIP   = CallerIPAddress
+| sort by TimeGenerated desc
+
+AZKVAuditLogs
+| where TimeGenerated > ago(1d)
+| where OperationName in ("SecretGet", "SecretList", "KeyGet", "KeyDecrypt")
+| where ResultType == "Success"
+| project TimeGenerated, Identity, Operation = OperationName, SecretId = Id, CallerIP = CallerIpAddress
 | sort by TimeGenerated desc
 ```
 
@@ -771,7 +801,7 @@ AzureDiagnostics
 ```kql
 AzureActivity
 | where TimeGenerated > ago(30d)
-| where ActivityStatusValue == "Success"
+| where ActivityStatusValue in~ ("Success", "Succeeded")
 | summarize
     FirstSeen = min(TimeGenerated),
     LastSeen  = max(TimeGenerated),
@@ -790,10 +820,13 @@ AzureActivity
 ### All active incidents by severity
 
 ```kql
+// Every update adds a row, so keep the latest one per incident before filtering.
+// An open incident with no update in the window is missed: widen it to reach older ones
 SecurityIncident
 | where TimeGenerated > ago(7d)
+| summarize arg_max(TimeGenerated, *) by IncidentNumber
 | where Status != "Closed"
-| summarize Count = count() by Severity, Classification
+| summarize Count = count() by Severity
 | sort by Count desc
 ```
 
@@ -802,6 +835,7 @@ SecurityIncident
 ```kql
 SecurityIncident
 | where TimeGenerated > ago(30d)
+| summarize arg_max(TimeGenerated, *) by IncidentNumber
 | extend AlertCount = array_length(AlertIds)
 | sort by AlertCount desc
 | project TimeGenerated, Title, Severity, Status, AlertCount, Owner
@@ -813,6 +847,7 @@ SecurityIncident
 ```kql
 SecurityIncident
 | where TimeGenerated > ago(7d)
+| summarize arg_max(TimeGenerated, *) by IncidentNumber
 | where Status == "New"
 | where Severity in ("High", "Medium")
 | where isnull(Owner) or isempty(tostring(Owner.assignedTo))
@@ -828,7 +863,7 @@ SecurityAlert
 | mv-expand Entity = Entities
 | where Entity.Type == "host"
 | where tolower(tostring(Entity.HostName)) contains "device-name-here"
-| project TimeGenerated, AlertName, Severity, Description
+| project TimeGenerated, AlertName, AlertSeverity, Description
 ```
 
 ### Alert volume trend by provider
@@ -863,6 +898,8 @@ AlertEvidence
 
 ```kql
 SecurityIncident
+| where TimeGenerated > ago(7d)
+| summarize arg_max(TimeGenerated, *) by IncidentNumber
 | mv-expand AlertIds
 | extend AlertId = tostring(AlertIds)
 | join kind=inner SecurityAlert on $left.AlertId == $right.SystemAlertId
@@ -891,8 +928,9 @@ SigninLogs
 ### `parse_url` - extract parts of a URL
 
 ```kql
-DeviceNetworkEvents
-| extend Parsed   = parse_url(RemoteUrl)
+// parse_url needs an absolute URL with its scheme. DeviceNetworkEvents.RemoteUrl can be a bare host name
+UrlClickEvents
+| extend Parsed   = parse_url(Url)
 | extend Hostname = tostring(Parsed.Host)
 | extend Path     = tostring(Parsed.Path)
 | extend Scheme   = tostring(Parsed.Scheme)
@@ -902,7 +940,7 @@ DeviceNetworkEvents
 
 ```kql
 DeviceNetworkEvents
-| where not(ipv4_is_private(RemoteIP))
+| where not(ipv4_is_private(RemoteIP))  // returns null for IPv6, so IPv6 rows are dropped: use RemoteIPType == "Public" to keep them
 | where RemoteIP != "127.0.0.1"
 ```
 
@@ -939,20 +977,20 @@ DeviceNetworkEvents
 ### Cross-workspace queries (Sentinel multi-workspace)
 
 ```kql
-// Query a named workspace by resource ID or alias
-workspace("secondary-workspace").SecurityEvent
+// Identify the workspace by its GUID or full Azure resource ID. Names are slower and can fail
+workspace("00000000-0000-0000-0000-000000000001").SecurityEvent
 | where TimeGenerated > ago(1h)
 | where EventID == 4625
 
 // Union across multiple workspaces (multi-tenant / MSSPs)
 union
-    workspace("workspace-emea").SigninLogs,
-    workspace("workspace-apac").SigninLogs
+    workspace("00000000-0000-0000-0000-000000000001").SigninLogs,
+    workspace("00000000-0000-0000-0000-000000000002").SigninLogs
 | where TimeGenerated > ago(1h)
 | summarize Failures = countif(ResultType != "0") by UserPrincipalName
 
-// Cross-cluster query (ADX)
-cluster("mycluster.westeurope").database("mydb").MyTable
+// Azure Data Explorer table from a Log Analytics or Sentinel query. Inside ADX, use cluster("...").database("...")
+adx("https://mycluster.westeurope.kusto.windows.net/mydb").MyTable
 | take 10
 ```
 
@@ -1002,7 +1040,7 @@ DeviceNetworkEvents
 
 ## Operational Monitoring
 
-KQL is not only for threat hunting - the same engine backs Azure Monitor, so it is how you answer "is the host up?", "did anything go down?", and "are requests healthy?". These run over the platform tables: `Heartbeat` and `Perf` (VMs via the Azure Monitor Agent), `Event`/`Syslog` (OS logs), and `AppRequests`/`AppExceptions`/`AppDependencies` (Application Insights).
+Azure Monitor uses KQL too, so the same language answers "is the host up?" and "are requests healthy?". These queries read the platform tables: `Heartbeat` and `Perf` (VMs via the Azure Monitor Agent), `Event`/`Syslog` (OS logs), and `AppRequests`/`AppExceptions`/`AppDependencies` (Application Insights).
 
 ### Hosts that stopped reporting (down / disconnected)
 
@@ -1049,7 +1087,7 @@ Heartbeat
 ```kql
 Perf
 | where TimeGenerated > ago(1h)
-| where ObjectName == "Processor" and CounterName == "% Processor Time"
+| where ObjectName in ("Processor", "Processor Information") and CounterName == "% Processor Time"
 | where InstanceName == "_Total"
 | summarize AvgCpu = avg(CounterValue), MaxCpu = max(CounterValue) by Computer
 | where AvgCpu > 80
@@ -1061,8 +1099,9 @@ Perf
 ```kql
 Perf
 | where TimeGenerated > ago(1h)
-| where CounterName == "Available MBytes"
-| summarize MinFreeMB = min(CounterValue) by Computer
+| where CounterName in ("Available Bytes", "Available MBytes", "Available MBytes Memory")  // two Windows names, then the Linux one
+| extend FreeMB = iff(CounterName == "Available Bytes", CounterValue / 1048576, CounterValue)
+| summarize MinFreeMB = min(FreeMB) by Computer
 | where MinFreeMB < 512
 | sort by MinFreeMB asc
 ```
@@ -1072,7 +1111,8 @@ Perf
 ```kql
 Perf
 | where TimeGenerated > ago(30m)
-| where ObjectName == "LogicalDisk" and CounterName == "% Free Space"
+| where ObjectName in ("LogicalDisk", "Logical Disk") and CounterName == "% Free Space"  // Windows name, Linux name
+// if a Windows host sends only _Total, add \LogicalDisk(*)\% Free Space to its data collection rule
 | where InstanceName !in ("_Total", "HarddiskVolume1")
 | summarize FreePct = min(CounterValue) by Computer, InstanceName
 | where FreePct < 15
@@ -1112,7 +1152,7 @@ Event
 ```kql
 Syslog
 | where TimeGenerated > ago(1h)
-| where SeverityLevel in ("err", "crit", "alert", "emerg")
+| where SeverityLevel in ("err", "error", "crit", "alert", "emerg")
 | summarize Count = count(), Sample = take_any(SyslogMessage) by Computer, ProcessName, SeverityLevel
 | sort by Count desc
 ```
@@ -1120,9 +1160,10 @@ Syslog
 ### Failed requests by endpoint (Application Insights)
 
 ```kql
+// sum(ItemCount), not count(): with sampling on, one row can stand for many requests
 AppRequests
 | where TimeGenerated > ago(1h)
-| summarize Total = count(), Failed = countif(Success == false) by Name, AppRoleName
+| summarize Total = sum(ItemCount), Failed = sumif(ItemCount, Success == false) by Name, AppRoleName
 | extend FailureRate = round(100.0 * Failed / Total, 2)
 | where Failed > 0
 | sort by FailureRate desc
@@ -1137,7 +1178,7 @@ AppRequests
     p50 = percentile(DurationMs, 50),
     p95 = percentile(DurationMs, 95),
     p99 = percentile(DurationMs, 99),
-    Count = count()
+    Count = sum(ItemCount)
   by Name
 | sort by p95 desc
 ```
@@ -1147,7 +1188,7 @@ AppRequests
 ```kql
 AppRequests
 | where TimeGenerated > ago(6h)
-| summarize Requests = count() by bin(TimeGenerated, 5m), AppRoleName
+| summarize Requests = sum(ItemCount) by bin(TimeGenerated, 5m), AppRoleName
 | render timechart
 ```
 
@@ -1156,7 +1197,7 @@ AppRequests
 ```kql
 AppExceptions
 | where TimeGenerated > ago(24h)
-| summarize Count = count(), Users = dcount(UserId) by ProblemId, Type, OuterMessage
+| summarize Count = sum(ItemCount), Users = dcount(UserId) by ProblemId, ExceptionType, OuterMessage
 | sort by Count desc
 | take 20
 ```
@@ -1166,7 +1207,7 @@ AppExceptions
 ```kql
 AppDependencies
 | where TimeGenerated > ago(1h)
-| summarize Calls = count(), Failures = countif(Success == false),
+| summarize Calls = sum(ItemCount), Failures = sumif(ItemCount, Success == false),
             p95 = percentile(DurationMs, 95)
   by Target, DependencyType
 | extend FailureRate = round(100.0 * Failures / Calls, 2)
@@ -1179,13 +1220,13 @@ AppDependencies
 let slo = 99.9;
 AppRequests
 | where TimeGenerated > ago(30d)
-| summarize Total = count(), Good = countif(Success == true)
+| summarize Total = sum(ItemCount), Good = sumif(ItemCount, Success == true)
 | extend AchievedPct = round(100.0 * Good / Total, 3)
-| extend ErrorBudgetBurned = round((slo - AchievedPct) / (100 - slo) * 100, 1)
+| extend ErrorBudgetBurned = round((100 - AchievedPct) / (100 - slo) * 100, 1)
 | project AchievedPct, SloTarget = slo, ErrorBudgetBurnedPct = ErrorBudgetBurned
 ```
 
-### Ingestion volume and cost by table (data hygiene)
+### Billable ingestion volume by table (data hygiene)
 
 ```kql
 Usage
@@ -1195,13 +1236,13 @@ Usage
 | sort by BillableGB desc
 ```
 
-> **See also:** [Azure - Azure Monitor & Log Analytics](/docs/cheatsheets/azure-cheatsheet) for agent deployment, diagnostic settings, and alert-rule creation against these queries. [Defender XDR - Workbooks](/docs/cheatsheets/defender-xdr-cheatsheet) for turning them into dashboards.
+> **See also:** [Azure - Azure Monitor & Log Analytics](/docs/cheatsheets/azure-cheatsheet#azure-monitor--log-analytics) for diagnostic settings and alert-rule creation against these queries. [Defender XDR - Workbooks](/docs/cheatsheets/defender-xdr-cheatsheet#deploy-a-workbook-from-a-template-bicep) for turning them into dashboards.
 
 ---
 
-## Sentinel Analytic Rules
+## Sentinel Analytics Rules
 
-Analytic rules run as scheduled queries. These patterns produce low-noise, actionable alerts.
+These patterns are for [scheduled analytics rules](https://learn.microsoft.com/en-us/azure/sentinel/scheduled-rules-overview), which run a query at a set interval over a lookback period of up to 14 days.
 
 ### Rule query structure
 
@@ -1210,13 +1251,11 @@ Analytic rules run as scheduled queries. These patterns produce low-noise, actio
 let LookbackPeriod = 1h;
 let FailThreshold  = 10;
 let ExcludedAccounts = dynamic(["health-check", "monitoring-svc"]);
-
-// 2. Filter aggressively early - reduces cost and latency
+// 2. Filter early - the query reads less data and returns sooner
 SecurityEvent
 | where TimeGenerated > ago(LookbackPeriod)
 | where EventID == 4625
-| where TargetAccount !in (ExcludedAccounts)
-
+| where TargetUserName !in~ (ExcludedAccounts)  // TargetAccount is DOMAIN\user
 // 3. Aggregate to get an entity-level signal (not per-event noise)
 | summarize
     FailCount = count(),
@@ -1225,7 +1264,6 @@ SecurityEvent
     SourceIPs = make_set(IpAddress, 10)
   by TargetAccount, Computer
 | where FailCount > FailThreshold
-
 // 4. Project only the columns needed for entity mapping
 | project TargetAccount, Computer, FailCount, FirstSeen, LastSeen, SourceIPs
 ```
@@ -1233,13 +1271,13 @@ SecurityEvent
 ### Suppress known-good activity with a watchlist
 
 ```kql
-let TrustedIPs   = _GetWatchlist("TrustedRanges") | project SearchKey;
+let TrustedRanges = toscalar(_GetWatchlist("TrustedRanges") | summarize make_list(SearchKey));  // CIDR ranges
 let SvcAccounts  = _GetWatchlist("ServiceAccounts") | project SearchKey;
 DeviceNetworkEvents
 | where TimeGenerated > ago(1h)
 | where RemoteIPType == "Public"
-| where RemoteIP !in (TrustedIPs)
-| where InitiatingProcessAccountName !in (SvcAccounts)
+| where not(coalesce(ipv4_is_in_any_range(RemoteIP, TrustedRanges), false))  // coalesce keeps IPv6 rows
+| where InitiatingProcessAccountName !in~ (SvcAccounts)
 | where RemotePort !in (80, 443)
 ```
 
@@ -1250,7 +1288,8 @@ let TIIndicators =
     ThreatIntelIndicators
     | where TimeGenerated > ago(14d)
     | where ObservableKey == "ipv4-addr:value"
-    | where IsActive and not(IsDeleted) and not(Revoked) and ValidUntil > now()
+    | summarize arg_max(TimeGenerated, *) by Id, ObservableValue  // newest version of each indicator, then filter
+    | where IsActive and not(IsDeleted) and not(Revoked) and (isnull(ValidUntil) or ValidUntil > now())
     | where Confidence > 50
     | summarize by NetworkIP = ObservableValue;
 DeviceNetworkEvents
@@ -1277,15 +1316,15 @@ DeviceNetworkEvents
 | project Timestamp, DeviceName, RemoteIP, RemotePort, ReconCount
 ```
 
-> **See also:** [PowerShell - Microsoft Sentinel](/docs/cheatsheets/powershell-cheatsheet) for automation rules, watchlist management, and incident enrichment via the Sentinel REST API.
+> **See also:** [PowerShell - Microsoft Sentinel](/docs/cheatsheets/powershell-cheatsheet#microsoft-sentinel) for watchlist management via the Sentinel REST API.
 
 ---
 
 ## Anti-patterns
 
-- ⚠️ **No time filter on queries** - a query without `| where TimeGenerated > ago(...)` scans the entire table (potentially months of data), is extremely slow, and can exhaust query limits. Always scope the time range first.
-- 🔬 **`contains` over `has` for whole-word matches** - `contains` does a character-level substring scan; `has` uses the inverted index and is orders of magnitude faster for whole-token matching. Use `has` for single words and `has_any` for sets.
+- ⚠️ **No time filter on queries** - in Log Analytics in the Azure portal, a query without `| where TimeGenerated > ago(...)` runs over whatever the time picker is set to (Last 24 hours by default). Sent through the Log Analytics query API with no `timespan`, it runs against all available data, which can be months of it, and can be slow or hit the query limits. Always scope the time range first.
+- 🔬 **`contains` over `has` for whole-word matches** - `contains` scans every value for the substring; `has` looks up whole terms in the index and is much faster. Use `has` for single words and `has_any` for sets.
 - 🔬 **`take N` as a "sample"** - `take` returns arbitrary rows in no guaranteed order; it is not a random or representative sample. Use `sample N` for random sampling or `top N by` for intentional ranking.
-- 🚨 **String concatenation to build KQL** - building query strings by concatenating user input enables KQL injection. Use `declare query_parameters` with typed parameters for any dynamic values.
+- 🚨 **String concatenation to build KQL** - building query strings by concatenating user input enables KQL injection. In Azure Data Explorer, use `declare query_parameters` with typed parameters for any dynamic values. The Log Analytics query API and Graph `runHuntingQuery` have no field for parameter values, so validate each value against an allow list or a strict pattern before it goes into the query.
 - ⚠️ **Joining two large unfiltered tables** - joining unfiltered high-volume tables can produce enormous intermediate datasets and time out. Filter both sides with time and column predicates before the `join`.
-- 🔬 **`mv-expand` on a high-cardinality array without subsequent scoping** - `mv-expand` on a large array column multiplies row count dramatically. Always add a `where`, `take`, or `top` after `mv-expand` to bound the result set.
+- 🔬 **`mv-expand` on a high-cardinality array without subsequent scoping** - `mv-expand` on a large array column multiplies the row count. Always add a `where`, `take`, or `top` after `mv-expand` to bound the result set.
