@@ -18,6 +18,8 @@ export interface GraphData {
     permissions: [string, number, number, number, number?][];
     sets: Row[][];
     paths: Record<string, Record<string, number>>;
+    /** The parts of a path that have a capital, as Microsoft Graph writes them: the paths are all in lower case. */
+    names: string[];
 }
 export interface CommandData { commands: Record<string, string> }
 
@@ -104,6 +106,92 @@ export function findTemplate(index: Index, method: string, raw: string): Match {
         first ??= template;
     }
     return { path, template: first, methods: first ? Object.keys(index.data.paths[first.path]) : [] };
+}
+
+// ---- Searching for a call
+
+const DOES = new Map(([
+    [['GET'], 'get read list show view find see export check'],
+    [['POST'], 'create add new make send invite run start assign post'],
+    [['PATCH', 'PUT'], 'update change edit set modify write close disable enable block'],
+    [['DELETE'], 'delete remove revoke'],
+] satisfies [string[], string][]).flatMap(([methods, words]) => words.split(' ').map((word): [string, string[]] => [word, methods])));
+const FILLER = new Set(['a', 'an', 'the', 'of', 'for', 'to', 'in', 'on', 'from', 'by', 'all', 'my', 'and', 'with', 'into', 'their', 'its', 'graph', 'microsoft']);
+/** What people say, and what the path has. */
+const SAID = new Map(Object.entries({
+    mail: ['message'], email: ['message', 'mail'], mfa: ['authentication'], app: ['application'], spn: ['serviceprincipal'], licence: ['license'],
+    pim: ['rolemanagement', 'privilegedaccess'], intune: ['devicemanagement'], sharepoint: ['site'], onedrive: ['drive'], file: ['item'], guest: ['invitation'],
+    secret: ['password'], login: ['signin'], kql: ['huntingquery'], detection: ['detectionrule'], account: ['user'],
+}));
+const stem = (word: string) => word.replace(/ies$/, 'y').replace(/([^s])s$/, '$1');
+
+export interface Hit { method: string; path: string }
+interface Entry { path: string; shown: string; parts: { whole: string; words: string[] }[]; methods: { method: string; forms: number }[] }
+export type SearchIndex = Entry[];
+
+export function buildSearch({ paths, sets, names }: Pick<GraphData, 'paths' | 'sets' | 'names'>): SearchIndex {
+    const seen = new Set<string>();
+    const spelling = new Map(names.map((name) => [name.toLowerCase(), name]));
+    const forms = sets.map((rows) => rows.reduce((all, row) => all | row[1], 0));
+    return Object.entries(paths).flatMap(([path, methods]) => {
+        // As the box shows it: every key is {id}. Two paths can then look the same, and the box reads the first one.
+        const shown = split(path).map((s) => spelling.get(s) ?? s.replace(/\{[^}]*\}/g, '{id}'));
+        const text = `/${shown.join('/')}`;
+        // Another spelling of a path that is here already: root:/folder, a key in brackets, a longer list of arguments.
+        if (seen.has(text) || /:\/|'|\w\(\{id\}\)|,|\}\}|\/\w+=|\/\(/.test(text)) return [];
+        seen.add(text);
+        const parts = shown.filter((s) => !/[{$]/.test(s)).map((s) => ({
+            whole: s.toLowerCase(), words: s.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase().split(/[^a-z0-9]+/).filter((w) => w && !/^v\d$/.test(w)).map(stem),
+        }));
+        return [{ path, shown: text, parts, methods: Object.entries(methods).map(([method, set]) => ({ method, forms: forms[set] })) }];
+    });
+}
+
+/** The calls that do what the words say, best first: "read incidents", "reset password". */
+export function searchCalls(entries: SearchIndex, query: string, access: Access): Hit[] {
+    const words = query.slice(0, 200).toLowerCase().replace(/sign-?ins?\b/g, 'signin').split(/[^a-z0-9]+/).filter((w) => w && !FILLER.has(w)).slice(0, 8);
+    const stems = new Set(words.map(stem));
+    // "sharepoint sites" says one thing twice.
+    const asked = words.filter((w) => !SAID.get(stem(w))?.some((other) => stems.has(other)));
+    if (!asked.length) return [];
+    const scored: (Hit & { score: number })[] = [];
+    for (const { path, shown, parts, methods } of entries) {
+        if (access === 'application' && /^\/me(\/|$)/.test(path)) continue;
+        const used = new Set<string>();
+        const hit = new Set<number>();
+        let allowed = methods;
+        let score = 0;
+        const fits = asked.every((word) => {
+            const said = stem(word);
+            const does = DOES.get(word);
+            let best = 0;
+            let where = -1;
+            for (const [at, one] of [said, ...(SAID.get(said) ?? [])].entries()) {
+                for (const [i, { whole, words: own }] of parts.entries()) {
+                    const exact = own.includes(one) || stem(whole) === one;
+                    const value = exact ? (does ? 2 : 3) : does ? 0 : own.some((w) => one.length > 2 && w.startsWith(one)) ? 2 : one.length > 3 && whole.includes(one) ? 1.5 : 0;
+                    if (!value) continue;
+                    for (const w of own) if (w === one || w.startsWith(one) || one.includes(w)) used.add(`${i} ${w}`);
+                    // A part no other word has matched counts for more: "group members" is groups, then members.
+                    const worth = value + (does || hit.has(i) ? 0 : 0.8) - at * 0.5;
+                    if (worth > best) [best, where] = [worth, i];
+                }
+            }
+            if (!best && does) {
+                allowed = allowed.filter((m) => does.includes(m.method));
+                best = allowed.length ? 2 : 0;
+            } else if (best && !does) hit.add(where);
+            score += best;
+            return best > 0;
+        });
+        if (!fits) continue;
+        const last = parts.length - 1;
+        const left = parts.reduce((n, p, i) => n + p.words.filter((w) => !used.has(`${i} ${w}`)).length, 0);
+        // The end of a path says what it is about. A function's arguments, and an older version beside a _v2, come later.
+        score += (hit.has(last) ? 1.5 : [...used].some((w) => w.startsWith(`${last} `)) ? 1 : 0) - left * 0.6 - split(path).length * 0.1 - (path.includes('(') ? 1 : 0) + (/_v\d$/.test(path) ? 0.2 : 0) + (/^\/(users|rolemanagement\/directory)\//.test(path) ? 0.05 : 0);
+        for (const { method, forms } of allowed) scored.push({ method, path: shown, score: score + (method === 'GET' ? 0.3 : 0) - (forms & BIT[access] ? 0 : 2) });
+    }
+    return scored.sort((a, b) => b.score - a.score || a.path.length - b.path.length || (a.path < b.path ? -1 : 1)).map(({ method, path }) => ({ method, path }));
 }
 
 // ---- Reading calls out of pasted text
@@ -429,6 +517,12 @@ function changes(index: Index, method: string, template: Template): boolean {
     return Boolean(has(template.path) || has(`${template.path}/{id}`));
 }
 
+/**
+ * Its reference page marks Group-NestingSupport.ReadWrite.All as the least, which writes. Group.ReadBasic.All
+ * is on the same page and reads: https://learn.microsoft.com/en-us/graph/api/group-get#permissions
+ */
+const INSTEAD = new Map([['GET /groups/{id}', 'Group.ReadBasic.All']]);
+
 /** An unmatched path is shown so that it can be corrected, with anything that could be an id or a secret left out. */
 const safePath = (path: string) => `/${split(path).map((s) => (/^(?:microsoft\.graph\.\w+|\$?[a-z][a-z_-]{0,39}(?:_?v?\d)?:?)$/i.test(s) ? s : '{id}')).join('/')}`;
 
@@ -467,8 +561,9 @@ export function resolveCall(index: Index, call: FoundCall, access: Access, chose
     // Directory and Group permissions reach far more than one API, so they come after the others.
     const broad = ({ name }: Option) => Number(/^(Directory|Group)\./.test(name) && !/^\/(directory|groups)/i.test(path));
     const wrongKind = ({ name }: Option) => Number(change ? reads(name) : method === 'GET' ? !reads(name) : false);
+    const instead = ({ name }: Option) => Number(name === INSTEAD.get(`${method} ${template.path}`));
     const rank = (a: Option, b: Option) =>
-        needless(a) - needless(b) || Number(b.least) - Number(a.least) || wrongKind(a) - wrongKind(b) || broad(a) - broad(b) || a.level - b.level || Number(writes(a.name)) - Number(writes(b.name)) || a.name.localeCompare(b.name, 'en');
+        instead(b) - instead(a) || needless(a) - needless(b) || Number(b.least) - Number(a.least) || wrongKind(a) - wrongKind(b) || broad(a) - broad(b) || a.level - b.level || Number(writes(a.name)) - Number(writes(b.name)) || a.name.localeCompare(b.name, 'en');
     const options = all.sort(rank);
     let pick = options[0];
 

@@ -1,25 +1,24 @@
 'use client';
 
 import { Eraser } from 'lucide-react';
+import Link from 'next/link';
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 
-import { EmptyState, ToolActions } from '@/components/tools/tool-controls';
+import { EmptyState, ToolActions, ToolSearch } from '@/components/tools/tool-controls';
 import { ToolArea, ToolCode, ToolNote, ToolSelect } from '@/components/tools/tool-fields';
 import { ToolTable, type ToolColumn } from '@/components/tools/tool-table';
 import { useToolState } from '@/components/tools/use-tool-state';
 import {
-    azureCli, buildIndex, commandCall, MAX_CALLS, MAX_PASTE, moduleFor, narrower, permissionList, powerful, powershell, problem, readPaste, remarks, resolveCall, terraform,
-    type Access, type CallResult, type CommandData, type GraphData, type Identity,
+    azureCli, buildIndex, buildSearch, commandCall, MAX_CALLS, MAX_PASTE, moduleFor, narrower, permissionList, powerful, powershell, problem, readPaste, remarks, resolveCall, searchCalls, terraform,
+    type Access, type CallResult, type CommandData, type GraphData, type Hit, type Identity,
 } from '@/lib/graph-permission-finder';
 
-const EXAMPLE = `# Active incidents, the activity behind them, and the user affected
-$incidents = Invoke-MgGraphRequest -Uri "https://graph.microsoft.com/v1.0/security/incidents?\`$filter=status eq 'active'"
-
-Invoke-MgGraphRequest -Method POST -Uri "https://graph.microsoft.com/v1.0/security/runHuntingQuery" -Body $query
-Invoke-MgGraphRequest -Method PATCH -Uri "https://graph.microsoft.com/v1.0/security/incidents/$id" -Body $update
-
-Get-MgUser -UserId $userId
+const EXAMPLE = `GET /security/incidents
+PATCH /security/incidents/{id}
+POST /security/runHuntingQuery
 `;
+const ASK = ['read incidents', 'send mail', 'add member to group', 'sign-in logs'];
+const SHOWN = 6;
 
 // The pasted text is left out on purpose: it never goes in the link.
 const SPEC = { access: { default: 'application' }, identity: { default: 'existing' } };
@@ -40,6 +39,7 @@ interface Row { result: CallResult; other: CallResult; admin: boolean }
 export function GraphPermissionFinder() {
     const settings = useToolState(SPEC);
     const [text, setText] = useState(EXAMPLE);
+    const [query, setQuery] = useState('');
     const [chosen, setChosen] = useState<Record<string, string>>({});
     const [data, setData] = useState<GraphData>();
     const [commands, setCommands] = useState<CommandData>();
@@ -49,8 +49,8 @@ export function GraphPermissionFinder() {
     const identity: Identity = settings.state.identity === 'new' ? 'new' : 'existing';
     const tool = {
         ...settings,
-        changed: settings.changed || text !== EXAMPLE || Object.keys(chosen).length > 0,
-        reset: () => { settings.reset(); setText(EXAMPLE); setChosen({}); },
+        changed: settings.changed || text !== EXAMPLE || query !== '' || Object.keys(chosen).length > 0,
+        reset: () => { settings.reset(); setText(EXAMPLE); setQuery(''); setChosen({}); },
     };
 
     const read = useDeferredValue(text);
@@ -67,6 +67,13 @@ export function GraphPermissionFinder() {
     }, [wanted, failed]);
 
     const index = useMemo(() => data && buildIndex(data), [data]);
+    const searching = query !== '';
+    const entries = useMemo(() => (data && searching ? buildSearch(data) : undefined), [data, searching]);
+    const asked = useDeferredValue(query);
+    const hits = useMemo(() => (entries ? searchCalls(entries, asked, access) : []), [entries, asked, access]);
+    const listed = useMemo(() => new Set(paste.calls.map((c) => `${c.method} ${c.path}`)), [paste]);
+    // The first call that is added takes the place of the example.
+    const add = ({ method, path }: Hit) => setText((now) => `${now === EXAMPLE || !now.trim() ? '' : `${now.trimEnd()}\n`}${method} ${path}\n`);
     const found = useMemo(() => {
         if (!index || wanted) return null;
         const calls = [...paste.calls, ...paste.commands.map((c) => (commands && commandCall(c, commands)) ?? { method: '', path: '', command: c.name })];
@@ -89,6 +96,22 @@ export function GraphPermissionFinder() {
         return { rows: list, needed: permissionList(index, list.map((r) => r.result), access), cut };
     }, [index, wanted, paste, commands, access, chosen]);
 
+    const results: ToolColumn<Hit>[] = [
+        { key: 'call', header: 'Call', cell: (h) => <code>{h.method} {h.path}</code> },
+        { key: 'permission', header: 'Permission', width: '36%', cell: (h) => {
+            const r = resolveCall(index!, h, access);
+            return r.need.length ? <code>{r.need.join(' and ')}</code> : <span>{problem(r)}</span>;
+        } },
+        { key: 'add', header: 'Add', width: '6.5rem', cell: (h) => {
+            // It stays a button once it is used, so that the keyboard does not lose its place.
+            const done = text !== EXAMPLE && listed.has(`${h.method} ${h.path}`);
+            return (
+                <button type="button" className="tool-button" aria-disabled={done} aria-label={`${done ? 'Added' : 'Add'} ${h.method} ${h.path}`} onClick={() => { if (!done) add(h); }}>
+                    {done ? 'Added' : 'Add'}
+                </button>
+            );
+        } },
+    ];
     const columns: ToolColumn<Row>[] = [
         { key: 'call', header: 'Call', cell: ({ result: r }) => (
             <>
@@ -132,11 +155,25 @@ export function GraphPermissionFinder() {
 
     return (
         <>
-            <ToolArea label="Script or calls" value={text} onChange={setText} rows={10} wrap="off"
-                hint={<>PowerShell, <code>curl</code>, <code>az rest</code>, Python, JavaScript, <code>msgraph</code> Terraform, or lines such as <code>GET /security/incidents</code>.</>} />
+            <ToolSearch label="What do you want to do?" value={query} onChange={setQuery} placeholder="read incidents" />
+            <div className="tool-actions" role="group" aria-label="Example searches">
+                {ASK.map((words) => <button key={words} type="button" className="tool-chip" onClick={() => setQuery(words)}>{words}</button>)}
+            </div>
+            {asked.trim() !== '' && entries && (
+                <>
+                    <p className="tool-count" role="status">
+                        {!hits.length ? 'No call matches.' : hits.length > SHOWN ? `The best ${SHOWN} of ${count(hits.length, 'call')}. Add a word to narrow them down.` : `${count(hits.length, 'call')}.`}
+                    </p>
+                    {hits.length > 0
+                        ? <ToolTable caption="Calls that match the search" columns={results} rows={hits.slice(0, SHOWN)} rowId={(h) => `hit ${h.method} ${h.path}`} />
+                        : <EmptyState>Try the name of the thing, such as users, groups or alerts. Microsoft Sentinel rules and watchlists are not in Microsoft Graph: they take an Azure role, and the <Link href="/docs/tools/role-finder/" prefetch={false}>role finder</Link> has those.</EmptyState>}
+                </>
+            )}
+            <ToolArea label="Calls, or a script" value={text} onChange={setText} rows={6} wrap="off"
+                hint={<>One call on a line, or paste a whole script: PowerShell, <code>curl</code>, <code>az rest</code>, Python, JavaScript or <code>msgraph</code> Terraform.</>} />
             <div className="tool-grid">
                 <ToolSelect label="Access" value={access} onChange={(v) => settings.set({ access: v })} options={ACCESS}
-                    hint={access === 'application' ? 'The script runs as itself: a pipeline or a managed identity.' : 'A person signs in, with a work or school account.'} />
+                    hint={access === 'application' ? 'It runs as itself: a pipeline, a script or a managed identity.' : 'A person signs in, with a work or school account.'} />
                 {access === 'application' && <ToolSelect label="Identity" value={identity} onChange={(v) => settings.set({ identity: v })} options={IDENTITY} />}
             </div>
             <ToolActions tool={tool}>
@@ -154,7 +191,7 @@ export function GraphPermissionFinder() {
             {text.length > MAX_PASTE && <ToolNote kind="warn" title={`Only the first ${MAX_PASTE.toLocaleString('en-GB')} characters were read`}><p>Paste the rest on its own.</p></ToolNote>}
             {found?.cut && <ToolNote kind="warn" title="Some calls are left out"><p>The page reads up to {MAX_CALLS} different calls at a time. Paste the rest on their own.</p></ToolNote>}
             {found && !found.rows.length && (
-                <EmptyState>There is no Microsoft Graph call here. Paste the request itself: an error message alone does not name it.</EmptyState>
+                <EmptyState>There is no Microsoft Graph call here. Search for one, or paste the request itself: an error message alone does not name it.</EmptyState>
             )}
             {!found && !failed && <div style={{ minHeight: '60rem' }} aria-hidden="true" />}
 

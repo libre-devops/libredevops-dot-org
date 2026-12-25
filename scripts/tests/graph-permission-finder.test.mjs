@@ -3,13 +3,14 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 import {
-    azureCli, buildIndex, commandCall, findTemplate, narrower, normalise, permissionList, powerful, powershell, problem, readPaste, remarks, resolveCall, terraform,
+    azureCli, buildIndex, buildSearch, commandCall, findTemplate, narrower, normalise, permissionList, powerful, powershell, problem, readPaste, remarks, resolveCall, searchCalls, terraform,
 } from '../../lib/graph-permission-finder.ts';
-import { cutCommands, cutPermissions, parseMark, readReference } from '../fetch-graph-permissions.mjs';
+import { cutCommands, cutNames, cutPermissions, parseMark, readReference } from '../fetch-graph-permissions.mjs';
 
 // The real files, so a refresh that breaks an answer below fails here.
 const read = (name) => JSON.parse(readFileSync(new URL(`../../public/data/${name}.json`, import.meta.url), 'utf8'));
-const index = buildIndex(read('graph-permissions'));
+const data = read('graph-permissions');
+const index = buildIndex(data);
 const commands = read('graph-commands');
 
 const results = (text, access = 'application', chosen = {}) => {
@@ -328,4 +329,39 @@ test('the published file is cut to calls, permissions and marks', () => {
     assert.deepEqual(cutCommands([
         { Command: 'Get-MgThing', Method: 'GET', Uri: '/things/{thing-id}' }, { Command: 'Get-MgThing', Method: 'GET', Uri: '/things' }, { Command: 'Get-MgOther', Method: 'GET', Uri: '/others' },
     ], buildIndex(cut)), { 'Get-MgThing': 'GET /things|GET /things/{thing-id}' });
+});
+
+test('a search finds the call people mean', () => {
+    const entries = buildSearch(data);
+    const first = (query, access = 'application') => { const [hit] = searchCalls(entries, query, access); return hit && `${hit.method} ${hit.path}`; };
+    for (const [query, call] of [
+        ['read incidents', 'GET /security/incidents'], ['update incident', 'PATCH /security/incidents/{id}'], ['send mail', 'POST /users/{id}/sendMail'],
+        ['read email', 'GET /users/{id}/messages'], ['run hunting query', 'POST /security/runHuntingQuery'], ['sign-in logs', 'GET /auditLogs/signIns'],
+        ['add member to group', 'POST /groups/{id}/members/$ref'], ['create user', 'POST /users'], ['Delete a user', 'DELETE /users/{id}'], ['alerts', 'GET /security/alerts_v2'],
+        ['conditional access policies', 'GET /identity/conditionalAccess/policies'], ['app secret', 'POST /applications/{id}/addPassword'], ['assign licence', 'POST /users/{id}/assignLicense'],
+        ['mfa methods', 'GET /users/{id}/authentication/methods'], ['intune devices', 'GET /deviceManagement/managedDevices'], ['role assignments', 'GET /roleManagement/directory/roleAssignments'],
+        ['sharepoint sites', 'GET /sites'], ['invite guest', 'POST /invitations'], ['audit logs', 'GET /auditLogs/directoryAudits'],
+    ]) assert.equal(first(query), call, query);
+    for (const query of ['', '  ', 'the', 'watchlist', 'constructor', '__proto__ toString', '"><b>zz']) assert.equal(first(query), undefined, query);
+});
+
+test('a search leaves /me to delegated access, and every hit can be read back', () => {
+    const entries = buildSearch(data);
+    assert.ok(!searchCalls(entries, 'mail', 'application').some((h) => h.path.startsWith('/me/')));
+    assert.ok(searchCalls(entries, 'mail', 'delegated').some((h) => h.path.startsWith('/me/')));
+    for (const { path, shown, methods } of entries) for (const { method } of methods) {
+        const [call] = readPaste(`${method} ${shown}\n`).calls;
+        assert.equal(call.path, shown);
+        assert.equal(findTemplate(index, method, call.path).template.path, path);
+    }
+    assert.ok(entries.length > 7000, `${entries.length} paths can be searched`);
+});
+
+test('paths are spelled as Microsoft Graph writes them', () => {
+    assert.deepEqual(data.names, cutNames(read('graph-commands').commands, data.paths));
+    assert.ok(data.names.includes('runHuntingQuery') && data.names.includes('sendMail'));
+});
+
+test('one group is read with a permission that only reads', () => {
+    for (const access of ['application', 'delegated']) assert.deepEqual(resolveCall(index, { method: 'GET', path: '/groups/{id}' }, access).need, ['Group.ReadBasic.All']);
 });
