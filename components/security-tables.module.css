@@ -1,0 +1,43 @@
+/* The Defender XDR and Sentinel tables reference. The shared look is in tools/tools.css. */
+.filters select { font-weight: 400; }
+.bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem 1rem; }
+.frame { --tool-top: 0px; max-height: 75vh; overflow: auto; border: 1px solid var(--border-color); border-radius: var(--radius-sm); }
+
+.table { margin: 0; }
+.table code { font-size: .8rem; overflow-wrap: anywhere; }
+.table tr[aria-current] > * { background: var(--bg-tertiary); }
+.table tr[aria-current] > :first-child { box-shadow: inset 3px 0 0 var(--tool-accent); }
+
+.quietText { margin: .15rem 0 .3rem; font-size: .78rem; font-weight: 400; color: var(--tool-quiet); }
+
+.badge {
+  --good: #3fb950; --grant: #a78bfa; --info: #58a6ff; --warn: #d29922; --bad: #ff7b72; --quiet: #9198a1;
+  display: inline-block; padding: .1rem .5rem; border-radius: 8px; font-size: .75rem; font-weight: 600; line-height: 1.35;
+  overflow-wrap: normal;
+}
+:global(.light) .badge { --good: #116329; --grant: #6639ba; --info: #0550ae; --warn: #7d4e00; --bad: #a40e26; --quiet: #57606a; }
+.good { color: var(--good); background: rgba(46, 160, 67, .15); }
+.grant { color: var(--grant); background: rgba(139, 92, 246, .15); }
+.info { color: var(--info); background: rgba(56, 139, 253, .15); }
+.warn { color: var(--warn); background: rgba(210, 153, 34, .15); }
+.bad { color: var(--bad); background: rgba(248, 81, 73, .15); }
+.quiet { color: var(--quiet); background: rgba(125, 133, 144, .15); }
+
+.details { margin: .35rem 0 0; }
+.details summary { width: fit-content; min-height: 24px; font-size: .8rem; color: var(--tool-accent); cursor: pointer; }
+.details dl { display: block; margin: .3rem 0 .6rem; font-size: .8rem; }
+.details dt { margin-top: .4rem; font-weight: 600; color: var(--text-primary); }
+.details dd { margin: 0; }
+
+@container tool (min-width: 700.02px) {
+  .table :is(th, td):nth-child(1) { width: 24%; }
+  .table :is(th, td):nth-child(2) { width: 30%; }
+  .table :is(th, td):nth-child(3) { width: 12%; }
+  .table :is(th, td):nth-child(4) { width: 12%; }
+  .table :is(th, td):nth-child(5) { width: 12%; }
+  .table :is(th, td):nth-child(6) { width: 10%; }
+}
+@container tool (max-width: 700px) {
+  .filters { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .frame { padding: .5rem; }
+}

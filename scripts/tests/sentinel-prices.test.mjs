@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const { TIER_SIZES, bandOf, pricesFile, regionPrices } = await import(join(ROOT, 'scripts', 'fetch-sentinel-prices.mjs'));
+const { TIER_SIZES, bandOf, priceChanges, pricesFile, regionPrices } = await import(join(ROOT, 'scripts', 'fetch-sentinel-prices.mjs'));
 const prices = JSON.parse(readFileSync(join(ROOT, 'lib', 'generated', 'sentinel-prices.json'), 'utf8'));
 
 /** One item as the API returns it, with only the fields the script reads. */
@@ -37,15 +37,30 @@ test('a region with every price is listed, with its name, band and prices', () =
     }]);
 });
 
-test('a region missing any price is left out, and what it lacks is said', () => {
+test('a region missing a price is left out, and what it lacks is said', () => {
     const sentinelItems = [...sentinel('eastus', 4.3), ...sentinel('eastus3', 4.3).slice(0, 4), ...sentinel('usgovvirginia', 5.38)];
     const isocItems = [...isoc('eastus', 2.4, 1.2), ...isoc('eastus3', 2.4), ...isoc('polandcentral', 2.88, 1.44)];
     const { regions, skipped } = regionPrices(sentinelItems, isocItems);
     assert.deepEqual(regions.map((r) => r.region), ['eastus']);
     assert.deepEqual(skipped, [
-        { region: 'eastus3', missing: ['9 of 12 commitment tiers', 'ISOC Defender extended retention'] },
+        { region: 'eastus3', missing: ['9 of 12 commitment tiers'] },
         { region: 'polandcentral', missing: ['Sentinel pay-as-you-go', '12 of 12 commitment tiers'] },
-        { region: 'usgovvirginia', missing: ['ISOC pay-as-you-go', 'ISOC Defender extended retention'] },
+        { region: 'usgovvirginia', missing: ['ISOC pay-as-you-go'] },
+    ]);
+});
+
+test('a region with no extended retention price yet is listed without one', () => {
+    const { regions, skipped } = regionPrices(sentinel('eastus3', 4.3), isoc('eastus3', 2.4));
+    assert.deepEqual(skipped, []);
+    assert.deepEqual([regions[0].isoc, 'isocRetention' in regions[0]], [2.4, false]);
+});
+
+test('--check names each region whose prices differ', () => {
+    const uk = { region: 'uksouth', isoc: 2.88 };
+    assert.deepEqual(priceChanges([uk], [{ ...uk }]), []);
+    assert.deepEqual(priceChanges([uk], [{ ...uk, isoc: 3 }, { region: 'ukwest', isoc: 3 }]), [
+        'uksouth: {"region":"uksouth","isoc":2.88} -> {"region":"uksouth","isoc":3}',
+        'ukwest: not listed -> {"region":"ukwest","isoc":3}',
     ]);
 });
 
@@ -101,12 +116,12 @@ test('the price list has East US at the prices the cheatsheet quotes', () => {
     assert.deepEqual(east.tiers, [161.25, 296, 548, 800, 1037.33, 1265, 2480, 4800, 11550, 22240, 53450, 102600]);
 });
 
-test('every region in the price list has every price, and a date it was read', () => {
+test('every region in the price list has its prices, and the list has the day it was read', () => {
     assert.match(prices.checked, /^\d{4}-\d{2}-\d{2}$/);
     assert.ok(prices.regions.length >= 40, `${prices.regions.length} regions`);
     for (const region of prices.regions) {
         assert.equal(region.tiers.length, TIER_SIZES.length, region.region);
-        for (const price of [region.payg, region.isoc, region.isocRetention, ...region.tiers]) {
+        for (const price of [region.payg, region.isoc, region.isocRetention ?? 1, ...region.tiers]) {
             assert.ok(typeof price === 'number' && price > 0, `${region.region}: ${price}`);
         }
         assert.equal(region.band, bandOf(region.region), region.region);
@@ -114,9 +129,15 @@ test('every region in the price list has every price, and a date it was read', (
     assert.equal(new Set(prices.regions.map((r) => r.region)).size, prices.regions.length);
 });
 
-test('ISOC has one price in the United States, one in Europe and one elsewhere', () => {
-    const inBand = (band) => [...new Set(prices.regions.filter((r) => r.band === band).map((r) => `${r.isoc} ${r.isocRetention}`))];
-    assert.deepEqual(inBand('us'), ['2.4 1.2']);
-    assert.deepEqual(inBand('europe'), ['2.88 1.44']); // 20% more
-    assert.deepEqual(inBand('row'), ['3.12 1.56']); // 30% more
+test('ISOC has one price in each of its four areas', () => {
+    const inBand = (band) => [...new Set(prices.regions.filter((r) => r.band === band).map((r) => `${r.isoc} ${r.isocRetention ?? 'none'}`))].sort();
+    assert.deepEqual(inBand('us'), ['2.4 1.2', '2.4 none']);
+    assert.deepEqual(inBand('europe'), ['2.88 1.44', '2.88 none']); // 20% more
+    assert.deepEqual(inBand('row'), ['3.12 1.56', '3.12 none']); // 30% more
+    assert.deepEqual(inBand('usgov'), ['3 none']); // 25% more
+});
+
+test('the estimator page gives the number of regions there are', () => {
+    const page = readFileSync(join(ROOT, 'content', 'docs', 'documents', 'isoc-cost-estimator.mdx'), 'utf8');
+    assert.ok(page.includes(`for ISOC: ${prices.regions.length} do.`), `${prices.regions.length} regions`);
 });

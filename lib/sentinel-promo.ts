@@ -4,8 +4,8 @@
 // the file as it is.
 
 /**
- * Both dates of the promotion, as Microsoft gives them. If Microsoft extends it again, change them
- * here: the estimator's wording and behaviour follow.
+ * Both dates of the promotion, from www.microsoft.com/en-us/security/pricing/microsoft-sentinel.
+ * If it is extended again, change them here: the estimator's wording and behaviour follow.
  */
 export const PROMO_DATES = {
     /** The last day to sign up for the tier. */

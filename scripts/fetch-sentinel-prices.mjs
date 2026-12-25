@@ -1,13 +1,14 @@
 #!/usr/bin/env node
-// Refreshes lib/generated/sentinel-prices.json: Microsoft's list prices for Microsoft Sentinel and
-// for ISOC in each Azure region, in US dollars, from the Azure Retail Prices API. The ISOC cost
+// Refreshes lib/generated/sentinel-prices.json: the list prices for Microsoft Sentinel and for ISOC
+// in each Azure region, in US dollars, from the Azure Retail Prices API. The ISOC cost
 // estimator reads that file through lib/sentinel-pricing.ts.
 //
-// Run it by hand (`npm run prices`, or `just prices`) when Microsoft changes a price, then check the
-// diff and the "Sentinel pricing" and "ISOC" sections of the Defender XDR cheatsheet. It is not part
-// of the build: a price on the site only ever changes in a reviewed commit.
+// Run it by hand (`npm run prices`, or `just prices`) when a price changes, then check the diff and
+// the "Sentinel pricing" and "ISOC" sections of the Defender XDR cheatsheet. It is not part of the
+// build: a price on the site only ever changes in a reviewed commit. With --check it writes nothing,
+// prints what differs and exits 1 if anything does: the weekly "Reference data" workflow runs that.
 
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -76,7 +77,9 @@ function byRegion(items, product, meter) {
 
 /**
  * The prices the estimator needs for each region, from the API's Sentinel and ISOC items. A region
- * is listed only when it has every one of them; `skipped` names the others and what each lacks.
+ * is listed when it has every one of them, apart from the extended retention price, which some
+ * regions do not have yet and which only counts for data that is streamed. `skipped` names the
+ * regions left out and what each lacks.
  */
 export function regionPrices(sentinelItems, isocItems) {
     const payg = byRegion(sentinelItems, 'Sentinel', SENTINEL_PAYG);
@@ -92,7 +95,6 @@ export function regionPrices(sentinelItems, isocItems) {
         const tiersMissing = tiers.filter((tier) => !tier.has(region)).length;
         if (tiersMissing) missing.push(`${tiersMissing} of ${TIER_SIZES.length} commitment tiers`);
         if (!isoc.has(region)) missing.push('ISOC pay-as-you-go');
-        if (!retention.has(region)) missing.push('ISOC Defender extended retention');
         if (missing.length) {
             skipped.push({ region, missing });
             continue;
@@ -104,7 +106,7 @@ export function regionPrices(sentinelItems, isocItems) {
             payg: payg.get(region).price,
             tiers: tiers.map((tier) => tier.get(region).price),
             isoc: isoc.get(region).price,
-            isocRetention: retention.get(region).price,
+            ...(retention.has(region) ? { isocRetention: retention.get(region).price } : {}),
         });
     }
     return { regions, skipped };
@@ -116,6 +118,15 @@ export function pricesFile(regions, checked) {
     const top = Object.entries(head).map(([key, value]) => `  ${JSON.stringify(key)}: ${JSON.stringify(value)},`);
     const rows = regions.map((region) => `    ${JSON.stringify(region)}`);
     return [`{`, ...top, `  "regions": [`, rows.join(',\n'), `  ]`, `}`, ``].join('\n');
+}
+
+/** What differs between two price lists, one line each. */
+export function priceChanges(before, after) {
+    const was = new Map(before.map((r) => [r.region, JSON.stringify(r)]));
+    const is = new Map(after.map((r) => [r.region, JSON.stringify(r)]));
+    return [...new Set([...was.keys(), ...is.keys()])].sort()
+        .filter((region) => was.get(region) !== is.get(region))
+        .map((region) => `${region}: ${was.get(region) ?? 'not listed'} -> ${is.get(region) ?? 'not listed'}`);
 }
 
 /** Every item the API has for a filter, following its next-page links. */
@@ -140,6 +151,14 @@ async function main() {
     ]);
     const { regions, skipped } = regionPrices(sentinel, isoc);
     if (!regions.some((r) => r.region === 'eastus')) throw new Error('no prices for East US: the API has changed, so nothing was written');
+    if (process.argv.includes('--check')) {
+        const committed = JSON.parse(await readFile(OUT, 'utf8'));
+        const changes = priceChanges(committed.regions, regions);
+        console.log(changes.length ? `${changes.length} regions differ from the prices of ${committed.checked}: run npm run prices` : `the prices of ${committed.checked} are current`);
+        for (const line of changes) console.log(`  ${line}`);
+        process.exitCode = changes.length ? 1 : 0;
+        return;
+    }
     await writeFile(OUT, pricesFile(regions, new Date().toISOString().slice(0, 10)));
     console.log(`sentinel prices: ${regions.length} regions -> lib/generated/sentinel-prices.json`);
     for (const { region, missing } of skipped) console.log(`  left out ${region}: no ${missing.join(', ')}`);

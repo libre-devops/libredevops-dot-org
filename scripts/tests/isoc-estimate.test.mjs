@@ -2,7 +2,7 @@
 // reference and the committed price list. Run with `npm test`.
 //
 // Every expected figure is worked out by hand in the comment beside it, from the example data and
-// Microsoft's list prices, never copied from what the function returned.
+// the list prices, never copied from what the function returned.
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -10,7 +10,8 @@ import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
-const { EXAMPLE_USAGE, estimate, parseUsage, planCost, tierCost } = await import(join(ROOT, 'lib', 'isoc-estimate.ts'));
+const { EXAMPLE_USAGE, estimate, parseUsage, planCost, readNumber, tierCost } = await import(join(ROOT, 'lib', 'isoc-estimate.ts'));
+const { ambiguousText, gb, money, price, range, spoken, summaryText, verdictOf } = await import(join(ROOT, 'lib', 'isoc-text.ts'));
 const { securityTables } = await import(join(ROOT, 'components', 'security-tables-data.ts'));
 const prices = JSON.parse(readFileSync(join(ROOT, 'lib', 'generated', 'sentinel-prices.json'), 'utf8'));
 
@@ -32,7 +33,7 @@ function settings(region, changes = {}) {
         isocRetentionPrice: found.isocRetention,
         isocDiscount: 0,
         keepDefenderStreaming: false,
-        assumeFreeAndServersGrant: true,
+        assumeFreeStaysFree: true,
         ...changes,
     };
 }
@@ -99,7 +100,7 @@ test('what each kind of table costs under ISOC', () => {
     assert.deepEqual(cost('AzureActivity'), ['90 days included', 0]);
     assert.deepEqual(cost('SecurityAlert'), ['Expected free', 0]);
     assert.deepEqual(cost('SecurityIncident'), ['Expected free', 0]);
-    assert.deepEqual(cost('SecurityEvent'), ['Expected Servers P2 grant', 0]);
+    assert.deepEqual(cost('SecurityEvent'), ['Servers P2 grant', 0]);
     assert.equal(row(est, 'SigninLogs').isoc, 'Billed'); // the E5/E7 grant does not apply under ISOC
     close(row(est, 'SigninLogs').isocLow, 9.12, 'SigninLogs'); // 3.8 x 2.40
     assert.equal(row(est, 'FirewallLogs_CL').isoc, 'Unknown table, billed');
@@ -147,37 +148,36 @@ test('the Servers P2 grant is pooled, and only its overflow is billed, today and
     close(est.isocHigh, 234, 'ISOC per day, high end');
 });
 
-test('with the assumption off, the free and granted data is a range', () => {
-    const est = estimate(EXAMPLE, settings('eastus', { assumeFreeAndServersGrant: false }));
+test('with the assumption off, the free data is a range and the Servers P2 grant still applies', () => {
+    const est = estimate(EXAMPLE, settings('eastus', { assumeFreeStaysFree: false }));
     close(est.isocLow, 182.4, 'low end'); // as assumed: 76.0 x 2.40
-    // The high end bills SecurityEvent, SecurityAlert and SecurityIncident too:
-    // 76.0 + 46.5 + 0.2 + 0.1 = 122.8 GB, x 2.40.
-    close(est.isocHighGb, 122.8, 'high end GB');
-    close(est.isocHigh, 294.72, 'high end');
-    assert.deepEqual([row(est, 'SecurityAlert').isocLow, row(est, 'SecurityEvent').isocLow], [0, 0]);
+    // The high end bills SecurityAlert and SecurityIncident too: 76.0 + 0.2 + 0.1 = 76.3 GB, x 2.40.
+    close(est.isocHighGb, 76.3, 'high end GB');
+    close(est.isocHigh, 183.12, 'high end');
+    assert.equal(row(est, 'SecurityAlert').isocLow, 0);
     close(row(est, 'SecurityAlert').isocHigh, 0.48, 'SecurityAlert high end'); // 0.2 x 2.40
-    close(row(est, 'SecurityEvent').isocHigh, 111.6, 'SecurityEvent high end'); // 46.5 x 2.40
+    // SecurityEvent is covered by the grant, which is documented, so it is nothing at either end.
+    assert.deepEqual([row(est, 'SecurityEvent').isocLow, row(est, 'SecurityEvent').isocHigh], [0, 0]);
 });
 
 test('Azure Activity and Office 365 Activity data is included, whatever is assumed or streamed', () => {
-    for (const changes of [{}, { assumeFreeAndServersGrant: false }, { keepDefenderStreaming: true }]) {
+    for (const changes of [{}, { assumeFreeStaysFree: false }, { keepDefenderStreaming: true }]) {
         const est = estimate(EXAMPLE, settings('eastus', changes));
         for (const table of ['AzureActivity', 'OfficeActivity']) {
             const r = row(est, table);
             assert.deepEqual([r.isoc, r.isocLow, r.isocHigh, r.streamed], ['90 days included', 0, 0, false], table);
         }
     }
-    // UK South with the assumption off: the low end is 76.0 x 2.88 = 218.88 and the high end
-    // 122.8 x 2.88 = 353.664, where it was 124.7 x 2.88 = 359.136 while the 1.9 GB was billed.
-    const uk = estimate(EXAMPLE, settings('uksouth', { assumeFreeAndServersGrant: false }));
+    // UK South with the assumption off: 76.0 x 2.88 = 218.88 to 76.3 x 2.88 = 219.744.
+    const uk = estimate(EXAMPLE, settings('uksouth', { assumeFreeStaysFree: false }));
     close(uk.isocLow, 218.88, 'UK South low end');
-    close(uk.isocHigh, 353.664, 'UK South high end');
+    close(uk.isocHigh, 219.744, 'UK South high end');
 });
 
-test('with the assumption off, the low end still bills what overflows the Servers P2 grant', () => {
-    const est = estimate(EXAMPLE, settings('eastus', { machines: 50, assumeFreeAndServersGrant: false }));
+test('with the assumption off, both ends bill what overflows the Servers P2 grant', () => {
+    const est = estimate(EXAMPLE, settings('eastus', { machines: 50, assumeFreeStaysFree: false }));
     close(est.isocLow, 234, 'low end'); // (76.0 + 21.5) x 2.40
-    close(est.isocHigh, 294.72, 'high end'); // the grant not applying at all: 122.8 x 2.40
+    close(est.isocHigh, 234.72, 'high end'); // (76.3 + 21.5) x 2.40
 });
 
 test('Defender tables kept streaming are billed at the extended retention price', () => {
@@ -202,6 +202,19 @@ test('an ISOC discount comes off everything ISOC bills, and a Sentinel discount 
     close(sentinel.isocLow, 182.4, 'ISOC is untouched');
 });
 
+test('a discount does not come off the promotional tier, and the cheapest plan allows for it', () => {
+    // 60 GB with 15% off. Pay-as-you-go 60 x 4.30 x 0.85 = 219.30; the 100 GB tier 296 x 0.85 =
+    // 251.60; the 50 GB promotional tier at its own price, 161.25 + 10 x 3.225 = 193.50.
+    const rows = parseUsage('CommonSecurityLog true 60', TABLES).rows;
+    const s = settings('eastus', { discount: 15 });
+    const promo = estimate(rows, s);
+    assert.equal(promo.plan.label, '50 GB/day commitment tier (promotional)');
+    close(promo.todayPerDay, 193.5, 'promotional tier');
+    close(estimate(rows, { ...s, plan: 'payg' }).todayPerDay, 219.3, 'pay-as-you-go');
+    // With 30% off, pay-as-you-go is 180.60 and wins.
+    assert.equal(estimate(rows, { ...s, discount: 30 }).plan.label, 'pay-as-you-go');
+});
+
 test('a discount outside 0 to 100 is brought inside', () => {
     close(estimate(EXAMPLE, settings('eastus', { isocDiscount: 150 })).isocLow, 0, 'over 100');
     close(estimate(EXAMPLE, settings('eastus', { isocDiscount: -20 })).isocLow, 182.4, 'under 0');
@@ -214,7 +227,7 @@ test('a table Usage calls not billable, that is billed by kind, is free only whi
     close(assumed.isocLow, 24, 'assumed'); // 10 x 2.40
     close(assumed.isocHigh, 24, 'assumed, high end');
     assert.equal(row(assumed, 'Mystery_CL').isoc, 'Expected free');
-    const open = estimate(rows, settings('eastus', { assumeFreeAndServersGrant: false }));
+    const open = estimate(rows, settings('eastus', { assumeFreeStaysFree: false }));
     close(open.isocLow, 24, 'not assumed, low end');
     close(open.isocHigh, 36, 'not assumed, high end'); // (10 + 2 + 3) x 2.40
 });
@@ -250,6 +263,13 @@ test('pasted results are read as tabs, commas or plain columns', () => {
 const read = (text) => parseUsage(text, TABLES).rows.map((r) => [r.table, r.billableGb, r.freeGb]);
 /** The tables a paste was flagged for, with the number as pasted. */
 const flagged = (text) => parseUsage(text, TABLES).ambiguous.map((a) => [a.table, a.text]);
+
+test('an empty first column, Windows line endings and a byte order mark do not move the columns', () => {
+    const rows = [['Syslog', 1.5, 0], ['SecurityAlert', 0, 2]];
+    assert.deepEqual(read('\tDataType\tIsBillable\tGBPerDay\r\n1\tSyslog\ttrue\t1.5\r\n2\tSecurityAlert\tfalse\t2\r\n'), rows);
+    assert.deepEqual(read('\uFEFF"DataType","IsBillable","GBPerDay"\r\n"Syslog","True","1.5"\r\n"SecurityAlert","False","2"\r\n'), rows);
+    assert.deepEqual(read('Syslog\ttrue\t1.5\rSecurityAlert\tfalse\t2'), rows);
+});
 
 test('a decimal comma in quoted CSV is a decimal point, not a thousands separator', () => {
     // The report: de-DE and fr-FR show 3.8 as "3,8", which used to be read as 38.
@@ -345,4 +365,68 @@ test('a line with no number, or with one that is not a number, is skipped', () =
 
 test('the example has nothing to flag', () => {
     assert.deepEqual(parseUsage(EXAMPLE_USAGE, TABLES).ambiguous, []);
+});
+
+// ---------------------------------------------------------------- the form's numbers, and the result in words
+
+test('a form field that is empty or wrong says so and is not read as a number', () => {
+    const ask = 'Enter a price above 0.';
+    for (const text of ['', ' ', 'abc', '-3', '1,2,3', '0']) {
+        assert.equal(readNumber(text, ask, { above: 0 }).error, ask, JSON.stringify(text));
+    }
+    assert.equal(readNumber('101', 'x', { max: 100 }).error, 'x');
+    assert.deepEqual(readNumber('0', ask), { value: 0 });
+    // Either decimal separator, and thousands as they are written.
+    for (const [text, value] of [['4.30', 4.3], ['4,30', 4.3], ['3000', 3000], ['3,000', 3000], ['1.234', 1.234], ['1,037.33', 1037.33]]) {
+        assert.deepEqual(readNumber(text, ask), { value }, text);
+    }
+});
+
+test('numbers are written one way', () => {
+    assert.deepEqual([money(182.4), money(5548), money(0)], ['$182.40', '$5,548', '$0.00']);
+    assert.deepEqual([price(4.3), price(177.375)], ['$4.30', '$177.375']);
+    assert.deepEqual([gb(76), gb(1234.5), gb(0.125)], ['76 GB', '1,235 GB', '0.13 GB']);
+    assert.deepEqual([range(1, 1), range(1, 2)], ['$1.00', '$1.00 to $2.00']);
+    // Both ends read 165 GB, so there is no range to show.
+    assert.equal(range(164.6, 165.1, gb), '165 GB');
+});
+
+test('the result says which side is cheaper, or that it depends', () => {
+    // Months are 365 / 12 days: 444.592 x 365 / 12 = 13,523.01 and 182.40 x 365 / 12 = 5,548.
+    const est = estimate(EXAMPLE, settings('eastus'));
+    assert.deepEqual(verdictOf(est), { outcome: 'isoc', title: 'ISOC is cheaper', detail: '$7,975 a month less' });
+    assert.equal(spoken(est, true), 'Example data. ISOC is cheaper: $5,548 a month under ISOC, $13,523 a month in Sentinel today.');
+    const syslog = parseUsage('Syslog true 1', TABLES).rows;
+    const cheap = settings('eastus', { paygPrice: 2, tiers: [] });
+    // 1 GB at 2.40 against 2.00: 0.40 a day more, 12.17 a month.
+    assert.deepEqual(verdictOf(estimate(syslog, cheap)), { outcome: 'sentinel', title: 'Staying on Sentinel is cheaper', detail: 'ISOC would cost $12.17 a month more' });
+    assert.equal(verdictOf(estimate(syslog, { ...cheap, paygPrice: 2.4 })).outcome, 'same');
+    // 1 GB of Syslog and 1 GB of SecurityAlert: 2.40 to 4.80 under ISOC, against 3.00 today.
+    const mixed = parseUsage('Syslog true 1\nSecurityAlert false 1', TABLES).rows;
+    assert.equal(verdictOf(estimate(mixed, { ...cheap, paygPrice: 3, assumeFreeStaysFree: false })).outcome, 'depends');
+});
+
+test('the copied summary carries the result, what it assumes and the date of the prices', () => {
+    const est = estimate(EXAMPLE, settings('eastus', { discount: 10 }));
+    const inputs = {
+        example: true, region: 'East US', users: 3000, machines: 250, discount: 10, isocDiscount: 0, paygPrice: 4.3, isocPrice: 2.4,
+        isocRetentionPrice: 0, edited: false, pricesChecked: '25 December 2026', planChosen: false,
+        keepDefenderStreaming: false, assumeFreeStaysFree: true, page: 'https://example.com/estimator',
+    };
+    const text = summaryText(est, inputs);
+    for (const part of [
+        'example data, not a real tenant', 'Under ISOC: $5,548 a month (76 GB a day billed)', 'Region: East US',
+        'read on 25 December 2026', '100 GB/day commitment tier, the cheapest for this volume, less 10%', 'ISOC pay-as-you-go: $2.40/GB',
+        'grant: 3,000', 'machines: 250', 'assumed, not documented', 'SigninLogs | 3.8 GB | E5/E7 grant', 'https://example.com/estimator',
+    ]) assert.ok(text.includes(part), `${part}\n${text}`);
+    // The heading and a row for each table, with the same columns.
+    assert.equal(text.split('\n').filter((line) => line.split(' | ').length === 6).length, EXAMPLE.length + 1);
+    const own = summaryText(est, { ...inputs, example: false, edited: true });
+    assert.ok(!own.includes('example data') && !own.includes('25 December 2026') && own.includes('entered by hand'), own);
+});
+
+test('a comma that could be either is named, with how it was read', () => {
+    assert.match(ambiguousText([{ table: 'Syslog', text: '1,234' }]), /comma in Syslog \(1,234\).* so 1,234 is 1234 GB a day, not 1\.234/);
+    const many = Array.from({ length: 12 }, (_, i) => ({ table: `T${i}`, text: '1,234' }));
+    assert.match(ambiguousText(many), /T9 \(1,234\) and 2 more could be/);
 });

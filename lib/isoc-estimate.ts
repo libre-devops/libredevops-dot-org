@@ -3,7 +3,7 @@
 // it: nothing here is imported at run time (the imports below are types only), so Node loads the
 // file as it is. The prices come in through the settings; lib/sentinel-pricing.ts holds them.
 
-import type { IsocTreatment, SecurityTable } from '../components/security-tables';
+import type { IsocTreatment, SecurityTable } from './security-tables';
 
 /** Microsoft 365 E5/E7 (and Defender Suite) data grant in Sentinel, per licensed user per day. It does not apply under ISOC. */
 export const E5_GRANT_GB_PER_USER = 0.005;
@@ -32,7 +32,9 @@ export interface UsageRow {
     known?: SecurityTable;
 }
 
-/** What "Load example data" pastes: a month of Usage for a made-up tenant, as the query returns it. */
+/** The made-up tenant the page opens with: its users and machines, and a month of Usage as the query returns it. */
+export const EXAMPLE_USERS = 3000;
+export const EXAMPLE_MACHINES = 250;
 export const EXAMPLE_USAGE = `DataType\tIsBillable\tGBPerDay
 SecurityEvent\ttrue\t46.5
 CommonSecurityLog\ttrue\t38.2
@@ -176,7 +178,8 @@ export interface ParsedUsage {
  * settles it.
  */
 export function parseUsage(text: string, tables: Map<string, SecurityTable>): ParsedUsage {
-    const lines = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
+    // Only spaces come off the ends: a tab there is an empty column, such as the row numbers of a grid.
+    const lines = text.split(/\r\n|\n|\r/).map((l) => l.replace(/^[^\S\t]+|[^\S\t]+$/g, '')).filter((l) => l.trim());
     if (!lines.length) return { rows: [], skipped: 0, ambiguous: [] };
     const delimiter = delimiterOf(lines);
 
@@ -232,21 +235,39 @@ export function parseUsage(text: string, tables: Map<string, SecurityTable>): Pa
     return { rows: [...merged.values()], skipped, ambiguous };
 }
 
+/** A number typed into a form field, or what is wrong with it: `ask` says what to enter. */
+export function readNumber(text: string, ask: string, { above = -1, max = Infinity } = {}): { value: number; error?: string } {
+    const n = pastedNumber(text);
+    // As in a paste: "4,30" is 4.3, "3,000" is 3000 and "1.234" is 1.234.
+    const value = numberWith(n.text, n.decimal ?? '.');
+    const ok = n.text !== '' && Number.isFinite(value) && value >= 0 && value > above && value <= max;
+    return ok ? { value } : { value: 0, error: ask };
+}
+
 // ---------------------------------------------------------------- costing
 
 export type PlanChoice = 'auto' | 'payg' | `tier-${number}`;
 
 export interface PlanResult {
     label: string;
+    /** After any discount. */
     perDay: number;
+    /** The promotional tier, which no other discount comes off. */
+    promo?: boolean;
 }
 
-/** What `gb` billable GB a day costs on the plan chosen, or on the cheapest plan for `auto`. */
-export function planCost(gb: number, choice: PlanChoice, tiers: CommitmentTier[], paygPerGb: number): PlanResult {
-    const payg = { label: 'pay-as-you-go', perDay: gb * paygPerGb };
+/**
+ * What `gb` billable GB a day costs on the plan chosen, or on the cheapest plan for `auto`, with
+ * `discount` percent off. The promotional tier cannot be combined with another discount, so it is
+ * always at its own price.
+ */
+export function planCost(gb: number, choice: PlanChoice, tiers: CommitmentTier[], paygPerGb: number, discount = 0): PlanResult {
+    const share = afterDiscount(discount);
+    const payg = { label: 'pay-as-you-go', perDay: gb * paygPerGb * share };
     const tierResults = tiers.map((t) => ({
         label: `${t.gbPerDay.toLocaleString('en-GB')} GB/day commitment tier${t.promo ? ' (promotional)' : ''}`,
-        perDay: tierCost(t, gb),
+        perDay: tierCost(t, gb) * (t.promo ? 1 : share),
+        promo: t.promo,
         gb: t.gbPerDay,
     }));
     if (choice === 'payg') return payg;
@@ -295,11 +316,11 @@ export interface EstimateSettings {
     /** Under ISOC, keep streaming the native Defender tables to the workspace for retention past what is included. */
     keepDefenderStreaming: boolean;
     /**
-     * Assume what Microsoft has indicated but its ISOC documentation does not yet say: the data
-     * sources that are free in Sentinel and that it does not name as included (SecurityAlert,
-     * SecurityIncident and the rest) stay free, and the Defender for Servers Plan 2 grant still applies.
+     * Assume that the data sources that are free in Sentinel, and that the ISOC documentation does
+     * not name as included (SecurityAlert, SecurityIncident and the rest), stay free. No public page
+     * says either way.
      */
-    assumeFreeAndServersGrant: boolean;
+    assumeFreeStaysFree: boolean;
 }
 
 const NATIVE_DEFENDER: ReadonlySet<IsocRowTreatment> = new Set(['90 days included', '90 days by workload', '30 days in Defender']);
@@ -332,14 +353,11 @@ function isocBilled(r: UsageRow, isoc: IsocRowTreatment, p2Overflow: number, s: 
     }
     if (isoc === 'Free (threat intel)') return { low: 0, high: 0, streamed: false };
     // What Usage calls not billable is free today. Whether it stays free is the undocumented part.
-    const ifNothingStaysFree = s.assumeFreeAndServersGrant ? 0 : r.freeGb;
-    if (isoc === 'Expected free') return { low: 0, high: s.assumeFreeAndServersGrant ? 0 : gb, streamed: false };
-    if (isoc === 'Expected Servers P2 grant') {
-        // With the grant, only what overflows the pooled allowance is billed, as today.
-        const overflow = r.billableGb * p2Overflow;
-        return { low: overflow, high: s.assumeFreeAndServersGrant ? overflow : gb, streamed: false };
-    }
-    return { low: r.billableGb, high: r.billableGb + ifNothingStaysFree, streamed: false };
+    const ifNothingStaysFree = s.assumeFreeStaysFree ? 0 : r.freeGb;
+    if (isoc === 'Expected free') return { low: 0, high: s.assumeFreeStaysFree ? 0 : gb, streamed: false };
+    // The Servers P2 grant carries on under ISOC: only what overflows the pooled allowance is billed.
+    const billable = isoc === 'Servers P2 grant' ? r.billableGb * p2Overflow : r.billableGb;
+    return { low: billable, high: billable + ifNothingStaysFree, streamed: false };
 }
 
 /** Costs the rows under Sentinel today and under ISOC, table by table and in total, per day. */
@@ -361,9 +379,9 @@ export function estimate(rows: UsageRow[], s: EstimateSettings) {
         return r.billableGb;
     };
     const totalBilledToday = rows.reduce((a, r) => a + billedToday(r), 0);
-    const plan = planCost(totalBilledToday, s.plan, s.tiers, s.paygPrice);
-    const cheapest = planCost(totalBilledToday, 'auto', s.tiers, s.paygPrice);
-    const todayPerDay = totalBilledToday > 0 ? plan.perDay * afterDiscount(s.discount) : 0;
+    const plan = planCost(totalBilledToday, s.plan, s.tiers, s.paygPrice, s.discount);
+    const cheapest = planCost(totalBilledToday, 'auto', s.tiers, s.paygPrice, s.discount);
+    const todayPerDay = totalBilledToday > 0 ? plan.perDay : 0;
     const effectiveRate = totalBilledToday > 0 ? todayPerDay / totalBilledToday : 0;
 
     const isocShare = afterDiscount(s.isocDiscount);
@@ -389,6 +407,8 @@ export function estimate(rows: UsageRow[], s: EstimateSettings) {
     results.sort((a, b) => b.gb - a.gb);
 
     const sum = (pick: (r: RowResult) => number) => results.reduce((a, r) => a + pick(r), 0);
+    const isocLow = sum((r) => r.isocLow);
+    const isocHigh = sum((r) => r.isocHigh);
     return {
         results,
         totalGb: sum((r) => r.gb),
@@ -399,8 +419,9 @@ export function estimate(rows: UsageRow[], s: EstimateSettings) {
         plan,
         cheapest,
         todayPerDay,
-        isocLow: sum((r) => r.isocLow),
-        isocHigh: sum((r) => r.isocHigh),
+        isocLow,
+        isocHigh,
+        perMonth: { today: todayPerDay * DAYS_PER_MONTH, isocLow: isocLow * DAYS_PER_MONTH, isocHigh: isocHigh * DAYS_PER_MONTH },
         isocLowGb: sum((r) => r.isocLowGb),
         isocHighGb: sum((r) => r.isocHighGb),
         /** GB a day of Defender data billed at the retention price: part of both ends of the range. */

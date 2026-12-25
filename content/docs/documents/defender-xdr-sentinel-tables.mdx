@@ -1,112 +1,118 @@
 ---
 title: Defender XDR & Sentinel Tables
-description: A searchable reference of every Microsoft Defender XDR advanced hunting table and every Microsoft Sentinel / Log Analytics security table - what each holds, how the data gets there (connector, diagnostic setting category, agent), which licence produces it, whether ingestion is free, granted or billable, what ISOC changes, and the default retention.
+description: "Search every Defender XDR advanced hunting and Sentinel security table: what it holds, what fills it, the licence, Sentinel cost, ISOC and retention."
 ---
 
 import { SecurityTablesTable } from '@/components/tools/lazy'
-import { securityTables } from '@/components/security-tables-data'
 
 # Defender XDR & Sentinel Tables
 
-A single reference for the tables you query in **Defender XDR advanced hunting** and in a **Microsoft Sentinel** (Log Analytics) workspace: what each one is, how data gets into it, which licence produces it, what it costs to keep in Sentinel, what changes under **ISOC**, and how long it is kept by default.
+The tables you query in **Defender XDR advanced hunting** and in a **Microsoft Sentinel** (Log Analytics) workspace: what each one holds, how data gets into it, the licence behind it, what it costs to keep in Sentinel, what changes under **ISOC** and how long it is kept.
 
-**What is covered (372 tables):** all 67 Defender XDR advanced hunting tables (the 66 in Microsoft's schema reference, and `ThreatIntelEntities`, which has a page of its own), all 239 tables in Azure Monitor's *Security* category, the security-relevant audit tables from other Azure services (Key Vault, Application Gateway, Arc Kubernetes, Cloud HSM and so on), and 70 of the most common **custom tables** (`_CL`) that Content hub connectors create. The custom tables are a selection, not the full set - see [Custom tables](#custom-tables).
+> **Last reviewed:** 25 December 2026. Tables are renamed, move from preview to general availability and join the free-data lists several times a year.
 
-> **Last reviewed:** December 2026. Microsoft renames tables, moves them between preview and GA, and changes the free-data lists several times a year. The [Defender XDR cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet#which-licence-gives-you-what) covers licensing, workspaces and retention in more depth.
+## Table reference
+
+A table name links to the page that lists its columns (custom tables have none). **Details** has the source, the licence, any notes and a cost query: KQL for the `Usage` table that shows the table's billable GB per day over the last 30 days. [How to read the table](#how-to-read-the-table) explains the values.
+
+<SecurityTablesTable />
 
 ---
+
+## What is covered
+
+385 tables:
+
+- All 68 Defender XDR advanced hunting tables. `ThreatIntelEntities` and `SyntheticMediaDetectionEvents` are among them: each has a page of its own and is missing from the schema reference
+- Every table in Azure Monitor's *Security* category that has a reference page
+- The security-relevant tables outside that category: Key Vault, Application Gateway, Azure Storage, Arc Kubernetes, Cloud HSM, IIS and so on
+- 70 of the most common **custom tables** (`_CL`) that Content hub connectors create. These are a selection, not the full set: see [Custom tables](#custom-tables)
+
+The [Defender XDR cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet#which-licence-gives-you-what) covers licensing, workspaces and retention in more depth.
 
 ## How to read the table
 
 | Column | Meaning |
 |:--|:--|
-| **Table** | The name exactly as you type it in KQL, with its source family and any Preview / Deprecated / Legacy flag |
-| **What it is** | The data the table holds, in one line |
+| **Table** | The name exactly as you type it in KQL, with its source family and any Preview, Deprecated or Legacy flag |
+| **What it is** | The data the table holds, in one line. The next three are under **Details** |
 | **How it gets there** | The connector, diagnostic setting category, agent or product that writes it. Diagnostic setting category names and table names do not always match (`SignInLogs` lands in `SigninLogs`) |
-| **Licence / product** | What you need to own for the data to exist |
-| **Home** | **Defender XDR** - native to advanced hunting, kept 30 days there at no extra cost; to keep it longer or join it with other data in Sentinel you stream it to the workspace. **Log Analytics** - a workspace table; also queryable from advanced hunting once Sentinel is onboarded to the Defender portal. **Both** - written in both places |
+| **Licence or product** | What you need to own for the data to exist |
+| **Home** | **Defender XDR**: native to advanced hunting, kept 30 days there at no extra cost. To keep it longer or join it with other data in Sentinel you stream it to the workspace. **Log Analytics**: a workspace table, which advanced hunting can also query once Sentinel is onboarded to the Defender portal. **Both**: written in both places (`IdentityInfo`) |
 | **Sentinel cost** | What ingestion into a Sentinel workspace costs (see below) |
 | **Under ISOC** | What happens to the table if the tenant uses ISOC, the Defender-portal SIEM billing model (see below) |
-| **Default retention** | How long the data is kept before you change anything (see below) |
-| **Table plans** | Which workspace table plans the table supports: **Analytics** (full features), **Basic** (cheaper, limited queries, managed from the Log Analytics workspace) and **Lake** (Sentinel data lake tier, 30 days to 12 years, no analytics rules). Blank means not stated for that table |
+| **Retention** | How long the data is kept before you change anything (see below) |
+| **Table plans** | Which workspace table plans the table supports: **Analytics** (full features), **Basic** (cheaper, limited queries, managed from the Log Analytics workspace) and **Lake** (Sentinel data lake tier, 30 days to 12 years, no analytics rules), from the [table features reference](https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables-features). *Not stated* means the table is not in that list |
 
 ### What "Sentinel cost" means
 
 | Value | Meaning |
 |:--|:--|
 | **Free** | Free to ingest into Sentinel: `SecurityAlert` and `SecurityIncident` from Microsoft products, `AzureActivity`, `OfficeActivity`, `SentinelHealth`, and Log Analytics' own `Usage`, `Operation` and `Heartbeat`. Analytics retention beyond 90 days is still charged |
-| **E5/E7 grant** | Covered by the Microsoft 365 E5 / A5 / F5 / G5 / **E7** Sentinel benefit - up to **5 MB per user per day** across the eligible tables, with no sign-up. Usage above the grant is billed. Not available to tenants that opt into ISOC |
-| **Servers P2 grant** | Covered by Defender for Servers Plan 2 - **500 MB per protected machine per day**, pooled, on the workspace the machines report to |
-| **Billable** | Charged at your Sentinel pay-as-you-go or commitment-tier rate (or the lake rate for lake-only tables) |
-| **Not exportable** | Lives only in advanced hunting - Sentinel cannot ingest it. Query it in the Defender portal or pull it through the API |
+| **E5/E7 grant** | Covered by the [Microsoft 365 E5, E7, A5, F5 and G5 offer](https://azure.microsoft.com/en-us/pricing/offers/sentinel-microsoft-365-offer/): up to **5 MB per user per day** across the eligible tables, with no sign-up. Usage above the grant is billed. Not available to tenants that opt into ISOC |
+| **Servers P2 grant** | Covered by the [Defender for Servers Plan 2 benefit](https://learn.microsoft.com/en-us/azure/defender-for-cloud/data-ingestion-benefit): **500 MB per protected machine per day**, pooled, on the workspace the machines report to |
+| **Billable** | Charged at your Sentinel pay-as-you-go or commitment-tier rate (or the lake rate for data sent straight to the lake) |
+| **Not exportable** | Not in the Defender XDR connector, so a Sentinel workspace cannot ingest it. Query it in the Defender portal or pull it through the API |
 
 ### What "Under ISOC" means
 
-ISOC (Integrated Security Operations Center) is in preview for Microsoft 365 E5, E7 and Defender Suite tenants. Existing Sentinel customers are not moved to it automatically. The [Defender XDR cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet#isoc-integrated-security-operations-center) covers pricing and whether to opt in.
+[ISOC](https://learn.microsoft.com/en-us/defender-xdr/isoc-overview) (Integrated Security Operations Center) is in preview for Microsoft 365 E5, E7 and Defender Suite tenants. Existing Sentinel customers are not moved to it automatically. The [Defender XDR cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet#isoc-integrated-security-operations-center) covers pricing and whether to opt in.
 
 | Value | Meaning |
 |:--|:--|
-| **90 days included** | Named on Microsoft's list of included Defender data (38 tables): no ingestion charge, and up to **90 days** of retention included from 15 November 2026. Defender for Cloud tables reach a full 90 days of history by 3 January 2027. Also `AzureActivity` and `OfficeActivity`: Microsoft's [advanced hunting overview](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-overview) gives Azure Activity and Office 365 Activity data the same 90 days of included retention. They are workspace tables, not on the list of 38, and there is nothing to stream |
-| **90 days by workload** | Native Defender data of a workload on that list (alerts, behaviours, Defender for Cloud, Cloud Apps, Endpoint, Identity and Office 365, and Microsoft Entra) that the list does not name - for example `DeviceInfo` and `DeviceNetworkInfo`. The 90 days apply at the workload level, apart from the two exceptions below, and a table added to an included workload gets them too, so these are expected to have them |
-| **30 days in Defender** | Native Defender data that stays in advanced hunting for 30 days: `AgentsInfo` and `IdentityAccountInfo`, which Microsoft names as exceptions, and the tables of workloads that are not on its list, such as the `DeviceTvm*`, exposure graph and Purview tables |
-| **Free (threat intel)** | Threat intelligence ingestion is free under ISOC through every method: TAXII, the upload and STIX APIs, and vendor connectors. Microsoft's own intelligence, `ThreatIntelEntities`, is built into advanced hunting with nothing to ingest |
-| **Expected free** | Free to ingest in Sentinel today and not named as included: `SecurityAlert`, `SecurityIncident`, `SentinelHealth`, `Usage`, `Operation` and `Heartbeat`. Microsoft has indicated that these stay free under ISOC, but its ISOC documentation does not yet say so |
-| **Expected Servers P2 grant** | Covered by the Defender for Servers P2 grant today. Microsoft has indicated that the grant still applies under ISOC, but its ISOC documentation does not yet say so |
-| **Billed** | Ingested into the ISOC workspace and charged at ISOC's pay-as-you-go price for the region. Microsoft's transition guide says the 5 MB per user per day E5/E7 grant does not apply to ISOC usage, so this includes `SigninLogs` and the other grant tables |
+| **90 days included** | On the [list of included Defender data](https://learn.microsoft.com/en-us/defender-xdr/integrated-security-operations-data-billing-retention#90-day-retention) (38 tables): no ingestion charge, and up to **90 days** of retention included from 15 November 2026. Defender for Cloud tables reach a full 90 days of history by 3 January 2027. Also `AzureActivity` and `OfficeActivity`: Azure Activity and Office 365 Activity data gets [the same 90 days](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-overview). They are workspace tables, not on the list of 38, and there is nothing to stream |
+| **90 days by workload** | Native Defender data of a workload on that list (alerts, behaviours, Defender for Cloud, Cloud Apps, Endpoint, Identity and Office 365, and Microsoft Entra) that the list does not name, for example `DeviceInfo` and `DeviceNetworkInfo`. The 90 days apply at the workload level, apart from the two exceptions below, and a table added to an included workload gets them too, so these are expected to have them |
+| **30 days in Defender** | Native Defender data that stays in advanced hunting for 30 days: `AgentsInfo` and `IdentityAccountInfo`, the [two listed exceptions](https://learn.microsoft.com/en-us/defender-xdr/integrated-security-operations-data-billing-retention#retention-exceptions), and the tables of workloads that are not on the list, such as the `DeviceTvm*`, exposure graph and Purview tables |
+| **Free (threat intel)** | Threat intelligence ingestion is [free under ISOC through every method](https://learn.microsoft.com/en-us/defender-xdr/integrated-security-operations-data-billing-retention#threat-intelligence-ingestion): TAXII, the upload and STIX APIs, and vendor connectors. `ThreatIntelEntities`, the intelligence built into advanced hunting, has nothing to ingest |
+| **Expected free** | Free to ingest in Sentinel today: `SecurityAlert`, `SecurityIncident`, `SentinelHealth`, `Usage`, `Operation` and `Heartbeat`. That they stay free under ISOC is an assumption of this page: no public page confirms it or rules it out |
+| **Servers P2 grant** | The Defender for Servers Plan 2 benefit of 500 MB per server per day [carries on under ISOC](https://learn.microsoft.com/en-us/defender-xdr/integrated-security-operations-data-billing-retention#defender-for-servers-plan-2-data-ingestion-benefit), for eligible security tables ingested into the ISOC analytics tier |
+| **Billed** | Ingested into the ISOC workspace and charged at ISOC's pay-as-you-go price for the region. The 5 MB per user per day E5/E7 grant [does not apply to ISOC usage](https://learn.microsoft.com/en-us/azure/sentinel/transition-existing-sentinel-deployment#review-billing-changes-before-transitioning-to-isoc), so this includes `SigninLogs` and the other grant tables |
 
 ### Default retention
 
 | Value | Meaning |
 |:--|:--|
-| **30 days (advanced hunting)** | Native Defender XDR data. Advanced hunting always keeps 30 days at no extra cost. A copy streamed to Sentinel also defaults to 30 days; keeping it 31-90 days costs ingestion but no storage |
+| **30 days (advanced hunting)** | Native Defender XDR data. Advanced hunting always keeps 30 days at no extra cost. A copy streamed to Sentinel also defaults to 30 days; keeping it 31 to 90 days costs ingestion but no storage |
 | **30 days; 90 under ISOC** | As above, and on the ISOC list: up to 90 days included. Streaming these tables under ISOC starts their retention at 180 days, charged, and only for new data |
-| **30 days; 90 under ISOC by workload** | As above, for a table of an included workload that the list does not name: the 90 days are expected, because Microsoft applies them at the workload level |
-| **30 days, also under ISOC** | `AgentsInfo` and `IdentityAccountInfo`, which Microsoft names as staying at 30 days |
+| **30 days; 90 under ISOC by workload** | As above, for a table of an included workload that the list does not name: the 90 days are expected, because they apply at the workload level |
+| **30 days, also under ISOC** | `AgentsInfo` and `IdentityAccountInfo`, the two listed exceptions. Extended retention can be switched on: it starts at 180 days and is charged |
 | **30 days; up to 90 free with Sentinel** | Log Analytics keeps 30 days by default. In a Sentinel workspace, retention up to 90 days is free. Analytics retention goes to 2 years and total (lake) retention to 12 years. Basic-plan tables keep 30 days in total by default |
 | **90 days (free)** | `AzureActivity` and `Usage` keep 90 days at no charge in any workspace |
-| **Not stated** | `ThreatIntelEntities`: Microsoft's page for the table gives no retention |
+| **Not stated** | `ThreatIntelEntities`: [its page](https://learn.microsoft.com/en-us/defender-xdr/query-threat-intelligence) gives no retention |
 
-Microsoft's own pages disagree on the Sentinel default: one says Sentinel keeps analytics data 30 days by default, the tier comparison on the same page says 90. Check *Defender portal > Microsoft Sentinel > Configuration > Tables* for what your workspace actually has.
+The Sentinel default is given two ways on [the same page](https://learn.microsoft.com/en-us/azure/sentinel/manage-table-tiers-retention): 30 days in the text, 90 days in the tier comparison. Check *Defender portal > Microsoft Sentinel > Configuration > Tables* for what your workspace has.
 
 ### Custom tables
 
 Connectors for non-Microsoft products usually write to **custom tables**, whose names end in `_CL`. The *Custom tables (_CL)* group lists the most common ones from the Content hub: CrowdStrike, Okta, Cisco Umbrella and Duo, Proofpoint, Mimecast, Qualys, Tenable, Netskope, Cloudflare, SentinelOne, Sophos, Trend Vision One, Salesforce, Atlassian, GitHub, Snowflake and others. Related tables from the same connector are named in the row's notes, so searching for them still finds the row.
 
-**This is not every custom table.** Any solution can add its own, and anything you ingest yourself (Logs ingestion API, Logic Apps, custom logs through AMA) creates a table with a name you choose. *Settings > Tables* in the workspace shows what you actually have.
+**This is not every custom table.** Any solution can add its own, and anything you ingest yourself (Logs ingestion API, Logic Apps, custom logs through AMA) creates a table with a name you choose. *Settings > Tables* in the workspace shows what you have.
 
-- **Two generations of connector.** Older connectors run an Azure Functions app that posts to the HTTP Data Collector API. Microsoft ended support for that API on 14 September 2026, although ingestion still works. Their Codeless Connector Framework replacements usually write a new table, often with a `V2` or `V3` suffix, and both can run side by side while you migrate - expect duplicate data and different schemas. Retired connectors are marked *Deprecated*
+- **Two generations of connector.** Older connectors run an Azure Functions app that posts to the HTTP Data Collector API. Support for that API ended on 14 September 2026, although ingestion still works. Their Codeless Connector Framework replacements usually write a new table, often with a `V2` or `V3` suffix. Both can run side by side while you migrate, so expect duplicate data and different schemas. Retired connectors are marked *Deprecated*
 - **Classic tables have fewer options.** Tables created through the HTTP Data Collector API or the old Log Analytics agent show as *Custom table (classic)* and support only the Analytics plan. DCR-based custom tables support every plan; migrating a classic table to DCR-based lifts the limit
-- **Splunk has no fixed table.** There is no Content hub connector for Splunk. Microsoft's archived *Microsoft Sentinel Add-On for Splunk* and its 2025 Logic App sample both write to a custom table you name; the two Splunk rows use the names from Microsoft's examples
-- **Custom tables are always billable** in Sentinel. None is on the E5/E7 grant list or on ISOC's included list
+- **Splunk has no fixed table.** There is no Content hub connector for Splunk. The archived *Microsoft Sentinel Add-On for Splunk* and the 2025 Logic App sample both write to a custom table you name; the two Splunk rows use the names from their examples
+- **Connector custom tables are always billable** in Sentinel. None is on the E5/E7 grant list or on ISOC's included list. The one `_CL` table on the grant list is the legacy `InformationProtectionLogs_CL`
 
 ### Things that catch people out
 
-- **The Defender XDR connector only streams to the primary workspace.** Secondary workspaces can ingest Defender tables from Microsoft Sentinel > Configuration > Tables, but their alerts are not correlated with Defender XDR incidents
-- **Advanced hunting keeps 30 days.** Streaming XDR tables to Sentinel and keeping them 31-90 days costs ingestion but no extra storage; past 90 days, storage is charged too
+- **Only the primary workspace gets Defender XDR incidents and alerts.** A [secondary workspace](https://learn.microsoft.com/en-us/azure/sentinel/workspaces-defender-portal) can still ingest Defender tables (from the Defender XDR connector in the Azure portal, or Microsoft Sentinel > Configuration > Tables in the Defender portal), but its incidents hold no Defender XDR data and are not correlated with it
+- **Advanced hunting keeps 30 days.** Streaming XDR tables to Sentinel and keeping them 31 to 90 days costs ingestion but no extra storage; past 90 days, storage is charged too
 - **Two XDR connector tables are not on the E5/E7 grant list:** `AlertInfo` and `UrlClickEvents` are billable even though `AlertEvidence` and the other `Email*` tables are covered
-- **`ThreatIntelligenceIndicator` stopped receiving data after 31 July 2025** - queries still "work" but return old rows. Use `ThreatIntelIndicators`
+- **`ThreatIntelligenceIndicator` stopped receiving data after 31 July 2025.** Queries still run but return old rows. Use `ThreatIntelIndicators`
 - **A plain Azure Monitor DCR sends the Windows Security log to `Event`**, not `SecurityEvent`. Use the Sentinel "Windows Security Events via AMA" connector
 - **Key Vault and NSG logs still land in `AzureDiagnostics`** even though resource-specific tables are documented for some of them
-- **Use `Timestamp`, not `TimeGenerated`, for XDR tables in Sentinel** - `TimeGenerated` is overwritten when events arrive more than 48 hours late
+- **Use `Timestamp`, not `TimeGenerated`, for XDR tables in Sentinel.** `TimeGenerated` is overwritten when events arrive more than 48 hours late. `CallActivityEvents` has `ActivityTimestamp` instead
 - **ISOC covers Entra sign-ins through the Defender tables, not the workspace tables.** `EntraIdSignInEvents`, `EntraIdSpnSignInEvents` and `GraphAPIAuditEvents` are included; `SigninLogs`, `AuditLogs` and the other diagnostic-setting tables are not on the list and lose the E5/E7 grant
-- **ISOC's 90 days go by workload, not only by the list.** The 38 named tables are the event tables. `DeviceInfo`, `DeviceNetworkInfo` and `DeviceFileCertificateInfo` belong to a listed workload, so they are expected to get the 90 days too; the vulnerability management, exposure graph and Purview tables belong to none, and `AgentsInfo` and `IdentityAccountInfo` are named as staying at 30
-- **`ThreatIntelEntities` is Microsoft's intelligence, not yours.** It is built into advanced hunting with nothing to ingest. Feeds you add yourself still go to `ThreatIntelIndicators` and `ThreatIntelObjects` in the workspace
+- **ISOC's 90 days go by workload, not only by the list.** The 38 named tables are the event tables. `DeviceInfo`, `DeviceNetworkInfo` and `DeviceFileCertificateInfo` belong to a listed workload, so they are expected to get the 90 days too; the vulnerability management, exposure graph and Purview tables belong to none, and `AgentsInfo` and `IdentityAccountInfo` stay at 30
+- **`ThreatIntelEntities` is Microsoft's intelligence, not yours.** It is built into advanced hunting, with nothing to ingest. Feeds you add yourself still go to `ThreatIntelIndicators` and `ThreatIntelObjects` in the workspace
 - **To price a move to ISOC,** paste your `Usage` data into the [ISOC cost estimator](/docs/documents/isoc-cost-estimator); it uses this page's classifications
-- **The ISOC overview page still says 30 days included** "during this phase of the preview". The ISOC data and retention page, updated the same day, says 90 days from 15 November 2026. This page follows the more specific one
-
----
-
-## Table reference
-
-Filter by text (table, source, licence or notes), by source family, by where the table lives, by Sentinel cost, by connector, or by what happens under ISOC. **Connectors** can exclude, or show only, tables that appear once you install a connector for a non-Microsoft product: other clouds (AWS, GCP, Alibaba), third-party connectors, SAP and the custom tables. The filters are kept in the address bar, so **Copy link to this view** shares exactly what you are looking at. Each row has a **Link** to that table and, for anything that can land in a workspace, a **Cost query**: KQL for the `Usage` table that shows the table's billable GB per day over the last 30 days. The table scrolls inside its frame; the header stays visible.
-
-<SecurityTablesTable rows={securityTables} />
+- **Two ISOC pages give different included retention.** The [overview](https://learn.microsoft.com/en-us/defender-xdr/isoc-overview) has 30 days "during this phase of the preview"; the [data and retention page](https://learn.microsoft.com/en-us/defender-xdr/integrated-security-operations-data-billing-retention), which is newer, has 90 days from 15 November 2026. This page follows the newer one
 
 ---
 
 ## Contributing
 
-This list is curated, not generated, so it will drift. To add or correct a table, update `components/security-tables-data.ts` in the [site repository](https://github.com/libre-devops/libredevops-dot-org) and raise a pull request. Cite the Microsoft Learn page (schema, connector or diagnostic settings reference) that backs the change.
+This list is curated, not generated, so it will drift. A weekly check compares the table names, plans, preview flags and the ISOC list with the public pages; the descriptions, sources and licences are read by hand. To add or correct a table, update `components/security-tables-data.ts` in the [site repository](https://github.com/libre-devops/libredevops-dot-org) and raise a pull request. Link the schema, connector or diagnostic settings page that backs the change.
 
 ---
 
