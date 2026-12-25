@@ -9,7 +9,7 @@ import { ToolTable } from '@/components/tools/tool-table';
 import { useToolState } from '@/components/tools/use-tool-state';
 import {
     AUDIENCE, azureCli, build, DEFAULTS, EMPTY, EXAMPLE_CURRENT, EXAMPLE_ERROR, explain, fieldsFrom, githubLookup, GITHUB_ISSUER, GITLAB_ISSUER,
-    notes, readLogin, SPEC, terraform, type Field, type Finding, type Settings,
+    MODULES, notes, readLogin, SPEC, terraform, type Field, type Finding, type Settings,
 } from '@/lib/federated-credential-builder';
 
 const EXAMPLE = build(DEFAULTS).credential;
@@ -68,6 +68,7 @@ export function FederatedCredentialBuilder() {
         reset: () => { setPasted(null); setHeld(null); tool.reset(); },
     };
 
+    const libre = MODULES[s.identity === 'app' ? 'app' : 'managed-identity'];
     const portal = [
         { label: 'Issuer', value: credential.issuer },
         { label: 'Subject identifier', value: credential.subject },
@@ -121,7 +122,11 @@ export function FederatedCredentialBuilder() {
             {ready ? (
                 <>
                     <Findings items={notes(s, credential)} />
-                    <ToolCode title={s.identity === 'app' ? 'Terraform (azuread)' : 'Terraform (azurerm)'} what="the Terraform" code={terraform(s.identity, credential)} />
+                    <ToolCode title="Terraform" what="the Terraform" code={terraform(s.identity, credential)} />
+                    <p className="tool-hint">
+                        The <a href={`https://registry.terraform.io/modules/libre-devops/${libre.name}/${libre.provider}/latest`}>{libre.name} module</a>{' '}
+                        makes the {s.identity === 'app' ? 'application, its service principal' : 'identity'} and the credential. If you already call it, add the entry to <code>federated_credentials</code>.
+                    </p>
                     <ToolCode title="Azure CLI (Bash)" what="the Azure CLI command" code={azureCli(s.identity, credential)} />
                     <ToolTable
                         caption="Values for the Add credential page in the portal"

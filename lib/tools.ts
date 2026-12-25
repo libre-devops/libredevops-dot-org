@@ -117,8 +117,8 @@ export const TOOLS: Tool[] = [
             { name: 'Microsoft Entra: federated credential considerations', url: 'https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-considerations' },
             { name: 'Microsoft Entra: move GitHub credentials to immutable subjects', url: 'https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-github-immutable-subjects' },
             { name: 'azure/login: OIDC errors', url: 'https://github.com/Azure/login#oidc-login-fails-with-aadsts700213--aadsts7002138-no-matching-federated-identity-record' },
-            { name: 'azurerm_federated_identity_credential', url: 'https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/federated_identity_credential' },
-            { name: 'azuread_application_federated_identity_credential', url: 'https://registry.terraform.io/providers/hashicorp/azuread/latest/docs/resources/application_federated_identity_credential' },
+            { name: 'libre-devops/user-assigned-managed-identity/azurerm', url: 'https://registry.terraform.io/modules/libre-devops/user-assigned-managed-identity/azurerm/latest' },
+            { name: 'libre-devops/service-principal/azuread', url: 'https://registry.terraform.io/modules/libre-devops/service-principal/azuread/latest' },
         ],
     },
     {

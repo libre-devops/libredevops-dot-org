@@ -167,10 +167,18 @@ test('the credential survives every quote in Terraform, Bash and JSON', () => {
     assert.deepEqual(JSON.parse(json), { name: 'n-1', issuer: awkward.issuer, subject: awkward.subject, audiences: [AUDIENCE] });
 });
 
-test('each identity gets its own resource and command', () => {
+test('each identity gets its own module and command', () => {
     const { credential } = build(DEFAULTS);
-    assert.match(terraform('app', credential), /azuread_application_federated_identity_credential" "github_octo_repo_environment_production"[\s\S]*audiences {6}= \["api:/);
-    assert.match(terraform('managed-identity', credential), /azurerm_federated_identity_credential"[\s\S]*audience {18}= \["api:/);
+    for (const [identity, module, input] of [
+        ['managed-identity', 'user-assigned-managed-identity/azurerm', 'user_assigned_identities'],
+        ['app', 'service-principal/azuread', 'service_principals'],
+    ]) {
+        const code = terraform(identity, credential);
+        assert.ok(code.includes(`source  = "libre-devops/${module}"`) && code.includes(`  ${input} = {`), code);
+        assert.doesNotMatch(code, /^resource /m);
+        assert.doesNotMatch(code, /audience/);
+        assert.match(terraform(identity, { ...credential, audience: 'api://other' }), /audiences? += \["api:\/\/other"\]/);
+    }
     assert.match(azureCli('app', credential), /^az ad app federated-credential create /);
     assert.match(azureCli('managed-identity', credential), /^az identity federated-credential create /);
     assert.match(githubLookup('', '', GITHUB_ISSUER), /^gh api 'repos\/OWNER\/REPO'/);
