@@ -313,9 +313,25 @@ The schema on its own only gives the designer its tokens, and a missing field fa
 | Security control | Implementation |
 |:--|:--|
 | Restrict caller IPs | Consumption: Settings → Workflow settings → Access control configuration → Allowed inbound IP addresses. Standard: Settings → Networking → Public network access → Site access and rules |
-| Require Microsoft Entra ID auth | Consumption: an OAuth authorization policy on the logic app, then [disable SAS authentication](https://learn.microsoft.com/en-us/azure/logic-apps/set-up-security-permissions#disable-shared-access-signature-sas-authentication), or the signed URL still works. Standard: App Service authentication ("Easy Auth") |
+| Require Microsoft Entra ID auth | Consumption: an OAuth authorization policy on the logic app, then [disable SAS authentication](https://learn.microsoft.com/en-us/azure/logic-apps/set-up-security-permissions#disable-shared-access-signature-sas-authentication), or the signed URL still works. Standard: App Service authentication ("Easy Auth"), then disable SAS authentication on the site as well (below), or the signed URL still works |
 | Rotate the SAS token | Regenerate the trigger URL on a schedule (breaks existing callers - coordinate first) |
 | Use API Management as a front door | Route all external webhooks through APIM, which handles auth (mTLS, OAuth), rate limiting and IP restriction |
+
+**Standard: turn SAS off on the site.** Logic Apps needs App Service authentication set to [allow unauthenticated requests](https://techcommunity.microsoft.com/t5/azure-integration-services-blog/trigger-workflows-in-standard-logic-apps-with-easy-auth/ba-p/3207378), so a call with the signed URL and no token gets through. With the setting below, tested on a WS1 plan on 23 December 2026, the signed URL gets a 401 and a call with an allowed token still gets a 200.
+
+```json
+{
+  "properties": {
+    "logicAppsAccessControlConfiguration": {
+      "triggers": {
+        "sasAuthenticationPolicy": { "state": "Disabled" }
+      }
+    }
+  }
+}
+```
+
+Send it as a `PATCH` to the `Microsoft.Web/sites` resource (API version `2024-11-01`). Check it after every Terraform apply: one that writes the whole site without the property removes it, and the signed URL works again. The property is [missing from the published schema](https://github.com/Azure/bicep-types-az/issues/2437), so `azapi` only accepts it with `schema_validation_enabled = false`.
 
 > **Rule:** Return a meaningful HTTP response from every Request trigger. If the workflow is long-running, answer `202 Accepted` straight away and carry on, so that callers never wait for the full run.
 
