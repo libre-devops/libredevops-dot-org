@@ -1,0 +1,31 @@
+---
+title: Plan review
+description: Drop the output of terraform show -json and see what the apply destroys, replaces or forgets, what forces each replace, and a summary for the pull request.
+---
+
+import { PlanReview } from '@/components/tools/lazy'
+import { ToolShell } from '@/components/tools/tool-shell'
+
+# Plan review
+
+<ToolShell slug="plan-review"><PlanReview /></ToolShell>
+
+## Secrets
+
+A plan file holds secrets in plain text. Do not attach one to a pull request, and delete it when you are done.
+
+- The page reads the changes only. Variables, the configuration, the prior state and the planned values are in the same file and are dropped.
+- A value that Terraform marks as sensitive is not kept, and neither is an exact copy of it (6 characters or more) in the same resource.
+- **A secret that nothing marks as sensitive is shown on your screen**, as `terraform plan` shows it.
+- The summary has addresses, attribute names and counts, and no values. An address can hold a `for_each` key, so read it before you post it.
+- **Reset** drops the plan. So does closing or reloading the page.
+
+## What it does not do
+
+- It checks no policy or naming rule. It sorts the plan and leaves the judgement to you.
+- It lists created, destroyed and forgotten resources without their attributes. `terraform show tfplan` has them.
+- Terraform counts a replace as one to add and one to destroy, so its totals are higher than the ones here.
+- Check results, output changes in child modules and the settings of provider actions are left out.
+- A value over 240 characters is cut to the part round the first difference.
+
+It reads plan format 1, which Terraform 1.1 and later write. It was checked with plans made by Terraform 1.17.3.
