@@ -48,6 +48,21 @@ export const TOOLS: Tool[] = [
         href: '/docs/terraform-modules/',
     },
     {
+        slug: 'plan-review',
+        title: 'Plan review',
+        purpose: 'Drop a Terraform plan as JSON and see what the apply destroys or replaces and why, with a summary for the pull request.',
+        group: 'Terraform',
+        keywords: ['terraform show -json', 'tfplan', 'plan.json', 'forces replacement', 'must be replaced', 'plan summary'],
+        takes: 'entries',
+        badge: 'New',
+        checked: '2026-12-25',
+        sources: [
+            { name: 'JSON output format', url: 'https://developer.hashicorp.com/terraform/internals/json-format' },
+            { name: 'terraform show', url: 'https://developer.hashicorp.com/terraform/cli/commands/show' },
+            { name: 'The plan format in Terraform 1.17.3', url: 'https://github.com/hashicorp/terraform/blob/v1.17.3/internal/command/jsonplan/plan.go' },
+        ],
+    },
+    {
         slug: 'isoc-cost-estimator',
         title: 'ISOC cost estimator',
         purpose: 'Paste a month of Usage data and compare the Sentinel bill today with the same data under ISOC.',

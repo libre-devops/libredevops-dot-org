@@ -11,6 +11,7 @@ export const OtherNamingTable = dynamic(() => import('../azure-naming-table').th
 export const RegionCodes = dynamic(() => import('../azure-naming-table').then((m) => m.RegionCodes));
 export const IsocEstimator = dynamic(() => import('../isoc-estimator').then((m) => m.IsocEstimator));
 export const ModuleCatalog = dynamic(() => import('../module-catalog').then((m) => m.ModuleCatalog));
+export const PlanReview = dynamic(() => import('./plan-review').then((m) => m.PlanReview));
 export const SecurityTablesTable = dynamic(() => import('../security-tables').then((m) => m.SecurityTablesTable));
 export const RuleScheduleCheck = dynamic(() => import('./rule-schedule-check').then((m) => m.RuleScheduleCheck));
 export const IndicatorPivot = dynamic(() => import('./indicator-pivot').then((m) => m.IndicatorPivot));
