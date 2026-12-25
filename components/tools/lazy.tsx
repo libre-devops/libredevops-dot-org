@@ -8,3 +8,4 @@ export const AzureNameGenerator = dynamic(() => import('../azure-name-generator'
 export const IsocEstimator = dynamic(() => import('../isoc-estimator').then((m) => m.IsocEstimator));
 export const ModuleCatalog = dynamic(() => import('../module-catalog').then((m) => m.ModuleCatalog));
 export const SecurityTablesTable = dynamic(() => import('../security-tables').then((m) => m.SecurityTablesTable));
+export const RuleScheduleCheck = dynamic(() => import('./rule-schedule-check').then((m) => m.RuleScheduleCheck));

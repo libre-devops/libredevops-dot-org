@@ -65,6 +65,24 @@ export const TOOLS: Tool[] = [
         takes: 'choices',
         href: '/docs/documents/defender-xdr-sentinel-tables/',
     },
+    {
+        slug: 'rule-schedule-check',
+        title: 'Rule schedule check',
+        purpose: 'Enter how often a Sentinel analytics rule runs and how far it looks back, and see whether it misses late events or counts them twice.',
+        group: 'Sentinel',
+        keywords: ['query_frequency', 'query_period', 'ingestion delay', 'ingestion_time', 'lookback period', 'scheduled analytics rule'],
+        takes: 'entries',
+        badge: 'New',
+        checked: '2026-12-25',
+        sources: [
+            { name: 'Scheduled analytics rules: scheduling and suppression', url: 'https://learn.microsoft.com/en-us/azure/sentinel/scheduled-rules-overview#query-scheduling' },
+            { name: 'Handle ingestion delay', url: 'https://learn.microsoft.com/en-us/azure/sentinel/ingestion-delay' },
+            { name: 'Near-real-time analytics rules', url: 'https://learn.microsoft.com/en-us/azure/sentinel/near-real-time-rules' },
+            { name: 'Sentinel service limits', url: 'https://learn.microsoft.com/en-us/azure/sentinel/sentinel-service-limits#analytics-rule-limits' },
+            { name: 'Log ingestion time in Azure Monitor', url: 'https://learn.microsoft.com/en-us/azure/azure-monitor/logs/data-ingestion-time#check-ingestion-time' },
+            { name: 'Azure-Sentinel rule validator: long lookbacks', url: 'https://github.com/Azure/Azure-Sentinel/blob/master/.script/tests/detectionTemplateSchemaValidation/Models/ModelValidationAttributes/FrequencyLimitationForLongPeriodQuery.cs' },
+        ],
+    },
 ];
 
 export const toolHref = (t: Tool) => t.href ?? `/docs/tools/${t.slug}/`;
