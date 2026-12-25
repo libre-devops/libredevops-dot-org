@@ -1,17 +1,17 @@
 ---
 title: .NET Cheatsheet
-description: .NET CLI, C# patterns, records, LINQ, async, Azure SDK, Kusto SDK, and dependency injection. Assumes .NET 10 LTS / C# 14 / Azure.Identity 1.21+.
+description: .NET CLI commands and C# samples for dependency injection, logging, the Azure SDK, Kusto and xUnit, on .NET 10 LTS and C# 14.
 ---
 
 # .NET Cheat Sheet
 
-.NET CLI, C# language patterns, and Azure SDK integration. Targets .NET 10 (LTS) and C# 14.
+.NET CLI commands, C# patterns and Azure SDK samples to copy from. They target the versions below.
 
 > **Versions:** .NET 10 LTS · C# 14 · Azure.Identity 1.21+ · xUnit v3 · Moq 4.x
 >
 > **Last reviewed:** December 2026
 
-> **Support status (December 2026):** .NET 11 (STS, released November 2026, with C# 15 - union types, closed hierarchies, extension indexers, labelled `break`/`continue`) is the newest release. .NET 10 is the LTS and is supported until November 2028. **.NET 8 and .NET 9 both reached end of support on 10 November 2026** - move anything still on them to .NET 10 or 11.
+> **Support status (December 2026):** .NET 11 (STS, released November 2026, with C# 15 - union types, closed hierarchies, extension indexers, labelled `break`/`continue`) is the newest release. .NET 10 is the LTS and is supported until November 2028. **.NET 8 and .NET 9 both reached end of support on 10 November 2026**: move anything still on them to .NET 10 or 11.
 
 ---
 
@@ -23,7 +23,7 @@ description: .NET CLI, C# patterns, records, LINQ, async, Azure SDK, Kusto SDK, 
 # Install / update SDK
 # Download from https://dot.net or:
 winget install Microsoft.DotNet.SDK.10
-brew install dotnet
+brew install dotnet@10 && brew link dotnet@10   # plain 'dotnet' is now .NET 11
 
 dotnet --version
 dotnet --list-sdks
@@ -46,7 +46,7 @@ dotnet sln add ./tests/MyApp.Tests/MyApp.Tests.csproj
 # Add project reference
 dotnet add ./src/MyApp/MyApp.csproj reference ./src/MyLib/MyLib.csproj
 
-# .NET 10 SDK also accepts noun-first forms: dotnet reference add|list|remove, dotnet package add|list|remove
+# .NET 10 SDK also accepts noun-first forms: dotnet reference add|list|remove, dotnet package add|list|remove|update
 ```
 
 ### Build, run, test
@@ -67,10 +67,15 @@ dotnet publish ./src/MyApp \
   -p:EnableCompressionInSingleFile=true \
   --output ./publish
 
-# Tests
+# Tests (the xunit3 template uses Microsoft.Testing.Platform)
+mv ./tests/MyApp.Tests/global.json .   # once - selects the test runner for the whole solution
 dotnet test
-dotnet test --configuration Release --logger "console;verbosity=normal"
+dotnet test --configuration Release --output detailed
 dotnet test --filter "Category=Unit"
+dotnet test --coverage                 # needs package Microsoft.Testing.Extensions.CodeCoverage
+
+# Tests in VSTest projects (the built-in xUnit v2 template)
+dotnet test --logger "console;verbosity=normal"
 dotnet test --collect "Code Coverage"  # or coverlet
 
 # Watch (auto-rebuild on save)
@@ -97,9 +102,12 @@ dotnet remove package SomePackage
 # List outdated packages
 dotnet list package --outdated
 
-# Update all (requires dotnet-outdated tool)
-dotnet tool install -g dotnet-outdated-tool
-dotnet-outdated --upgrade
+# Update every package in one project (.NET 10 SDK and later) - a solution with several projects is refused
+# Takes the newest major version and overwrites a pin such as 7.*
+dotnet package update --project ./src/MyApp
+# Only packages with known vulnerabilities - fails while TreatWarningsAsErrors is true, so turn that off first
+dotnet package update --project ./src/MyApp --vulnerable
+# Older SDKs: dotnet tool install -g dotnet-outdated-tool, then dotnet-outdated --upgrade
 
 # Global tools
 dotnet tool install -g dotnet-ef
@@ -123,7 +131,6 @@ dotnet tool update -g dotnet-ef
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <WarningsAsErrors />
     <AllowUnsafeBlocks>false</AllowUnsafeBlocks>
-    <Optimize>true</Optimize>
     <RootNamespace>MyCompany.MyApp</RootNamespace>
   </PropertyGroup>
 
@@ -153,11 +160,11 @@ public interface IUserRepository
 }
 
 // Interface with default implementation (C# 8+)
-public interface ILogger
+public interface INotifier
 {
-    void Log(string message, LogLevel level = LogLevel.Info);
-    void LogError(string message) => Log(message, LogLevel.Error);
-    void LogWarning(string message) => Log(message, LogLevel.Warning);
+    void Notify(string message, LogLevel level = LogLevel.Information);
+    void NotifyError(string message) => Notify(message, LogLevel.Error);   // call through INotifier, not the class
+    void NotifyWarning(string message) => Notify(message, LogLevel.Warning);
 }
 
 // Generic interface
@@ -179,8 +186,7 @@ public interface IStore<T>          : IReadableStore<T>, IWritableStore<T> { }
 // Sealed class with primary constructor
 public sealed class UserService(
     IUserRepository repo,
-    ILogger<UserService> logger,
-    TimeProvider time)
+    ILogger<UserService> logger)
 {
     public async Task<User?> GetUserAsync(string id, CancellationToken ct = default)
     {
@@ -215,18 +221,16 @@ public abstract class BaseHandler<TRequest, TResponse>
 
 ### Interface vs abstract class vs static function - choosing one
 
-These three constructs overlap, and picking the wrong one is one of the more common sources of friction in a C# codebase. The decision tree:
-
 | Question | If yes, use |
 |---|---|
-| Does this need to be **swapped at runtime** (fakes in tests, multiple implementations resolved via DI)? | **Interface** |
-| Are there **multiple unrelated types** that share *only* a contract, not implementation? | **Interface** |
-| Is there a partial implementation that **all subclasses will share**, plus a few hooks they override? | **Abstract class** |
-| Does the type need **fields, constructors, or protected state**? | **Abstract class** (or concrete base) |
-| Is the operation **stateless and deterministic** (pure transform, helper, formatter)? | **Static function** |
-| Is this method called from **one place** and unlikely to grow another implementation? | **Static function** or instance method |
+| Does it need to be swapped at runtime (fakes in tests, several implementations resolved via DI)? | **Interface** |
+| Do several unrelated types share a contract but no implementation? | **Interface** |
+| Is there a partial implementation that all subclasses share, plus a few hooks they override? | **Abstract class** |
+| Does the type need fields, constructors or protected state? | **Abstract class** (or concrete base) |
+| Is the operation stateless and deterministic (pure transform, helper, formatter)? | **Static function** |
+| Is the method called from one place and unlikely to grow another implementation? | **Static function** or instance method |
 
-Three concrete examples of each choice being the right one:
+One example of each:
 
 ```csharp
 // 1. INTERFACE - external dependency, must be swappable for unit tests
@@ -281,23 +285,22 @@ public static class Slug
 
 #### Why prefer an interface over an abstract class by default?
 
-- **Single inheritance limit:** a class can implement many interfaces but inherit only one base. Forcing consumers into your inheritance chain is invasive.
-- **Mockability:** mocking libraries (Moq, NSubstitute) generate proxies cleanly from interfaces; abstract classes work but require all methods to be `virtual` and sealed members can't be overridden.
-- **No accidental state:** interfaces can't hold fields, which keeps the contract honest. Default interface methods (C# 8+) cover the "just one shared helper" case without dragging in inheritance.
+- **Single inheritance:** a class can implement many interfaces but inherit only one base class. An abstract class takes that slot from whoever uses it.
+- **Mocking:** Moq and NSubstitute generate proxies from interfaces. An abstract class works too, but its methods have to be `virtual`, and sealed members can't be overridden.
+- **No hidden state:** an interface can't hold instance fields. If all you want is one shared helper, a default interface method (C# 8+) does it without a base class.
 
-Use an abstract class when you genuinely have **shared implementation** (fields, constructor logic, base behaviour that every subclass uses). Template Method is the textbook case - everything else is usually better as an interface plus a concrete helper or extension methods.
+Use an abstract class when every subclass shares implementation: fields, constructor logic, base behaviour. Template Method (example 2 above) is the usual case. Everything else is usually better as an interface plus a concrete helper or extension methods.
 
 #### Why prefer a static function over an interface?
 
-- **No DI overhead, no allocation, no mock plumbing in tests** - calls a static method directly.
-- **Forces purity:** if the operation needs a database, clock, or HTTP client, you'll feel the friction of static-ness and naturally promote it to an injected service.
-- **Discoverability:** `Slug.From(...)` is one IDE jump; `ISlugGenerator` requires a registration, an interface, and an implementation to read three files.
+- You call it directly: no DI registration, no allocation, nothing to mock in tests.
+- `Slug.From(...)` is one jump in the IDE. `ISlugGenerator` means reading three files: the registration, the interface and the implementation.
 
-A good heuristic: **if the implementation only ever depends on its arguments, make it static**. The moment it needs an injected dependency (clock, logger, HTTP client, DB), promote it to an instance class behind an interface.
+If the code only depends on its arguments, make it static. Once it needs an injected dependency (clock, logger, HTTP client, database), move it to an instance class behind an interface.
 
 #### Don't create interfaces "just in case"
 
-`IFoo` with a single `Foo` implementation, no tests substituting it, and no DI-driven swapping, is dead weight. Add the interface when you have a *second* implementation (a fake, a stub, a real alternative) - not before. Until then, inject the concrete type directly; ASP.NET Core's DI container resolves concrete types just fine.
+An `IFoo` with a single `Foo`, no test that substitutes it and no swapping through DI is dead weight. It costs you a file and a DI registration, and the code is harder to read. Add the interface when you have a second implementation (a fake, a stub, a real alternative). Until then, inject the concrete type. ASP.NET Core's DI container resolves those too.
 
 ---
 
@@ -305,7 +308,7 @@ A good heuristic: **if the implementation only ever depends on its arguments, ma
 
 ```csharp
 // Positional record (immutable, value equality)
-public record User(string Id, string Name, string Email, DateTime CreatedAt);
+public record User(string Id, string Name, string Email, DateTime CreatedAt, string Role = "user", bool IsActive = true);
 
 // Record with additional members
 public record UserProfile(string Id, string Name, string Email) : IEquatable<UserProfile>
@@ -316,7 +319,7 @@ public record UserProfile(string Id, string Name, string Email) : IEquatable<Use
     public UserProfile WithName(string name) => this with { Name = name };
 }
 
-// Record struct (stack-allocated, value type - C# 10+)
+// Record struct (value type, copied on assignment - C# 10+)
 public readonly record struct Point(double X, double Y)
 {
     public double DistanceTo(Point other) =>
@@ -339,7 +342,7 @@ Console.WriteLine(u1 with { } == u1); // true - structural equality
 string Describe(object obj) => obj switch
 {
     int n when n < 0          => "negative integer",
-    int n                     => $"positive integer: {n}",
+    int n                     => $"zero or positive integer: {n}",
     string { Length: 0 }      => "empty string",
     string s                  => $"string: {s}",
     null                      => "null",
@@ -356,16 +359,16 @@ decimal GetDiscount(User user) => user switch
 };
 
 // List pattern
-string Describe(int[] arr) => arr switch
+string DescribeArray(int[]? arr) => arr switch
 {
+    null        => "null",
     []          => "empty",
     [var x]     => $"single: {x}",
     [var x, var y] => $"pair: {x}, {y}",
-    [var first, .., var last] => $"starts {first}, ends {last}",
-    _           => "many elements"
+    [var first, .., var last] => $"starts {first}, ends {last}"   // three or more
 };
 
-// Deconstruct in patterns
+// Property pattern as a null check
 if (GetUser() is { Name: var name, Email: var email })
     Console.WriteLine($"{name} - {email}");
 ```
@@ -401,16 +404,15 @@ var stats = new
 {
     Total   = users.Count,
     Active  = users.Count(u => u.IsActive),
-    Oldest  = users.Min(u => u.CreatedAt),
-    Newest  = users.Max(u => u.CreatedAt),
+    Oldest  = users.Min(u => (DateTime?)u.CreatedAt),   // null when empty - without the cast it throws
+    Newest  = users.Max(u => (DateTime?)u.CreatedAt),
 };
 
-// Async LINQ (EF Core)
+// Async LINQ (EF Core) - a DTO projection is never tracked, add .AsNoTracking() when you return entities
 var activeUsers = await dbContext.Users
     .Where(u => u.IsActive && u.Role == "admin")
     .OrderBy(u => u.Name)
     .Select(u => new UserDto(u.Id, u.Name, u.Email))
-    .AsNoTracking()
     .ToListAsync(cancellationToken);
 
 // Chunk (batching)
@@ -516,6 +518,7 @@ public class Result<T>
 using Azure.Identity;
 using Azure.Security.KeyVault.Secrets;
 using Microsoft.Extensions.Azure;
+using Microsoft.Extensions.Http.Resilience;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -528,8 +531,9 @@ builder.Services.AddAzureClients(clients =>
 });
 
 // Services
+builder.Services.AddControllers();   // needed by app.MapControllers()
 builder.Services.AddSingleton<IUserRepository, CosmosUserRepository>();
-builder.Services.AddScoped<IUserService, UserService>();
+builder.Services.AddScoped<UserService>();
 builder.Services.AddTransient<IEmailSender, SmtpEmailSender>();
 
 // HttpClient with resilience
@@ -538,12 +542,12 @@ builder.Services.AddHttpClient<IGitHubClient, GitHubClient>(c =>
     c.BaseAddress = new Uri("https://api.github.com/");
     c.DefaultRequestHeaders.Add("User-Agent", "MyApp/1.0");
 })
-.AddStandardResilienceHandler();   // retries, circuit breaker, timeouts (Polly)
+.AddStandardResilienceHandler(o =>        // retries, circuit breaker, timeouts (Polly)
+    o.Retry.DisableForUnsafeHttpMethods());   // the default also retries POST, PUT, PATCH and DELETE
 
-// Options pattern
-builder.Services.Configure<DatabaseOptions>(builder.Configuration.GetSection("Database"));
+// Options pattern - validated at startup (Configure<DatabaseOptions>(section) is the short form, no validation)
 builder.Services.AddOptions<DatabaseOptions>()
-    .BindConfiguration("Database")
+    .BindConfiguration(DatabaseOptions.Section)
     .ValidateDataAnnotations()
     .ValidateOnStart();
 
@@ -576,18 +580,17 @@ public class DatabaseService(IOptions<DatabaseOptions> opts)
 
 ## Logging
 
-> **🛠️ Deeper reference** - this section covers JSON logging setup, log levels, structured logging, source-generated `[LoggerMessage]`, scopes, and the decorator pattern with Scrutor. It's a mini-guide, not a quick-reference snippet.
-
-`Microsoft.Extensions.Logging` is the standard abstraction; back it with a real sink (Serilog, OpenTelemetry, or the built-in console). The default `WebApplication.CreateBuilder` already wires console + debug + event source providers - the rules below cover what to do with that.
+Log through `Microsoft.Extensions.Logging` and back it with a real sink: Serilog, OpenTelemetry or the built-in console. `WebApplication.CreateBuilder` already adds the console, debug and event source providers.
 
 ### Sensible defaults in `Program.cs`
 
 ```csharp
 using Microsoft.Extensions.Logging;
+using OpenTelemetry.Logs;
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. Strip the noisy defaults, then add what you actually want.
+// 1. Remove the default providers, then add your own.
 builder.Logging.ClearProviders();
 
 // 2. JSON to stdout - parseable by any log shipper (App Insights, Loki, Datadog).
@@ -595,28 +598,25 @@ builder.Logging.ClearProviders();
 builder.Logging.AddJsonConsole(options =>
 {
     options.IncludeScopes        = true;
-    options.TimestampFormat      = "yyyy-MM-ddTHH:mm:ss.fffZ ";
+    options.TimestampFormat      = "yyyy-MM-ddTHH:mm:ss.fffZ";
     options.UseUtcTimestamp      = true;
     options.JsonWriterOptions    = new() { Indented = false };
 });
 
-// 3. OpenTelemetry / Application Insights pick this up automatically.
+// 3. OpenTelemetry - sends nothing until you add an exporter.
+//    dotnet add package OpenTelemetry.Exporter.OpenTelemetryProtocol
+//    For Application Insights, replace AddOtlpExporter() with
+//    builder.Services.AddOpenTelemetry().UseAzureMonitor() from Azure.Monitor.OpenTelemetry.AspNetCore.
 builder.Logging.AddOpenTelemetry(o =>
 {
     o.IncludeScopes           = true;
     o.IncludeFormattedMessage = true;
     o.ParseStateValues        = true;
+    o.AddOtlpExporter();   // endpoint from OTEL_EXPORTER_OTLP_ENDPOINT
 });
-
-// 4. Filters - keep framework noise down, keep your code at Information.
-builder.Logging.SetMinimumLevel(LogLevel.Information);
-builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
-builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.Warning);
-builder.Logging.AddFilter("Azure",                  LogLevel.Warning);
-builder.Logging.AddFilter("MyApp",                  LogLevel.Information);
 ```
 
-Matching `appsettings.json` (env-specific overrides in `appsettings.Production.json`):
+Set the levels in `appsettings.json`, with overrides in `appsettings.Production.json`. Do not repeat them with `AddFilter` in code: for the same category the code rule wins and the override in the file does nothing.
 
 ```json
 {
@@ -642,7 +642,7 @@ Matching `appsettings.json` (env-specific overrides in `appsettings.Production.j
 | `Error` | An operation failed; the caller will see a failure | Yes |
 | `Critical` | The process is unhealthy / about to terminate | Yes - alert on it |
 
-Rule of thumb: an on-call engineer reading `Warning` and above at 3am should learn something actionable. If a log line doesn't help diagnose a problem, it's `Debug` or it shouldn't exist.
+An engineer on call who reads `Warning` and above at 3am should learn something they can act on. If a log line doesn't help diagnose a problem, make it `Debug` or delete it.
 
 ### Structured logging - always use named placeholders
 
@@ -651,16 +651,15 @@ Rule of thumb: an on-call engineer reading `Warning` and above at 3am should lea
 logger.LogInformation("Order {OrderId} processed for customer {CustomerId} in {Elapsed}ms",
     order.Id, order.CustomerId, sw.ElapsedMilliseconds);
 
-// WRONG - string interpolation flattens everything into one Message string,
-// destroying the structure and making it un-queryable.
+// WRONG - string interpolation flattens everything into one Message string you can't query by property
 logger.LogInformation($"Order {order.Id} processed for customer {order.CustomerId}");
 ```
 
-Analyzer `CA2254` will flag the interpolation form - enable it.
+Analyzer `CA2254` flags the interpolated form, but only as an editor suggestion. To see it in `dotnet build` and CI, set `dotnet_diagnostic.CA2254.severity = warning` in `.editorconfig`.
 
 ### Source-generated logging - `[LoggerMessage]` (preferred for hot paths)
 
-`LoggerMessageAttribute` (.NET 6+) generates a strongly-typed, zero-allocation log method at compile time. It avoids boxing of value types, validates the template at build time, and reads better at call sites.
+`LoggerMessageAttribute` (.NET 6+) generates a strongly-typed, zero-allocation log method at compile time. Value types are not boxed, the template is checked at build time, and the call site is easier to read.
 
 ```csharp
 public partial class OrderService(ILogger<OrderService> logger)
@@ -686,7 +685,7 @@ public partial class OrderService(ILogger<OrderService> logger)
 }
 ```
 
-Use `[LoggerMessage]` for **every recurring log line** in production code. Reach for `logger.LogInformation(...)` only for one-off / startup messages.
+Use `[LoggerMessage]` for every recurring log line in production code. Keep `logger.LogInformation(...)` for one-off and startup messages.
 
 ### Scopes - propagate context to every log line in a block
 
@@ -704,11 +703,11 @@ using (logger.BeginScope(new Dictionary<string, object>
 // Every log line emitted inside the using block carries CorrelationId + UserId.
 ```
 
-ASP.NET Core already opens a scope per request containing `RequestId` and `TraceId`; you usually don't need to add another at the top level - add scopes inside long-running operations or background jobs where the framework hasn't.
+ASP.NET Core already opens a scope per request with `RequestId` and `TraceId`, so you usually don't need another at the top level. Add scopes in background jobs and long-running operations, where the framework hasn't.
 
 ### Logging decorator pattern - cross-cutting timing/auditing
 
-A logging decorator is a small class that implements the same interface as the thing it wraps, logs around each call, and delegates. It's the cleanest way to add timing/auditing without sprinkling `logger.Log...` calls through business code, and is well-supported in .NET via DI.
+A logging decorator implements the same interface as the class it wraps, logs around each call and passes the call on. Timing and audit logging stay out of the business code.
 
 ```csharp
 public interface IOrderService
@@ -753,7 +752,7 @@ public sealed class LoggingOrderService(
 
 #### Wiring decorators in DI - Scrutor (clean) or manual (no extra package)
 
-The built-in `IServiceCollection` has no first-class decorator API, but **Scrutor** (`dotnet add package Scrutor`) adds one and is the de-facto standard:
+The built-in `IServiceCollection` has no decorator API. Scrutor (`dotnet add package Scrutor`) adds one and is the usual choice:
 
 ```csharp
 builder.Services.AddScoped<IOrderService, OrderService>();
@@ -779,22 +778,21 @@ builder.Services.AddScoped<IOrderService>(sp =>
 
 #### When to use a logging decorator
 
-- **Cross-cutting concerns on a stable interface boundary** - one place to add timing, retries, audit, or metrics for every method on the interface.
-- **Keeping business code free of logging plumbing** - the inner `OrderService` doesn't know about logging; it's testable in isolation.
-- **Pairs naturally with caching/retry decorators** for chains like `Logging → Retry → Caching → Real`.
+Use one to add timing, retries, audit or metrics to every method on a stable interface, all in one place. The inner `OrderService` knows nothing about logging, so you can test it on its own. Decorators also chain: `Logging → Retry → Caching → Real`.
 
-Avoid decorators when:
-- The interface has many methods and only one or two need logging - just inline `[LoggerMessage]` calls there.
-- The wrapped logic varies per method enough that the decorator becomes a `switch` statement - that's a smell.
-- You want method-level *parameter* logging beyond a couple of fields - use a source generator or AOP (Castle DynamicProxy, MethodBoundaryAspect) instead.
+Avoid one when:
+
+- Only one or two methods on a big interface need logging. Put `[LoggerMessage]` calls in those methods.
+- The wrapped logic varies so much per method that the decorator becomes a `switch` statement.
+- You want to log more than a couple of method parameters. Use a source generator or AOP (Castle DynamicProxy, MethodBoundaryAspect.Fody).
 
 ### Common pitfalls
 
-- **Don't log and rethrow at every layer.** Log at the boundary that decides the user-facing failure (controller, message handler, top-level worker). Inner code throws; the boundary logs once with context.
-- **Don't log secrets.** Tokens, connection strings, passwords, PII - even via structured properties, they'll land in your log backend. Mask in the call site, not after.
-- **Don't `await` inside the log message arguments** - the message is built only if the level is enabled, but the arguments are always evaluated. Compute first, log second.
-- **Don't use `Console.WriteLine`.** It bypasses filters, providers, scopes, and structured properties.
-- **Check `IsEnabled` for expensive payloads** - `if (logger.IsEnabled(LogLevel.Debug)) logger.LogDebug(...)` avoids building a big string when Debug is off. `[LoggerMessage]` does this for you.
+- **Don't log and rethrow at every layer.** Inner code throws. The boundary that decides the user-facing failure (controller, message handler, top-level worker) logs it once, with context.
+- **Don't log secrets.** Tokens, connection strings, passwords and PII all land in your log backend, structured properties included. Mask them at the call site, not after.
+- **Don't `await` inside the log arguments.** The message is built only if the level is enabled, but the arguments are always evaluated. Compute first, then log.
+- **Don't use `Console.WriteLine` in service code.** It has no levels or redaction, and it bypasses filters, providers, scopes and structured properties. Use `ILogger<T>`.
+- **Check `IsEnabled` for expensive payloads.** `if (logger.IsEnabled(LogLevel.Debug)) logger.LogDebug(...)` avoids building a big string when Debug is off. With `[LoggerMessage]` the arguments are still evaluated, so keep the check around the call there too. Analyzer `CA1873` (.NET 10 SDK) finds these.
 
 ---
 
@@ -824,8 +822,14 @@ var credential = new ClientSecretCredential(
     clientId:     Environment.GetEnvironmentVariable("AZURE_CLIENT_ID")!,
     clientSecret: Environment.GetEnvironmentVariable("AZURE_CLIENT_SECRET")!);
 
-// ✅ Workload identity (GitHub Actions / AKS pod) - current preferred CI/CD auth pattern (as of 2026)
+// ✅ Workload identity on AKS - uses the token file the webhook puts in the pod
 var credential = new WorkloadIdentityCredential();
+
+// ✅ GitHub Actions - run azure/login with OpenID Connect first, then use its Azure CLI session
+//    (DefaultAzureCredential finds it too, unless AZURE_TOKEN_CREDENTIALS=prod drops the CLI)
+var credential = new AzureCliCredential();
+
+// Azure Pipelines has its own credential: AzurePipelinesCredential
 
 // Get token manually (for raw HTTP calls)
 var token = await credential.GetTokenAsync(
@@ -856,6 +860,7 @@ await foreach (var props in client.GetPropertiesOfSecretsAsync())
 await client.StartDeleteSecretAsync("my-secret");
 
 // Inject via IConfiguration (recommended for ASP.NET Core)
+// dotnet add package Azure.Extensions.AspNetCore.Configuration.Secrets
 // builder.Configuration.AddAzureKeyVault(kvUri, new DefaultAzureCredential());
 // Then: config["my-secret"]
 ```
@@ -863,8 +868,10 @@ await client.StartDeleteSecretAsync("my-secret");
 ### Blob Storage
 
 ```csharp
+using Azure.Storage;      // StorageTransferOptions
 using Azure.Storage.Blobs;
 using Azure.Storage.Blobs.Models;
+using Azure.Storage.Sas;  // BlobSasBuilder, BlobSasPermissions
 
 var serviceClient    = new BlobServiceClient(new Uri($"https://{account}.blob.core.windows.net/"), credential);
 var containerClient  = serviceClient.GetBlobContainerClient("my-container");
@@ -899,14 +906,23 @@ var sasBuilder = new BlobSasBuilder
     ExpiresOn         = DateTimeOffset.UtcNow.AddHours(1),
 };
 sasBuilder.SetPermissions(BlobSasPermissions.Read);
+
+// Sign with a user delegation key - the identity needs Storage Blob Data Reader on the account,
+// or Storage Blob Delegator there plus Data Reader on the container. A SAS never grants more than its signer has.
+UserDelegationKey key = await serviceClient.GetUserDelegationKeyAsync(
+    new BlobGetUserDelegationKeyOptions(sasBuilder.ExpiresOn));
+Uri sasUri = blobClient.GenerateUserDelegationSasUri(sasBuilder, key);
 ```
 
 ### Azure Resource Manager
 
 ```csharp
+using Azure;       // WaitUntil
+using Azure.Core;  // ResourceIdentifier, AzureLocation
+using Azure.Identity;
 using Azure.ResourceManager;
-using Azure.ResourceManager.Resources;
 using Azure.ResourceManager.Compute;
+using Azure.ResourceManager.Resources;
 
 var armClient  = new ArmClient(new DefaultAzureCredential());
 var subscription = await armClient.GetDefaultSubscriptionAsync();
@@ -946,13 +962,14 @@ dotnet add package Azure.Identity   # for modern auth
 ### Query client
 
 ```csharp
+using System.Data;  // IDataReader
 using Kusto.Data;
 using Kusto.Data.Common;
 using Kusto.Data.Net.Client;
 using Azure.Identity;
 using Azure.Core;
 
-// Build connection string with AAD token provider
+// Build connection string with a Microsoft Entra ID token credential
 var credential    = new DefaultAzureCredential();
 var clusterUri    = "https://mycluster.westeurope.kusto.windows.net";
 var databaseName  = "mydb";
@@ -967,15 +984,15 @@ using var queryClient = KustoClientFactory.CreateCslQueryProvider(connectionStri
 
 ```csharp
 // Simple query
-var query   = "MyTable | where Timestamp > ago(1h) | take 100";
-var reader  = await queryClient.ExecuteQueryAsync(databaseName, query, new ClientRequestProperties());
+var query = "MyTable | where Timestamp > ago(1h) | project UserId, Count, Timestamp | take 100";
+using var reader = await queryClient.ExecuteQueryAsync(databaseName, query, new ClientRequestProperties());
 
 while (reader.Read())
 {
-    var name      = reader.GetString(0);
+    var userId    = reader.GetString(0);
     var count     = reader.GetInt64(1);
     var timestamp = reader.GetDateTime(2);
-    Console.WriteLine($"{name}: {count} at {timestamp}");
+    Console.WriteLine($"{userId}: {count} at {timestamp}");
 }
 
 // Parameterised query (prevents KQL injection)
@@ -1005,7 +1022,7 @@ public static async Task<List<T>> QueryAsync<T>(
     ClientRequestProperties? props = null,
     CancellationToken ct = default)
 {
-    using var reader = await client.ExecuteQueryAsync(database, kql, props ?? new());
+    using var reader = await client.ExecuteQueryAsync(database, kql, props ?? new(), ct);
     var results = new List<T>();
     while (reader.Read()) results.Add(mapper(reader));
     return results;
@@ -1014,19 +1031,21 @@ public static async Task<List<T>> QueryAsync<T>(
 
 ### Validate KQL queries locally
 
-The `Kusto.Language` package provides an offline KQL parser - no cluster connection required. Use it in CI pipelines, editors, or pre-flight checks before sending queries to ADX/Sentinel.
+`Kusto.Language` parses KQL offline, with no cluster connection. Use it in CI, in an editor, or to check a query before it goes to ADX or Sentinel.
 
 ```bash
 # Offline KQL parser - separate from the query/ingest packages (namespace: Kusto.Language)
+# The package is under a Microsoft EULA; the source (github.com/microsoft/Kusto-Query-Language) is Apache-2.0
 dotnet add package Microsoft.Azure.Kusto.Language
 ```
 
 ```csharp
+using System.Text.Json;
 using Kusto.Language;
 using Kusto.Language.Symbols;
 
 // ── 1. Syntax-only validation (pure offline, no schema needed) ──────────────
-string kql = "MyTable | where Timestamp > ago(1h) | summarize count() by Category";
+string kql = "MyTable | where Timestamp > ago(1h) | summarize count() by EventType";
 
 KustoCode parsed      = KustoCode.Parse(kql);
 var       diagnostics = parsed.GetDiagnostics();
@@ -1098,18 +1117,8 @@ foreach (var tableEntry in tablesJson.EnumerateObject())
         .EnumerateArray()
         .Select(col =>
         {
-            var csType = col.GetProperty("CslType").GetString() switch
-            {
-                "datetime"  => ScalarTypes.DateTime,
-                "string"    => ScalarTypes.String,
-                "long"      => ScalarTypes.Long,
-                "real"      => ScalarTypes.Real,
-                "bool"      => ScalarTypes.Bool,
-                "dynamic"   => ScalarTypes.Dynamic,
-                "guid"      => ScalarTypes.Guid,
-                "timespan"  => ScalarTypes.TimeSpan,
-                _           => ScalarTypes.String,
-            };
+            // Knows every KQL scalar type, int and decimal included
+            var csType = ScalarTypes.GetSymbol(col.GetProperty("CslType").GetString()!) ?? ScalarTypes.String;
             return new ColumnSymbol(col.GetProperty("Name").GetString()!, csType);
         })
         .ToArray();
@@ -1120,23 +1129,23 @@ foreach (var tableEntry in tablesJson.EnumerateObject())
 GlobalState liveGlobals = GlobalState.Default.WithDatabase(
     new DatabaseSymbol(databaseName, [.. tables]));
 
-// Now validate any KQL query against the real schema - offline
+// Now validate KQL against the real tables - offline (stored functions are not loaded, so a call to one is an error)
 var check = KustoCode.ParseAndAnalyze("MyTable | where Timestamp > ago(1d)", liveGlobals);
 Console.WriteLine(check.GetDiagnostics().Count == 0 ? "Valid" : "Invalid");
 ```
 
 ```csharp
-// ── 5. Server-side dry run via set noexec (requires cluster) ────────────────
-// Compiles the query against the real schema but skips execution entirely.
-// No scan cost, no results returned - useful when you don't have the schema locally.
-string noExecKql = $"set noexec;\n{kql}";
+// ── 5. Server-side check with take 0 (requires cluster) ─────────────────────
+// Compiles the query against the real schema and returns no rows.
+// Useful when you don't have the schema locally. Leave out any final render or semicolon.
+string checkKql = $"{kql}\n| take 0";
 try
 {
     using var reader = await queryClient.ExecuteQueryAsync(
-        databaseName, noExecKql, new ClientRequestProperties());
-    Console.WriteLine("Query compiled successfully (noexec)");
+        databaseName, checkKql, new ClientRequestProperties());
+    Console.WriteLine("Query compiled successfully");
 }
-catch (Exception ex) when (ex.GetType().Name.Contains("KustoService"))
+catch (Kusto.Data.Exceptions.KustoBadRequestException ex)  // syntax and semantic errors
 {
     Console.WriteLine($"Compilation failed: {ex.Message}");
 }
@@ -1183,6 +1192,9 @@ var q2Result      = batchResponse.Value.GetResult<long>(q2Id);
 ### Kusto ingest
 
 ```csharp
+using System.Text;
+using System.Text.Json;
+using Kusto.Data.Ingestion;   // IngestionMappingKind
 using Kusto.Ingest;
 
 var ingestUri     = "https://ingest-mycluster.westeurope.kusto.windows.net";
@@ -1214,15 +1226,16 @@ await ingestClient.IngestFromStorageAsync(
     ingestProps);
 ```
 
-> **See also:** [KQL](/docs/cheatsheets/kql-cheatsheet) - the query language used in ADX and Log Analytics. Covers query structure, joins, aggregations, and threat hunting patterns that complement this SDK reference.
+> **See also:** [KQL](/docs/cheatsheets/kql-cheatsheet) - query structure, joins, aggregations and threat hunting patterns for ADX and Log Analytics.
 
 ---
 
 ## Testing with xUnit
 
-> **🛠️ Deeper reference** - this section covers xUnit patterns with Moq, FluentAssertions, Theory/InlineData, NullLogger, and coverage reporting.
-
-> **Licensing and versions:** FluentAssertions 8+ needs a paid Xceed licence for commercial use; 7.x stays Apache-2.0 (pin `7.*`), and AwesomeAssertions is an Apache-2.0 community fork with the same API under `using AwesomeAssertions;`. The `xunit` 2.x package now gets security fixes only - use xUnit v3 (`xunit.v3`). Current v3 runs on Microsoft.Testing.Platform (MTP), so on the .NET 10+ SDK opt `dotnet test` into MTP mode with a `global.json` containing `{ "test": { "runner": "Microsoft.Testing.Platform" } }`. In MTP mode, coverage comes from extensions (`--coverage` with Microsoft.Testing.Extensions.CodeCoverage, or `--coverlet` with coverlet.MTP) rather than VSTest's `--collect`.
+- **xUnit:** use v3 (`xunit.v3`). The `xunit` 2.x package now gets security fixes only.
+- **FluentAssertions:** 8+ needs a paid Xceed licence for commercial use. 7.x stays Apache-2.0, so pin `7.*`, or use AwesomeAssertions, an Apache-2.0 community fork with the same API under `using AwesomeAssertions;`.
+- **Test runner:** current v3 runs on Microsoft.Testing.Platform (MTP). On the .NET 10+ SDK, opt `dotnet test` into MTP mode with a `global.json` containing `{ "test": { "runner": "Microsoft.Testing.Platform" } }`.
+- **Coverage:** in MTP mode it comes from an extension, `--coverage` with Microsoft.Testing.Extensions.CodeCoverage or `--coverlet` with coverlet.MTP. `--collect` is the VSTest option.
 
 ```csharp
 // MyApp.Tests/UserServiceTests.cs
@@ -1238,7 +1251,7 @@ public class UserServiceTests
 
     public UserServiceTests()
     {
-        _sut = new UserService(_repoMock.Object, NullLogger<UserService>.Instance, TimeProvider.System);
+        _sut = new UserService(_repoMock.Object, NullLogger<UserService>.Instance);
     }
 
     [Fact]
@@ -1246,21 +1259,21 @@ public class UserServiceTests
     {
         // Arrange
         var expected = new User("1", "Alice", "alice@example.com", DateTime.UtcNow);
-        _repoMock.Setup(r => r.GetByIdAsync("1", default)).ReturnsAsync(expected);
+        _repoMock.Setup(r => r.GetByIdAsync("1", It.IsAny<CancellationToken>())).ReturnsAsync(expected);
 
         // Act
-        var result = await _sut.GetUserAsync("1");
+        var result = await _sut.GetUserAsync("1", TestContext.Current.CancellationToken);
 
         // Assert
         result.Should().BeEquivalentTo(expected);
-        _repoMock.Verify(r => r.GetByIdAsync("1", default), Times.Once);
+        _repoMock.Verify(r => r.GetByIdAsync("1", It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task GetUserAsync_WhenNotFound_ReturnsNull()
     {
-        _repoMock.Setup(r => r.GetByIdAsync(It.IsAny<string>(), default)).ReturnsAsync((User?)null);
-        var result = await _sut.GetUserAsync("999");
+        _repoMock.Setup(r => r.GetByIdAsync(It.IsAny<string>(), It.IsAny<CancellationToken>())).ReturnsAsync((User?)null);
+        var result = await _sut.GetUserAsync("999", TestContext.Current.CancellationToken);
         result.Should().BeNull();
     }
 
@@ -1283,7 +1296,7 @@ dotnet test --collect:"XPlat Code Coverage"
 # MTP mode + Microsoft.Testing.Extensions.CodeCoverage
 dotnet test -- --coverage --coverage-output-format cobertura
 dotnet tool install -g dotnet-reportgenerator-globaltool
-reportgenerator -reports:"**/coverage.cobertura.xml" -targetdir:"coverage" -reporttypes:Html
+reportgenerator -reports:"**/*cobertura*.xml" -targetdir:"coverage" -reporttypes:Html
 ```
 
 ---
@@ -1382,10 +1395,9 @@ public static class StringExtensionMembers
 
 ## Anti-patterns
 
-- ⚠️ **`Console.WriteLine` in service code** - bypasses the logging pipeline with no levels, no structured fields, and no redaction. Use `ILogger<T>` everywhere.
-- 🚨 **`async void`** - exceptions are unobservable and crash the process; the only valid use is event handlers. Use `async Task` for everything else.
-- 🔬 **Logging and rethrowing at every layer** - log once at the boundary that owns the user-facing failure (controller, worker). Inner methods throw; the boundary logs once with full context.
-- ⚠️ **Not propagating `CancellationToken`** - passing `default` or `CancellationToken.None` silently opts out of cancellation. Accept and forward `ct` through every async call.
-- 🔬 **`IFoo` with a single `Foo` and no tests substituting it** - premature abstraction with real costs (extra file, DI registration, harder to read). Inject the concrete type; add the interface when you have a second implementation or a test fake.
-- 🔬 **`ConfigureAwait(false)` in ASP.NET Core** - the synchronisation context is absent in ASP.NET Core; `ConfigureAwait(false)` is a no-op there and misleads readers. Remove it from ASP.NET Core project code; keep it in library code that may be consumed outside of ASP.NET Core.
-- 🚨 **Swallowing exceptions with empty `catch {}`** - silently absorbs failures that should propagate. Always log with `logger.LogError(ex, ...)` or rethrow, never swallow.
+- **`async void`:** exceptions can't be observed and crash the process. Event handlers are the only valid use. Everywhere else, use `async Task`.
+- **Empty `catch {}`:** the failure disappears. Log it with `logger.LogError(ex, ...)` or rethrow.
+- **Not passing on `CancellationToken`:** `default` or `CancellationToken.None` silently opts out of cancellation. Accept `ct` and forward it through every async call.
+- **`ConfigureAwait(false)` in ASP.NET Core:** there is no synchronisation context, so it does nothing and misleads whoever reads it. Remove it from ASP.NET Core projects. Keep it in library code that may be used outside ASP.NET Core.
+
+For logging mistakes, see [Common pitfalls](#common-pitfalls). For interfaces nobody needs yet, see [Don't create interfaces "just in case"](#dont-create-interfaces-just-in-case).

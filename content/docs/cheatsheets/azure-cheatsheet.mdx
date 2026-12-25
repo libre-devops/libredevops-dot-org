@@ -727,7 +727,7 @@ az identity federated-credential create \
   --identity-name     mi-myapp-prod \
   --resource-group    rg-myapp-prod-uksouth \
   --issuer            "$OIDC_ISSUER" \
-  --subject           "system:serviceaccount:my-namespace:my-service-account" \
+  --subject           "system:serviceaccount:my-namespace:my-sa" \
   --audiences         "api://AzureADTokenExchange"
 
 # Stop / start cluster (save cost in dev)

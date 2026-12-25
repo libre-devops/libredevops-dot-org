@@ -1,17 +1,15 @@
 ---
 title: Bash Standards
-description: Production standards for writing, structuring, testing, and operating Bash - strict mode and safety, coding style and naming, quoting, functions, error handling and traps, structured logging, observability and Azure telemetry sync, secrets handling and supply-chain security, ShellCheck and bats testing, and CI/CD. Targets Bash 4.4+.
+description: "Rules for writing, testing and running Bash 4.4+ scripts: strict mode, quoting, error traps, logging, Azure telemetry, secrets, ShellCheck, bats and CI."
 ---
 
 import { AiExport } from '@/components/ai-export'
 
 # Bash Standards
 
-An opinionated, production-grade set of standards for writing Bash that is safe, predictable, observable, secure, and testable. It covers strict mode, coding style and naming, quoting, functions, error handling and traps, structured logging, observability, shipping telemetry into Azure Monitor, secrets handling and supply-chain security, ShellCheck and bats testing, and CI/CD.
+Rules for writing, testing and running Bash scripts, with code to copy. They start from the [Google Shell Style Guide](https://google.github.io/styleguide/shellguide.html).
 
-> **Scope:** Bash 4.4+ (5.x preferred) for automation, CI/CD glue, and operational tooling. macOS ships Bash 3.2 - install 5.x with Homebrew (`brew install bash`). If a script must run under POSIX `sh`, that is a different language with its own constraints; these standards assume a real `bash` interpreter. For anything with non-trivial data structures, real error types, or heavy logic, reach for Python or PowerShell instead - Bash is for orchestrating processes, not for building applications.
->
-> **Grounding:** [Google Shell Style Guide](https://google.github.io/styleguide/shellguide.html) · [ShellCheck](https://www.shellcheck.net/) · [Bash manual](https://www.gnu.org/software/bash/manual/bash.html).
+> **Scope:** Bash 4.4+ (5.x preferred) for automation, CI/CD and operational tooling. macOS ships Bash 3.2, so install 5.x with Homebrew (`brew install bash`). POSIX `sh` is a different language with its own limits, and these rules assume a real `bash`.
 
 ---
 
@@ -19,15 +17,11 @@ An opinionated, production-grade set of standards for writing Bash that is safe,
 
 ## Why standards?
 
-Bash is the most dangerous language most engineers use daily, precisely because it looks easy. Unquoted variables word-split, a failed command in the middle of a script is ignored by default, and a typo'd variable expands to the empty string. Standards turn Bash from a footgun into reliable automation:
+Bash is the most dangerous language most engineers use daily, because it looks easy. An unquoted variable word-splits, a failed command in the middle of a script is ignored by default, and a typo in a variable name expands to an empty string.
 
-- Scripts fail loudly at the first error instead of silently continuing with corrupt state
-- Quoting and word-splitting bugs - the cause of most shell incidents - are designed out
-- ShellCheck catches whole classes of mistakes before review
-- Every script has the same shape, so any engineer can read and modify it
-- When to stop using Bash and switch to a real language is an explicit decision, not an accident
+Follow these rules and a script stops at the first error. ShellCheck finds whole classes of mistakes before a reviewer has to. Every script also has the same shape, so any engineer can open one and change it.
 
-> **Rule:** Know the ceiling. If a script grows past ~200 lines, needs associative data, parses JSON/YAML/XML, or does arithmetic-heavy logic, it has outgrown Bash. Rewrite it in Python or PowerShell. Bash excels at gluing commands together; it is a poor place for business logic.
+> **Rule:** If a script grows past about 200 lines, needs associative data or real error types, parses JSON/YAML/XML, or does a lot of arithmetic, it has outgrown Bash. Rewrite it in Python or PowerShell. Bash is good at gluing commands together and a poor place for business logic.
 
 ---
 
@@ -36,11 +30,11 @@ Bash is the most dangerous language most engineers use daily, precisely because 
 | Tool | Purpose | Notes |
 |:--|:--|:--|
 | `bash` | Interpreter | 4.4+ minimum, 5.x preferred |
-| `shellcheck` | Static analysis | The single most valuable Bash tool - run on every script |
-| `shfmt` | Formatter | Deterministic formatting; `shfmt -i 2` for 2-space indent |
-| `bats-core` | Testing | Unit tests with `bats-assert`, `bats-support`, `bats-file` |
+| [`shellcheck`](https://www.shellcheck.net/) | Static analysis | The most valuable tool here. Run it on every script |
+| [`shfmt`](https://github.com/mvdan/sh) | Formatter | Deterministic. `shfmt -i 2 -ci -bn` is close to Google style |
+| [`bats-core`](https://bats-core.readthedocs.io/) | Testing | Unit tests, with `bats-assert`, `bats-support` and `bats-file` for readable assertions |
 
-> **Rule:** ShellCheck is mandatory, not optional. Every script passes `shellcheck` with zero warnings in CI. Where a warning is a genuine false positive, suppress it inline with a justified `# shellcheck disable=SCxxxx` comment naming the reason - never disable globally.
+> **Rule:** Every script passes `shellcheck` with zero warnings in CI. If a warning is a false positive, suppress it on that line with `# shellcheck disable=SCxxxx` and the reason. Never disable a check globally.
 
 ### Repository layout
 
@@ -58,7 +52,14 @@ my-tooling/
 └── .editorconfig               # 2-space indent for *.sh / *.bash
 ```
 
-> **Rule:** Executables in `bin/` have no file extension and are invoked by name (`deploy`, not `deploy.sh`); sourced libraries in `lib/` keep the `.sh` extension to signal "source me, do not execute me". A library must never run code at the top level beyond defining functions and readonly constants.
+```
+# .shellcheckrc
+shell=bash                # lib/*.sh has no shebang
+source-path=SCRIPTDIR     # resolve sourced files from the script's own folder
+external-sources=true     # follow them
+```
+
+> **Rule:** Executables in `bin/` have no file extension and are run by name (`deploy`, not `deploy.sh`). Libraries in `lib/` keep `.sh`, which tells people to source them. A library never runs code at the top level beyond defining functions and readonly constants.
 
 ---
 
@@ -66,7 +67,7 @@ my-tooling/
 
 ### Shebang and strict mode
 
-Every script starts identically. This preamble is non-negotiable.
+Every script starts like this, no exceptions.
 
 ```bash
 #!/usr/bin/env bash
@@ -75,26 +76,26 @@ Every script starts identically. This preamble is non-negotiable.
 # Usage: deploy --env <dev|prd> [--dry-run]
 
 set -Eeuo pipefail
+shopt -s inherit_errexit   # keep errexit on inside $( ... )
 ```
-
-`set -Eeuo pipefail` is four protections in one:
 
 | Flag | Effect |
 |:--|:--|
-| `-e` (`errexit`) | Exit immediately if any command exits non-zero (with important exceptions - see Error Handling) |
-| `-u` (`nounset`) | Treat expansion of an unset variable as an error, not the empty string |
-| `-o pipefail` | A pipeline fails if **any** stage fails, not just the last |
-| `-E` (`errtrace`) | `ERR` traps are inherited by functions, subshells, and command substitutions |
+| `-e` (`errexit`) | Exit when a command exits non-zero, with the exceptions in [Error Handling](#error-handling) |
+| `-u` (`nounset`) | An unset variable is an error. Without it, `rm -rf "${dir}/"` with no `dir` set is `rm -rf /` |
+| `-o pipefail` | A pipeline fails if **any** stage fails. Without it, only the last stage counts |
+| `-E` (`errtrace`) | Functions, subshells and command substitutions inherit the `ERR` trap |
 
-> **Rule:** `#!/usr/bin/env bash`, never `#!/bin/bash`. `/bin/bash` does not exist on all systems (NixOS, some minimal containers, BSDs) and may be an old version. `env` resolves `bash` from `PATH`.
+> **Rule:** `#!/usr/bin/env bash`, never `#!/bin/bash`. `/bin/bash` does not exist on every system (NixOS, some minimal containers, BSDs) and may be an old version. `env` finds `bash` on the `PATH`. The Google guide asks for `#!/bin/bash`; this is a deliberate difference.
 
 ### The `main` pattern
 
-Wrap the script body in functions and a `main`, called last with `"$@"`. This makes the script sourceable for testing (a test can source it without executing `main`) and keeps top-level scope clean.
+Put the script body in functions and call `main "$@"` last. A test can then source the script without running it, and the top level stays clean.
 
 ```bash
 #!/usr/bin/env bash
 set -Eeuo pipefail
+shopt -s inherit_errexit
 
 # Declare then assign, then mark readonly - combining them would mask the
 # subshell's exit code (see Variables & Quoting).
@@ -116,14 +117,34 @@ main() {
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --env)     env="$2"; shift 2 ;;
-      --dry-run) dry_run=true; shift ;;
-      -h|--help) usage; exit 0 ;;
-      *) log_error "Unknown argument: $1"; usage >&2; exit 2 ;;
+      --env)
+        [[ $# -ge 2 ]] || {
+          log_error "--env needs a value"
+          exit 2
+        }
+        env="$2"
+        shift 2
+        ;;
+      --dry-run)
+        dry_run=true
+        shift
+        ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      *)
+        log_error "Unknown argument: $1"
+        usage >&2
+        exit 2
+        ;;
     esac
   done
 
-  [[ -n "${env}" ]] || { log_error "--env is required"; exit 2; }
+  [[ -n "${env}" ]] || {
+    log_error "--env is required"
+    exit 2
+  }
 
   log_info "Deploying to ${env} (dry_run=${dry_run})"
   # ... real work ...
@@ -139,7 +160,7 @@ fi
 
 ## Coding Style & Naming
 
-Follow the [Google Shell Style Guide](https://google.github.io/styleguide/shellguide.html), enforced by `shfmt` and `shellcheck` so style is never a review topic.
+Follow the [Google Shell Style Guide](https://google.github.io/styleguide/shellguide.html) and let `shfmt` and `shellcheck` enforce it, so nobody has to discuss style in a review.
 
 ### Naming
 
@@ -149,18 +170,18 @@ Follow the [Google Shell Style Guide](https://google.github.io/styleguide/shellg
 | Local variables | `lower_snake_case` | `local retry_count` |
 | Constants | `UPPER_SNAKE_CASE` + `readonly` | `readonly MAX_RETRIES=3` |
 | Exported / environment variables | `UPPER_SNAKE_CASE` | `export LOG_LEVEL` |
-| Global mutable state | `lower_snake_case`, minimised | (avoid where possible) |
+| Global mutable state | `lower_snake_case` | Avoid where possible |
 
 ### Style rules
 
-- **2-space indentation, no tabs** (Google). Enforce with `shfmt -i 2 -w`.
-- **Functions use `name() { ... }`** - omit the `function` keyword. Google allows either form but requires consistency; we standardise on the shorter one.
-- **`[[ ... ]]` for tests, never `[ ... ]`.** `[[` is a Bash keyword that does not word-split or glob its operands and supports `&&`, `||`, `=~`. `[` is the POSIX `test` command (a builtin, also `/usr/bin/[`): its operands are ordinary arguments, so an unquoted empty or spaced variable breaks the test.
-- **`$(( ... ))` for arithmetic**, not `expr` or `let`.
-- **`$(command)` for substitution, never backticks** - `$()` nests cleanly and is readable.
-- **`${var}` braces around every expansion** for clarity and to prevent ambiguity (`${name}_suffix`).
-- **Build command arguments as arrays**, never as a single string - this is how you pass arguments safely without `eval`.
-- **Lowercase `local`/`readonly` keywords; declare one variable per line** when it aids readability.
+- **Indent with 2 spaces, no tabs** (Google). `shfmt -i 2 -ci -bn -w` does it for you.
+- **Write functions as `name() { ... }`**, without the `function` keyword. Google allows either form if you are consistent, and this one is shorter.
+- **`[[ ... ]]` for tests, never `[ ... ]`.** `[[` is a Bash keyword. It does not word-split or glob its operands, and it supports `&&`, `||` and `=~`. `[` is the POSIX `test` command (a builtin, also `/usr/bin/[`): its operands are ordinary arguments, so an unquoted empty or spaced variable breaks the test.
+- **`$(( ... ))` for arithmetic**, never `expr` or `let`.
+- **`$(command)` for substitution, never backticks.** `$()` nests cleanly and is easier to read.
+- **`${var}` braces around every expansion.** `${name}_suffix` needs them anyway.
+- **One variable per `local` or `readonly` line** when that is easier to read.
+- **Arrays for lists and command arguments**, never one string with spaces in it. Expand them with `"${arr[@]}"`.
 
 ```bash
 # ✅ Arrays carry arguments safely - quoting is preserved, no eval
@@ -169,14 +190,14 @@ terraform "${tf_args[@]}"
 
 # ❌ A string of arguments forces eval and breaks on spaces/globs
 local tf_args="plan -out tfplan -var-file env/${env}.tfvars"
-terraform $tf_args      # unquoted, word-split, glob-expanded - a bug waiting to happen
+terraform $tf_args      # unquoted, so it word-splits and glob-expands
 ```
 
 ---
 
 ## Variables & Quoting
 
-Quoting discipline is the single most important Bash skill. Most shell bugs are unquoted expansions.
+Quoting is the most important Bash skill. Most shell bugs are unquoted expansions.
 
 ```bash
 # ✅ Always quote expansions
@@ -184,14 +205,20 @@ rm -rf "${build_dir}"
 cp "${src}" "${dst}"
 for file in "${files[@]}"; do process "${file}"; done
 
-# ❌ Unquoted - if build_dir is empty, this becomes `rm -rf` then the rest of the cwd;
-#    if it contains spaces or globs, it splits and expands unpredictably
+# ❌ Unquoted - spaces split it into several paths and globs expand, so it deletes the wrong things
 rm -rf ${build_dir}
 ```
 
+- **Quote `"$@"`** when you forward arguments. Unquoted, it word-splits.
+- **Guard a path built on a variable:** `rm -rf "${dir:?}/cache"`. `set -u` does not catch a variable that is set but empty.
+- **`readonly` (or `declare -r`) for constants.** Reassigning one is an error at run time; ShellCheck does not report it.
+- **`local` for every function variable**, or it leaks into global scope and can overwrite a caller's variable.
+- **Parameter expansion for simple string work:** `"${var%.tar.gz}"`, `"${var##*/}"`, `"${var//old/new}"`. It saves a fork to `sed` or `basename`.
+- **`mktemp` for temporary files and directories**, removed in an [`EXIT` trap](#cleanup-with-an-exit-trap). Two runs collide on a fixed path such as `/tmp/work`.
+
 ### Declaring locals - separate declaration from command substitution
 
-`local x="$(cmd)"` silently discards the exit code of `cmd` because `local` itself succeeds. Declare first, assign second, so `set -e` and `$?` see the real result.
+`local x="$(cmd)"` throws away the exit code of `cmd`, because `local` itself succeeds. Declare first and assign second, so `set -e` and `$?` see the real result.
 
 ```bash
 # ✅ The exit code of the command is observable
@@ -202,18 +229,11 @@ result="$(get_value)" || { log_error "get_value failed"; return 1; }
 local result="$(get_value)"
 ```
 
-### Rules
-
-- **Always quote `"$@"`** when forwarding arguments. `$@` unquoted word-splits; `"$@"` preserves each argument intact.
-- **Use arrays for lists**, never space-separated strings. Expand with `"${arr[@]}"`.
-- **`readonly` (or `declare -r`) for constants.** A constant that is reassigned is a bug ShellCheck and the runtime will catch.
-- **`local` for every function variable**, so it does not leak into global scope or clobber a caller's variable.
-- **Prefer parameter expansion over external tools** for simple string work: `"${var%.tar.gz}"`, `"${var##*/}"`, `"${var//old/new}"` instead of `sed`/`basename` forks.
-- **Use `mktemp` for temporary files and directories**, and clean them up in an `EXIT` trap (see below). Never hardcode `/tmp/myfile`.
-
 ---
 
 ## Functions
+
+A function returns a status code (0 for success, non-zero for failure) and prints only data to stdout. Diagnostics go to stderr, because a log line on stdout ends up in `result="$(my_func)"` for every caller. Document `Globals`, `Arguments`, `Outputs` and `Returns` in a comment above each non-trivial function (Google convention).
 
 ```bash
 # A function: documented, locals declared, returns a status, emits data on stdout.
@@ -224,17 +244,17 @@ local result="$(get_value)"
 # Returns:  0 if the port opens within the timeout, 1 otherwise
 wait_for_port() {
   local host="$1" port="$2" timeout="${3:-30}"
-  local elapsed=0
+  local deadline=$((SECONDS + timeout))
 
   log_info "Waiting for ${host}:${port} (timeout ${timeout}s)"
-  while (( elapsed < timeout )); do
+  while ((SECONDS < deadline)); do
     # host/port are passed as arguments, never spliced into the command string
+    # shellcheck disable=SC2016  # $1 and $2 expand in the inner bash, not here
     if timeout 1 bash -c ': >"/dev/tcp/$1/$2"' _ "${host}" "${port}" 2>/dev/null; then
       log_info "${host}:${port} is open"
       return 0
     fi
     sleep 2
-    (( elapsed += 2 ))
   done
 
   log_error "Timed out waiting for ${host}:${port}"
@@ -242,20 +262,21 @@ wait_for_port() {
 }
 ```
 
-> **Rule:** Functions return a status code (0 success, non-zero failure) and emit data only on stdout; everything diagnostic goes to stderr (see Logging). A function that mixes log lines into stdout poisons `result="$(my_func)"` for every caller. Document `Globals`, `Arguments`, `Outputs`, and `Returns` in a comment above each non-trivial function (Google convention).
-
 ---
 
 ## Error Handling
 
 ### `set -e` is necessary but not sufficient
 
-`set -e` (`errexit`) is essential, but it has well-known blind spots. Relying on it alone is a mistake. It does **not** exit when a failing command is:
+`set -e` does **not** exit when the failing command is:
 
 - Part of a condition (`if cmd; then`, `cmd && ...`, `cmd || ...`)
 - Negated (`! cmd`)
-- Anywhere but the last command of a pipeline (mitigated by `pipefail`)
-- A function called in any of the above contexts (the whole function loses `errexit`)
+- Anywhere but last in a pipeline, unless `pipefail` is set
+- In a function called in any of those contexts (the whole function loses `errexit`)
+- Inside a command substitution, unless `shopt -s inherit_errexit` is set (Bash 4.4+)
+
+So check the exit status yourself wherever a failure matters, above all inside conditionals and functions. `set -e` is only the safety net.
 
 ```bash
 # ❌ This does NOT exit on failure - the command is in a condition, so errexit is suppressed
@@ -272,11 +293,9 @@ fi
 deploy_step || { log_error "deploy_step failed"; exit 1; }
 ```
 
-> **Rule:** Treat `set -e` as a safety net, not a strategy. Explicitly check the exit status of any command whose failure matters, especially inside conditionals and functions. Use `pipefail` so a failure anywhere in a pipeline is caught, and `-E` so the `ERR` trap fires inside functions.
-
 ### The `ERR` trap - context on unexpected failure
 
-Capture the failing command and line number so a crash is diagnosable without guesswork. `set -E` (in the preamble) makes the trap fire inside functions and subshells.
+Log the command that failed and its line number, so nobody has to guess. The trap only fires inside functions and subshells because of `set -E` in the preamble.
 
 ```bash
 on_err() {
@@ -290,7 +309,7 @@ trap 'on_err ${LINENO}' ERR
 
 ### Cleanup with an `EXIT` trap
 
-Register cleanup that runs on every exit path - success, error, or interrupt. Combine with `mktemp` so temporary state never leaks.
+Every script that creates temporary files, background processes or locks registers `trap cleanup EXIT`.
 
 ```bash
 TMP_DIR="$(mktemp -d)"
@@ -302,48 +321,51 @@ cleanup() {
   # Add other teardown here (kill background jobs, remove locks, etc.)
   exit "${exit_code}"
 }
-trap cleanup EXIT INT TERM
+trap cleanup EXIT # Bash runs this on Ctrl-C and SIGTERM too
 ```
 
-> **Rule:** Every script that creates temporary files, background processes, or locks registers a `trap cleanup EXIT INT TERM`. The `EXIT` trap runs on normal exit and after the `ERR` trap; `INT`/`TERM` cover Ctrl-C and termination signals. Capture `$?` first inside the handler so the original exit code is preserved.
+Bash runs the `EXIT` trap on normal exit, after the `ERR` trap, and when `INT` (Ctrl-C) or `TERM` ends the script, which then reports 130 or 143. Capture `$?` first in the handler to keep the original exit code.
 
-### Native exit codes and convention
+> **Rule:** Do not add `INT` and `TERM` to the trap. `cleanup` then runs twice, and `$?` is the status of the last command, so a terminated script can exit 0.
 
-- `0` = success; any non-zero = failure.
-- Reserve `2` for usage errors (bad arguments), mirroring standard CLI convention.
-- Do not `exit 0` at the end "to be safe" - it masks a failing final command. Let the real status propagate.
+### Exit codes
+
+- `0` is success and anything else is a failure.
+- Keep `2` for usage errors (bad arguments), the usual CLI convention.
+- Do not end with `exit 0` "to be safe". It hides a failed last command.
 
 ---
 
 ## Logging
 
-The model is identical to other languages: **stdout is for data the caller consumes; stderr is for everything diagnostic.** This keeps `result="$(script.sh)"` clean even when the script logs heavily, and CI still surfaces both streams.
+As in any other language, **stdout is for data the caller uses and stderr is for everything diagnostic**. `result="$(script.sh)"` stays clean however much the script logs, and CI still shows both streams.
 
-### Leveled log helpers
+### Levelled log helpers
 
 ```bash
 # lib/log.sh - source this once.
 # LOG_LEVEL: DEBUG < INFO < WARN < ERROR (default INFO)
 : "${LOG_LEVEL:=INFO}"
 
-declare -rA _LOG_WEIGHTS=([DEBUG]=10 [INFO]=20 [WARN]=30 [ERROR]=40)
+# -g keeps it global when a function sources this file, such as a bats setup().
+declare -grA _LOG_WEIGHTS=([DEBUG]=10 [INFO]=20 [WARN]=30 [ERROR]=40)
 
 _log() {
   local level="$1"; shift
-  (( ${_LOG_WEIGHTS[$level]:-20} < ${_LOG_WEIGHTS[$LOG_LEVEL]:-20} )) && return 0
+  ((${_LOG_WEIGHTS[$level]:-20} < ${_LOG_WEIGHTS[$LOG_LEVEL]:-20})) && return 0
   # ISO-8601 UTC timestamp; everything goes to stderr (>&2).
   printf '%s  %-5s  %s\n' "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" "${level}" "$*" >&2
 }
 
 log_debug() { _log DEBUG "$@"; }
-log_info()  { _log INFO  "$@"; }
-log_warn()  { _log WARN  "$@"; }
+log_info() { _log INFO "$@"; }
+log_warn() { _log WARN "$@"; }
 log_error() { _log ERROR "$@"; }
 ```
 
 ### Structured JSON logging
 
-For scripts in containers or CI where a shipper (the OpenTelemetry Collector, Fluent Bit, the Azure Monitor agent) parses output, emit one JSON object per line. Build it with `jq` so values are escaped correctly - never concatenate strings into JSON.
+If a shipper parses the output of your script in a container or CI (the OpenTelemetry Collector, Fluent Bit, the Azure Monitor agent), write one JSON object per line. Build it with `jq` or another real JSON tool, never with `printf` or string interpolation: hand-built JSON breaks on quotes, newlines and special characters.
 
 ```bash
 log_json() {
@@ -362,13 +384,17 @@ log_json INFO  "deploy started"
 log_json ERROR "apply failed: exit ${rc}"
 ```
 
-> **Rule:** Diagnostics go to stderr (`>&2`); stdout is reserved for data. Build JSON with `jq` (or another real JSON tool), never with `printf`/string interpolation - hand-built JSON breaks on quotes, newlines, and special characters in values. Never log secrets; mask tokens and connection strings at the call site.
+> **Rule:** Never log secrets: the log backend is not a vault. Mask tokens, keys and connection strings at the call site.
 
 ---
 
 ## Observability & Azure Telemetry Sync
 
-Bash has no native OpenTelemetry SDK. The honest, production-grade approaches are: (1) emit structured logs (above) that a collector scrapes and correlates; (2) propagate trace context via the `TRACEPARENT` environment variable so child processes join the parent's trace; (3) emit real spans with [`otel-cli`](https://github.com/equinix-labs/otel-cli), a single static binary that speaks OTLP.
+Bash has no native OpenTelemetry SDK. These work:
+
+- Structured logs, as above, which a collector scrapes and correlates.
+- The `TRACEPARENT` environment variable, which carries the trace context so child processes join the parent's trace. Put its value in every structured log line, as `log_json` does, and the logs correlate with the span.
+- Real spans from [`otel-cli`](https://github.com/equinix-labs/otel-cli), a single static binary that speaks OTLP.
 
 ### Emit spans with `otel-cli`
 
@@ -381,30 +407,44 @@ otel-cli exec --service deploy --name "terraform apply" -- \
 
 # Bracket a longer region with a background span. otel-cli holds the span open on a
 # unix socket in --sockdir; `span end` closes it. Add checkpoints with `span event`.
+# Set --timeout above the longest run: the default is 1s, and it ends the span.
 sockdir="$(mktemp -d)"
-otel-cli span background --service deploy --name "deploy ${env}" --sockdir "${sockdir}" &
-run_deploy_steps                       # children join the trace via TRACEPARENT
+otel-cli span background --service deploy --name "deploy ${env}" --timeout 60m \
+  --sockdir "${sockdir}" --tp-carrier "${sockdir}/traceparent" --tp-export &
+otel-cli span background --wait --sockdir "${sockdir}" # returns once the span is open
+# shellcheck source=/dev/null
+source "${sockdir}/traceparent" # sets TRACEPARENT in this shell
+run_deploy_steps                # children join the trace via TRACEPARENT
 otel-cli span end --sockdir "${sockdir}"
 ```
+
+Configure the exporter with the standard `OTEL_*` variables. Never hardcode an endpoint in the script.
 
 ```bash
 # Standard OpenTelemetry environment - the same script exports to any collector
 export OTEL_SERVICE_NAME="deploy"
 export OTEL_EXPORTER_OTLP_ENDPOINT="http://otel-collector:4317"
+export OTEL_EXPORTER_OTLP_PROTOCOL="grpc" # otel-cli assumes HTTP for an http:// endpoint
 export OTEL_RESOURCE_ATTRIBUTES="deployment.environment.name=production,service.namespace=platform"
 ```
 
-> **Rule:** Put the `TRACEPARENT` value into every structured log line (as above) so logs correlate with the span. Configure the exporter with standard `OTEL_*` variables rather than hardcoding endpoints, so the same script works against any backend.
-
 ### Ship logs to Azure Monitor via the Logs Ingestion API
 
-To land structured records in a Log Analytics custom table, POST to the Logs Ingestion API using a Data Collection Rule (DCR) - either to the DCR's own logs ingestion endpoint, or to a Data Collection Endpoint (DCE) when you use private link or an older DCR without one. Authenticate with a managed identity or workload identity - never a workspace shared key. The Logs Ingestion API replaces the legacy HTTP Data Collector API, which was retired on 14 September 2026.
+To write records to a Log Analytics custom table, POST them to the [Logs Ingestion API](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-ingestion-api-overview) through a Data Collection Rule (DCR). Use the DCR's own logs ingestion endpoint, or a Data Collection Endpoint (DCE) if you have private link or an older DCR without one.
+
+This API replaces the legacy [HTTP Data Collector API](https://learn.microsoft.com/en-us/previous-versions/azure/azure-monitor/logs/data-collector-api), whose support ended on 14 September 2026. The old API still accepts data, but move any script that uses it.
+
+- **Sign in** with a managed identity (IMDS) on Azure-hosted runners and with `az` (workload identity) on external runners. Never embed a workspace shared key.
+- **Role:** the identity needs **Monitoring Metrics Publisher** on the DCR.
+- **Data:** the payload is always a JSON array, and the destination table needs a `TimeGenerated` column.
 
 ```bash
 # Acquire a bearer token for the Monitor ingestion audience.
-# Managed identity on an Azure VM / container - query IMDS directly (no az CLI needed):
+# Uses the az session if there is one (workload identity on an external runner), otherwise IMDS.
+# IMDS is there on Azure VMs and Linux container groups. App Service, Functions and Container
+# Apps have IDENTITY_ENDPOINT instead.
 get_monitor_token() {
-  if command -v az >/dev/null 2>&1; then
+  if az account show >/dev/null 2>&1; then
     az account get-access-token --resource 'https://monitor.azure.com' --query accessToken -o tsv
   else
     curl -fsSL -H 'Metadata: true' \
@@ -419,11 +459,12 @@ send_log_analytics() {
   local token
   token="$(get_monitor_token)" || { log_error "token acquisition failed"; return 1; }
 
-  curl -fsSL -X POST \
+  # Token by file descriptor and body by stdin, so neither shows in `ps`.
+  printf '%s' "${records}" | curl -fsSL -X POST \
     "${dce}/dataCollectionRules/${dcr_id}/streams/${stream}?api-version=2023-01-01" \
-    -H "Authorization: Bearer ${token}" \
+    -H @<(printf 'Authorization: Bearer %s' "${token}") \
     -H 'Content-Type: application/json' \
-    --data "${records}"
+    --data-binary @-
 }
 
 # Build the payload with jq (always a JSON array), then send.
@@ -434,13 +475,11 @@ records="$(jq -cn \
 send_log_analytics "${DCE_ENDPOINT}" "${DCR_IMMUTABLE_ID}" 'Custom-DeployLog_CL' "${records}"
 ```
 
-> **Rule:** The identity needs the **Monitoring Metrics Publisher** role on the DCR, the payload is always a JSON array, and the destination table requires a `TimeGenerated` column. Prefer IMDS/managed identity on Azure-hosted runners and `az` (workload identity) on external runners; never embed a shared key.
-
 ---
 
 ## Security & Secrets
 
-Shell scripts hold credentials, run as automation identities, and shell out to other processes - three places enterprise incidents start. Treat every script as security-relevant.
+Shell scripts hold credentials, run as automation identities and shell out to other processes. Treat every script as security-relevant.
 
 ### Secrets never live in source, arguments, or `set -x`
 
@@ -458,7 +497,7 @@ mytool --password 'hunter2'
 printf '%s' "${db_password}" | docker login -u "${user}" --password-stdin registry.example.com
 ```
 
-> **Rule:** Secrets come from the environment, stdin, or a secret store (Key Vault via managed identity) - never hardcoded, never in a CLI argument, never committed. `set -x` echoes expanded values, so never enable xtrace in production, or bracket sensitive regions with `{ set +x; } 2>/dev/null` ... `set -x`. Set `umask 077` before `mktemp` when a temp file will hold a secret.
+> **Rule:** Never commit a secret. `set -x` prints expanded values, so never turn it on in production, or switch it off around the sensitive lines with `{ set +x; } 2>/dev/null` and back on with `set -x`. `mktemp` makes files only you can read; set `umask 077` before you write a secret to any other file.
 
 ### Validate input; close off command injection
 
@@ -477,36 +516,37 @@ rm -rf -- "${dir}"
 eval "backup_${name}"
 ```
 
-> **Rule:** Validate every external input (arguments, environment, file contents, API responses) against an explicit allowlist or pattern before use. Pass user-controlled values as quoted array elements, never spliced into a command string, and terminate option parsing with `--`. `eval` and unquoted expansion into a command are injection vectors with no safe use on dynamic data.
+> **Rule:** Check every external input (arguments, environment, file contents, API responses) against an allowlist or a pattern before you use it. Pass user-controlled values as quoted array elements, never spliced into a command string. `eval` and unquoted expansion into a command are injection vectors, and neither is safe on dynamic data.
 
 ### Supply chain - pin and verify what you download
 
 ```bash
 # ✅ Pin an exact version and verify the checksum of any binary fetched in CI
 readonly SHFMT_VERSION='3.15.0'                  # bump deliberately, never float on "latest"
-readonly SHFMT_SHA256='<sha256 from the release checksums file>'
+# The digest is shown beside each file on the release page.
+readonly SHFMT_SHA256='f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41'
 curl -fsSL -o /tmp/shfmt \
   "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64"
 echo "${SHFMT_SHA256}  /tmp/shfmt" | sha256sum -c -            # fails the build on mismatch
 install -m 0755 /tmp/shfmt /usr/local/bin/shfmt
 ```
 
-> **Rule:** Never pipe a remote script straight into a shell (`curl ... | bash`) in automation, and never install from a floating `latest` tag. Pin an exact version, verify a checksum or signature, and pin third-party GitHub Actions to a full commit SHA. Builds fail closed on any mismatch.
+> **Rule:** Never pipe a remote script into a shell (`curl ... | bash`) in automation, and never install from a floating `latest` tag. Verify a checksum or a signature, and fail the build if it does not match. Pin third-party GitHub Actions to a full commit SHA.
 
 ---
 
 ## Testing
 
-### ShellCheck and shfmt are the first line
+### ShellCheck and shfmt
 
 ```bash
 shellcheck bin/* lib/*.sh        # static analysis - zero warnings required
-shfmt -i 2 -d bin/ lib/          # show formatting diffs; -w to apply
+shfmt -i 2 -ci -bn -d bin/ lib/  # show formatting diffs; -w to apply
 ```
 
 ### Unit tests with bats-core
 
-[`bats-core`](https://bats-core.readthedocs.io/) runs `.bats` files of `@test` blocks. Companion libraries (`bats-assert`, `bats-support`, `bats-file`) give readable assertions. Source the script under test rather than re-implementing it.
+A `.bats` file is a set of `@test` blocks. Source the script under test; do not write its functions again in the test.
 
 ```bash
 #!/usr/bin/env bats
@@ -515,13 +555,14 @@ shfmt -i 2 -d bin/ lib/          # show formatting diffs; -w to apply
 setup() {
   load 'test_helper/bats-support/load'
   load 'test_helper/bats-assert/load'
+  load 'test_helper/bats-file/load'
   # Source the script - main() does not run because of the BASH_SOURCE guard.
   source "${BATS_TEST_DIRNAME}/../bin/deploy"
 }
 
-@test "wait_for_port: returns 0 when the port is open" {
-  run wait_for_port localhost 22 1
-  assert_success
+@test "wait_for_port: returns 1 when the port stays closed" {
+  run wait_for_port localhost 1 1
+  assert_failure 1
 }
 
 @test "main: rejects an unknown argument with exit 2" {
@@ -533,11 +574,12 @@ setup() {
 
 ### Mocking external commands via PATH override
 
-Bash has no mocking framework. The standard technique is to prepend a temp directory of fake executables to `PATH`.
+Bash has no mocking framework, so put a temp directory of fake executables at the front of `PATH`.
 
 ```bash
 @test "deploy calls terraform apply with the plan file" {
-  local mock_dir; mock_dir="$(mktemp -d)"
+  local mock_dir="${BATS_TEST_TMPDIR}/bin"
+  mkdir -p "${mock_dir}"
   cat > "${mock_dir}/terraform" <<'EOF'
 #!/usr/bin/env bash
 echo "$@" >> "${MOCK_CALLS}"
@@ -561,7 +603,7 @@ EOF
 | Unit | bats-core + PATH mocks | One function, no real side effects | Every commit |
 | Integration | bats-core (no mocks) | Real commands in a sandbox | PR merge, nightly |
 
-> **Rule:** Unit tests never invoke real `terraform`, `az`, `kubectl`, or `rm` against anything that matters - mock them via PATH override. Tests run in `$BATS_TEST_TMPDIR` (auto-cleaned); never write to the working tree.
+> **Rule:** Unit tests never run the real `terraform`, `az`, `kubectl` or `rm` against anything that matters. Write to `$BATS_TEST_TMPDIR`, which bats cleans up, and never to the working tree.
 
 ---
 
@@ -582,6 +624,9 @@ on:
   push: { branches: [main] }
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
   validate:
     runs-on: ubuntu-latest
@@ -592,20 +637,22 @@ jobs:
 
       - name: ShellCheck
         # Pin third-party actions to a full commit SHA, never a branch or tag.
-        uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # v2.0.0
+        uses: ludeeus/action-shellcheck@00cae500b08a931fb5698e11e79bfbd38e612a38 # 2.0.0
         with:
-          scandir: ./bin
+          version: v0.12.0               # the default, "stable", floats
+          ignore_paths: test_helper      # bats submodules
 
       - name: shfmt (format check)
         env:
           SHFMT_VERSION: '3.15.0'                       # pinned, not "latest"
-          SHFMT_SHA256: '<sha256 from the release checksums>'
+          # The digest is shown beside each file on the release page.
+          SHFMT_SHA256: 'f2492d84c0608cccadabf7b1f94f0b669352f17c5d19ecac5f1418b6835f5e41'
         run: |
           curl -fsSL -o /tmp/shfmt \
             "https://github.com/mvdan/sh/releases/download/v${SHFMT_VERSION}/shfmt_v${SHFMT_VERSION}_linux_amd64"
           echo "${SHFMT_SHA256}  /tmp/shfmt" | sha256sum -c -
           install -m 0755 /tmp/shfmt /usr/local/bin/shfmt
-          shfmt -i 2 -d bin/ lib/
+          shfmt -i 2 -ci -bn -d bin/ lib/
 
       - name: bats
         run: |
@@ -613,36 +660,30 @@ jobs:
           /tmp/bats/bin/bats tests/
 ```
 
-> **Rule:** ShellCheck and the `shfmt` diff check must fail the build on any finding. Run `shfmt -d` (diff) in CI, never `shfmt -w` (write) - formatting is fixed locally and committed, never mutated silently in the pipeline.
+> **Rule:** Any ShellCheck finding or `shfmt` diff fails the build. CI runs `shfmt -d` (diff), never `shfmt -w` (write): fix the formatting locally and commit it.
 
 ---
 
 ## Anti-patterns
 
-- 🚨 **No `set -Eeuo pipefail`** - without it a failed command mid-script is ignored, unset variables expand to empty (turning `rm -rf "${dir}/"` into `rm -rf /`), and pipeline failures vanish. Start every script with it.
-- 🚨 **Unquoted variable expansions** - `rm -rf $dir` word-splits and glob-expands; if `$dir` is empty or contains spaces it deletes the wrong thing. Always quote: `rm -rf "${dir}"`. Always forward arguments as `"$@"`, never `$@`.
-- 🚨 **`eval` on any dynamic string** - a code-injection vector and impossible to reason about. Build command arguments as an array and expand `"${cmd[@]}"`.
-- 🚨 **Parsing JSON, YAML, or XML with `grep`/`sed`/`awk`** - these are line-oriented and break on nesting, escaping, and whitespace. Use `jq` for JSON, `yq` for YAML, `xmllint` for XML.
-- 🚨 **`#!/bin/bash` shebang** - not portable; `/bin/bash` is absent or outdated on some systems. Use `#!/usr/bin/env bash`.
-- ⚠️ **`local x="$(cmd)"`** - `local` always succeeds, so the command's exit code is discarded and `set -e` never fires. Declare then assign: `local x; x="$(cmd)" || handle`.
-- ⚠️ **Relying on `set -e` inside conditionals and functions** - `errexit` is suppressed in `if`/`&&`/`||`/`!` contexts and lost across function calls in those contexts. Explicitly check exit status where failure matters.
-- ⚠️ **Logging to stdout from functions whose output is captured** - `result="$(my_func)"` swallows log lines into the data. Send all diagnostics to stderr (`>&2`); reserve stdout for return data.
-- ⚠️ **`cat file | grep ...` and `ls` parsing** - a useless fork (`grep ... file`) and a word-splitting hazard. Pass the file to the tool directly; iterate with globs (`for f in *.tf`) or `find ... -print0 | xargs -0`.
-- ⚠️ **Hardcoded temp paths** - `/tmp/work` races and collides. Use `mktemp -d` and remove it in an `EXIT` trap.
-- 🔬 **Building JSON by string concatenation** - breaks on quotes, newlines, and special characters in values. Build it with `jq -n`.
-- 🔬 **Logging secrets** - tokens, keys, and connection strings must be masked at the call site. The log/telemetry backend is not a vault.
-- 🔬 **Using Bash past its ceiling** - associative data, JSON manipulation, arithmetic-heavy logic, or scripts past a few hundred lines belong in Python or PowerShell. Forcing them into Bash produces unmaintainable, error-prone code.
+What to send back in a review. The linked sections have the reasons.
+
+- 🚨 **Parsing JSON, YAML or XML with `grep`, `sed` or `awk`.** They work on lines and break on nesting, escaping and whitespace. Use `jq` for JSON, `yq` for YAML and `xmllint` for XML.
+- 🚨 [No `set -Eeuo pipefail`, or a `#!/bin/bash` shebang](#shebang-and-strict-mode)
+- 🚨 [Unquoted expansions, `$@` included](#variables--quoting)
+- 🚨 [`eval` on a dynamic string](#validate-input-close-off-command-injection)
+- ⚠️ [`local x="$(cmd)"`](#declaring-locals---separate-declaration-from-command-substitution)
+- ⚠️ [Relying on `set -e` inside conditionals and functions](#set--e-is-necessary-but-not-sufficient)
+- ⚠️ [Log lines on stdout from a function whose output is captured](#functions)
+- ⚠️ **`cat file | grep ...` and parsing `ls`.** The first is a useless fork: give the file to the tool (`grep ... file`). The second word-splits: loop over a glob (`for f in *.tf`) or use `find ... -print0 | xargs -0`.
+- ⚠️ [Hardcoded temp paths](#variables--quoting)
+- 🔬 [JSON built by joining strings, or secrets in a log](#structured-json-logging)
+- 🔬 [A script that has outgrown Bash](#why-standards)
 
 ---
 
 ## See Also
 
-- [Google Shell Style Guide](https://google.github.io/styleguide/shellguide.html)
-- [ShellCheck](https://www.shellcheck.net/) - static analysis for shell scripts
-- [shfmt](https://github.com/mvdan/sh) - shell formatter
-- [bats-core documentation](https://bats-core.readthedocs.io/) - Bash testing
 - [Bash manual](https://www.gnu.org/software/bash/manual/bash.html)
-- [otel-cli](https://github.com/equinix-labs/otel-cli) - emit OpenTelemetry spans from the shell
-- [Azure Monitor Logs Ingestion API](https://learn.microsoft.com/en-us/azure/azure-monitor/logs/logs-ingestion-api-overview)
 - [Bash Cheatsheet](/docs/cheatsheets/bash-cheatsheet) - quick-reference patterns
 - [Azure Naming Convention](/docs/documents/azure-naming-convention) - resource naming used in automation

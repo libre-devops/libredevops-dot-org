@@ -1,13 +1,13 @@
 ---
 title: Linux Cheatsheet
-description: Production Linux reference for platform and DevOps engineers - permissions, users, processes, systemd, journald, packages, networking, firewalls, SSH, storage, performance, security hardening, plus workstation setup. Targets Ubuntu 22.04+ / Debian 12+ / Fedora 44+ / RHEL 9+.
+description: Linux commands for permissions, users, systemd, logs, apt and dnf, networking, firewalls, SSH, storage, performance, hardening and WSL2.
 ---
 
 # Linux Cheat Sheet
 
-Production Linux reference for platform, DevOps, and SRE engineers. Covers day-to-day operations and incident work: permissions, users and sudo, processes, systemd and journald, packages, networking, firewalls, SSH, storage, performance triage, and security hardening - plus a condensed workstation/WSL2 setup section at the end.
+Linux commands for platform, DevOps and SRE engineers, for daily operations and incident work. Workstation and WSL2 setup is at the end.
 
-> **Versions:** Ubuntu 22.04+ / Debian 12+ (apt, `systemd`) and Fedora 44+ / RHEL 9+ (dnf, `firewalld`, SELinux). Ubuntu 25.10+ (including 26.04 LTS) defaults to the Rust rewrites `sudo-rs` and uutils coreutils; most everyday flags match, but test scripts that rely on edge-case GNU behaviour. Networking examples use `iproute2` (`ip`, `ss`), not the deprecated `net-tools` (`ifconfig`, `netstat`). For shell scripting idioms (strict mode, traps, arg parsing) see the [Bash cheatsheet](/docs/cheatsheets/bash-cheatsheet); for Docker/Podman see [Containers](/docs/cheatsheets/containers-cheatsheet).
+> **Versions:** Ubuntu 22.04+ / Debian 12+ (apt, `systemd`) and Fedora 44+ / RHEL 9+ (dnf, `firewalld`, SELinux). Ubuntu 25.10+ (including 26.04 LTS) defaults to the Rust rewrites `sudo-rs` and uutils coreutils (on 26.04 `cp`, `mv` and `rm` are still GNU); most everyday flags match, but test scripts that rely on edge-case GNU behaviour. Networking examples use `iproute2` (`ip`, `ss`), not the deprecated `net-tools` (`ifconfig`, `netstat`). For shell scripting idioms (strict mode, traps, arg parsing) see the [Bash cheatsheet](/docs/cheatsheets/bash-cheatsheet); for Docker/Podman see [Containers](/docs/cheatsheets/containers-cheatsheet).
 >
 > **Last reviewed:** December 2026
 
@@ -18,15 +18,16 @@ Production Linux reference for platform, DevOps, and SRE engineers. Covers day-t
 ```bash
 uname -a                       # kernel, arch, hostname
 cat /etc/os-release            # distro id/version (scriptable: $ID, $VERSION_ID)
-hostnamectl                    # hostname, OS, kernel, virtualization
+hostnamectl                    # hostname, OS, kernel, virtualisation
 uptime                         # load averages + how long up
-who -b ; last -x | head        # last boot; login/reboot history
+uptime -s                      # when it last booted
+last -x | head                 # login/reboot history (Debian 13+, Ubuntu 26.04: install wtmpdb first)
 lscpu ; nproc                  # CPU topology; logical core count
 free -h                        # memory + swap
 timedatectl                    # time, timezone, NTP sync status
 ```
 
-> ✅ Branch scripts on `/etc/os-release` (`. /etc/os-release; echo "$ID"`), not on the presence of `apt`/`dnf` - it's the stable, machine-readable source of truth.
+> ✅ Branch scripts on `/etc/os-release` (`. /etc/os-release; echo "$ID"`), not on the presence of `apt`/`dnf`. It is a stable file made for scripts to read.
 
 ---
 
@@ -82,14 +83,14 @@ getfacl /srv/app
 
 ```bash
 id alice ; groups alice                # uid/gid/groups
-sudo useradd -m -s /bin/bash -G sudo alice    # create with home + shell + group
-sudo usermod -aG docker alice          # add to a group (-a is mandatory, else replaces!)
+sudo useradd -m -s /bin/bash -G sudo alice    # create with home + shell + group (RHEL/Fedora: -G wheel)
+sudo usermod -aG docker alice          # add to a group (-a is mandatory, else replaces!); docker group = root on the host
 sudo passwd alice                      # set/reset password
 sudo chage -l alice                    # password aging info
 sudo userdel -r alice                  # delete + home
 
 getent passwd alice                    # resolves local + LDAP/SSSD
-sudo deluser alice docker              # remove from a group (Debian)
+sudo gpasswd -d alice docker           # remove from a group (Debian/Ubuntu also have: sudo deluser alice docker)
 ```
 
 ### sudo, done safely
@@ -101,12 +102,15 @@ sudo visudo -f /etc/sudoers.d/deploy   # prefer drop-in files over editing the m
 
 ```text
 # /etc/sudoers.d/deploy  - least privilege, not blanket ALL
-deploy  ALL=(root) NOPASSWD: /usr/bin/systemctl restart myapp, /usr/bin/journalctl -u myapp
+# --no-pager: a pager running as root can open a shell
+deploy  ALL=(root) NOPASSWD: /usr/bin/systemctl restart myapp, /usr/bin/journalctl --no-pager -u myapp
 ```
 
 > ⚠️ `usermod -G` **without** `-a` replaces all of a user's supplementary groups. Always use `usermod -aG`.
+>
 > ✅ Scope sudo to specific commands in `/etc/sudoers.d/*` rather than granting `ALL`. Validate with `visudo` so a syntax error can't lock you out of root.
-> 🔬 On Ubuntu 25.10+ `sudo` is `sudo-rs`. It reads the same `/etc/sudoers` and `sudoers.d` drop-ins and ships its own `visudo`, but has no I/O logging (`sudoreplay`) or LDAP sudoers, and its password prompt differs (which can break `expect` scripts). The original remains installable as the `sudo.ws` provider.
+>
+> 🔬 On Ubuntu 25.10+ `sudo` is `sudo-rs`. It reads the same `/etc/sudoers` and `sudoers.d` drop-ins and ships its own `visudo`, but has no I/O logging (`sudoreplay`) or LDAP sudoers, and its password prompt differs (which can break `expect` scripts). The original is still in the `sudo` package as `/usr/bin/sudo.ws`: switch with `sudo update-alternatives --config sudo`.
 
 ---
 
@@ -134,7 +138,7 @@ renice -n 5 -p <pid>                   # adjust running priority
 nohup ./long.sh >out.log 2>&1 &        # survive logout (prefer a systemd unit)
 ```
 
-> ✅ Reach for `SIGTERM` (the default) and give the process time to shut down cleanly; only escalate to `SIGKILL` (`-9`) when it's truly stuck. `-9` can't be trapped, so buffers and locks may be left dirty.
+> ✅ Reach for `SIGTERM` (the default) and give the process time to shut down cleanly; only escalate to `SIGKILL` (`-9`) when it's stuck. `-9` can't be trapped, so buffers and locks may be left dirty.
 
 ---
 
@@ -174,7 +178,8 @@ RestartSec=5
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/var/lib/myapp
+# Creates /var/lib/myapp, owned by User=, and keeps it writable
+StateDirectory=myapp
 
 [Install]
 WantedBy=multi-user.target
@@ -213,13 +218,13 @@ systemctl list-timers --all
 journalctl -u myapp -f                  # follow a unit (like tail -f)
 journalctl -u myapp --since "1 hour ago" --no-pager
 journalctl -u myapp -p err -b           # priority err+ for current boot
-journalctl -b -1                        # previous boot
+journalctl -b -1                        # previous boot (RHEL keeps none until Storage=persistent in journald.conf)
 journalctl -k                           # kernel ring buffer (dmesg)
 journalctl --disk-usage
 sudo journalctl --vacuum-time=7d        # prune older than 7 days
 
-dmesg -T --level=err,warn               # kernel errors with human timestamps
-tail -F /var/log/syslog /var/log/auth.log    # -F survives logrotate (needs rsyslog - not installed by default on Debian 12+)
+sudo dmesg -T --level=err,warn          # kernel errors and warnings with human timestamps
+tail -F /var/log/syslog /var/log/auth.log    # -F survives logrotate (needs rsyslog - not installed by default on Debian 12+; RHEL: messages and secure)
 ```
 
 > ✅ Use `tail -F` (capital F) on log files - it re-opens the file across `logrotate`, unlike `-f` which keeps following the now-rotated inode.
@@ -253,7 +258,7 @@ rpm -qa | grep nginx ; rpm -ql nginx   # installed; files
 rpm -qf /usr/sbin/nginx                # which package owns a file
 ```
 
-> ✅ For unattended security patching use `unattended-upgrades` (Debian/Ubuntu) or `dnf-automatic` (Fedora/RHEL), scoped to the security repo, with automatic reboots only inside a maintenance window.
+> ✅ For unattended security patching use `unattended-upgrades` (Debian/Ubuntu) or `dnf-automatic` (Fedora/RHEL), with automatic reboots only inside a maintenance window. `dnf-automatic` installs nothing by default: under `[commands]` in `/etc/dnf/automatic.conf` set `upgrade_type = security` and `apply_updates = yes`, then enable `dnf-automatic.timer` (RHEL) or `dnf5-automatic.timer` (Fedora).
 
 ---
 
@@ -300,11 +305,26 @@ sudo firewall-cmd --reload ; sudo firewall-cmd --list-all
 ### nftables (the modern backend)
 
 ```bash
-sudo nft list ruleset
-sudo nft add rule inet filter input tcp dport 22 accept
+sudo nft list ruleset                   # find your table and chain first: the names below must exist
+# insert puts the rule at the top; add puts it last, after any drop
+sudo nft insert rule inet filter input tcp dport 22 accept
+# Lost at reboot unless it is in /etc/nftables.conf (RHEL/Fedora: /etc/sysconfig/nftables.conf) and nftables.service is enabled
 ```
 
-> ⚠️ Before tightening firewall rules on a remote box, stage a rollback (e.g. an `at`-scheduled `ufw disable` / `firewall-cmd --reload`) so a mistaken rule that drops your SSH session doesn't lock you out permanently.
+> ⚠️ Before tightening firewall rules on a remote box, stage a rollback, so a mistaken rule that drops your SSH session doesn't lock you out permanently.
+
+```bash
+# ufw: switches itself off in 5 minutes unless you cancel
+sudo systemd-run --unit=fw-rollback --on-active=5min ufw disable
+
+# firewalld: make the change WITHOUT --permanent. The reload drops runtime-only changes,
+# but it would apply a --permanent mistake
+sudo systemd-run --unit=fw-rollback --on-active=5min firewall-cmd --reload
+
+# Once a NEW SSH session works, cancel the rollback
+sudo systemctl stop fw-rollback.timer
+sudo firewall-cmd --runtime-to-permanent    # firewalld only: keep the change
+```
 
 ---
 
@@ -327,7 +347,8 @@ Host prod-bastion
   IdentityFile ~/.ssh/id_ed25519
   IdentitiesOnly yes
 
-Host prod-*
+# Leave the bastion out, or it tries to jump through itself
+Host prod-* !prod-bastion
   ProxyJump prod-bastion
 ```
 
@@ -371,7 +392,7 @@ sudo systemctl daemon-reload && sudo mount -a    # test fstab without rebooting
 ### LVM essentials
 
 ```bash
-pvcreate /dev/sdb ; vgcreate data /dev/sdb
+pvcreate /dev/sdc && vgcreate data /dev/sdc    # an empty disk: check with lsblk -f first
 lvcreate -L 50G -n app data
 mkfs.ext4 /dev/data/app
 lvextend -r -L +20G /dev/data/app       # grow LV + resize filesystem in one step
@@ -392,7 +413,7 @@ top -o %MEM                             # sort by memory
 
 lsof -p <pid>                           # files/sockets a process holds
 lsof -i :443                            # what's on a port
-fuser -k 8080/tcp                       # kill whatever holds a TCP port
+fuser -k -TERM 8080/tcp                 # stop whatever holds a TCP port (without -TERM it sends SIGKILL)
 strace -fp <pid>                        # syscalls of a running process
 strace -f -e trace=openat ./app         # which files it opens
 
@@ -442,29 +463,32 @@ For anything important, prefer a **systemd timer** (see the systemd section): lo
 sudo apt install -y unattended-upgrades && sudo dpkg-reconfigure -plow unattended-upgrades
 
 # Brute-force protection for SSH and more
-sudo apt install -y fail2ban && sudo systemctl enable --now fail2ban
+sudo apt install -y fail2ban
+# Debian 12 has no auth.log by default, so fail2ban will not start until the sshd jail reads the journal (harmless elsewhere)
+printf '[sshd]\nbackend = systemd\n' | sudo tee /etc/fail2ban/jail.d/sshd-journal.local
+sudo systemctl enable fail2ban && sudo systemctl restart fail2ban
 sudo fail2ban-client status sshd
 
 # Mandatory access control - know which one is active and keep it on
 getenforce                              # SELinux (RHEL/Fedora): Enforcing
 sudo aa-status                          # AppArmor (Ubuntu/Debian)
 
-# Kernel/network sysctls (persist in /etc/sysctl.d/*.conf)
-sudo sysctl -w net.ipv4.conf.all.rp_filter=1
+# Kernel sysctls: a file in /etc/sysctl.d survives a reboot
+echo 'kernel.dmesg_restrict = 1' | sudo tee /etc/sysctl.d/90-hardening.conf   # kernel log for root only
 sudo sysctl --system                    # reload all *.conf
 
 # Audit who did what
-sudo journalctl -u ssh --since today | grep -i 'accepted\|failed'
+sudo journalctl -u ssh --since today | grep -i 'accepted\|failed'   # unit is `sshd` on RHEL/Fedora
 sudo ausearch -m USER_LOGIN --start today   # if auditd is installed
 ```
 
-> ✅ Baseline for any internet-facing host: key-only SSH with no root login, `unattended-upgrades`/`dnf-automatic` for security patches, `fail2ban`, a default-deny firewall, and SELinux/AppArmor left in enforcing mode. Disabling MAC "to make it work" is a classic regression.
+> ✅ Baseline for any internet-facing host: key-only SSH with no root login, `unattended-upgrades`/`dnf-automatic` for security patches, `fail2ban`, a default-deny firewall, and SELinux/AppArmor left in enforcing mode. If SELinux or AppArmor blocks something, fix the policy and leave it on.
 
 ---
 
 ## Workstation & Environment Setup
 
-Condensed setup snippets for a dev workstation or WSL2. These are convenience helpers, not server-hardening steps.
+Setup snippets for a dev workstation or WSL2. They do nothing to harden a server.
 
 ### Version managers (pyenv / tfenv / goenv)
 
@@ -473,8 +497,8 @@ Condensed setup snippets for a dev workstation or WSL2. These are convenience he
 sudo apt-get install -y git build-essential libssl-dev zlib1g-dev libbz2-dev \
     libreadline-dev libsqlite3-dev libncurses-dev xz-utils tk-dev libffi-dev \
     liblzma-dev libzstd-dev curl
-# Fedora/RHEL: sudo dnf install -y git gcc make zlib-devel bzip2-devel readline-devel \
-#    sqlite-devel openssl-devel tk-devel libffi-devel xz-devel ncurses-devel
+# Fedora/RHEL: sudo dnf install -y git gcc make patch zlib-devel bzip2-devel readline-devel \
+#    sqlite-devel openssl-devel tk-devel libffi-devel xz-devel ncurses-devel libzstd-devel
 #    (Fedora 42+ defaults to Tcl/Tk 9 - use tk8-devel instead of tk-devel)
 
 git clone https://github.com/pyenv/pyenv.git ~/.pyenv
@@ -487,12 +511,8 @@ EOF
 git clone --depth=1 https://github.com/tfutils/tfenv.git ~/.tfenv
 echo 'export PATH="$HOME/.tfenv/bin:$PATH"' >> ~/.bashrc
 
-git clone https://github.com/go-nv/goenv.git ~/.goenv
-cat >> ~/.bashrc <<'EOF'
-export GOENV_ROOT="$HOME/.goenv"
-export PATH="$GOENV_ROOT/bin:$PATH"
-eval "$(goenv init -)"
-EOF
+# goenv 3. It adds its own lines to ~/.bash_profile if you have one, otherwise to ~/.bashrc
+curl -sfL https://raw.githubusercontent.com/go-nv/goenv/main/install.sh | bash
 ```
 
 > ✅ Pin versions explicitly (`pyenv install 3.14.11 && pyenv global 3.14.11`, `tfenv install 1.17.3 && tfenv use 1.17.3`). `tfenv install latest` resolves at runtime and silently drifts between machines.
@@ -509,8 +529,8 @@ echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubc
   | sudo tee /etc/apt/sources.list.d/github-cli.list >/dev/null
 sudo apt update && sudo apt install -y gh
 
-# PowerShell Core
-wget -q "https://packages.microsoft.com/config/ubuntu/$(. /etc/os-release && echo "$VERSION_ID")/packages-microsoft-prod.deb"
+# PowerShell
+wget -q "https://packages.microsoft.com/config/$(. /etc/os-release && echo "$ID/$VERSION_ID")/packages-microsoft-prod.deb"
 sudo dpkg -i packages-microsoft-prod.deb && rm packages-microsoft-prod.deb
 sudo apt-get update && sudo apt-get install -y powershell
 
@@ -529,7 +549,7 @@ sudo cp custom-ca.crt /usr/local/share/ca-certificates/ && sudo update-ca-certif
 # Fedora/RHEL
 sudo cp custom-ca.crt /etc/pki/ca-trust/source/anchors/ && sudo update-ca-trust
 
-# Point common tools at the system bundle
+# Point common tools at the system bundle (Fedora/RHEL: /etc/pki/ca-trust/extracted/pem/tls-ca-bundle.pem)
 export REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt   # Python requests
 export NODE_EXTRA_CA_CERTS=/etc/ssl/certs/ca-certificates.crt  # Node
 ```
@@ -543,7 +563,7 @@ ip addr ; cat /etc/resolv.conf          # WSL2 gets a virtual NIC + generated re
 ```
 
 ```ini
-# /etc/wsl.conf  (inside the distro) - persist mounts, hostname, systemd
+# /etc/wsl.conf  (inside the distro) - systemd on, resolv.conf generated by WSL
 [boot]
 systemd=true
 [network]
@@ -551,7 +571,7 @@ generateResolvConf=true
 ```
 
 ```powershell
-# %USERPROFILE%\.wslconfig  (on Windows) - cap resources for all distros
+# %USERPROFILE%\.wslconfig  (on Windows) - cap resources for all distros (overwrites an existing file)
 @"
 [wsl2]
 memory=8GB
@@ -566,7 +586,7 @@ processors=4
 wsl.exe -d wsl-vpnkit --cd /app wsl-vpnkit
 ```
 
-> **See also:** [Windows - WSL2](/docs/cheatsheets/windows-cheatsheet#wsl2) for the Windows-side configuration (`.wslconfig`, networking mode).
+> **See also:** [Windows - WSL2](/docs/cheatsheets/windows-cheatsheet#wsl2) for the Windows-side configuration (`.wslconfig`).
 
 ---
 
@@ -574,11 +594,11 @@ wsl.exe -d wsl-vpnkit --cd /app wsl-vpnkit
 
 - 🚨 **`curl | bash` as root without reviewing the script** - it executes arbitrary network-fetched code at root privilege. Download to a file, read it, verify a checksum, then run; or install from a signed package repo.
 
-- 🚨 **`chmod -R 777` to "fix" a permissions problem** - it makes paths world-writable, so any user or compromised process can tamper with them. Set the narrowest owner/group plus an ACL that actually works.
+- 🚨 **`chmod -R 777` to "fix" a permissions problem** - it makes paths world-writable, so any user or compromised process can tamper with them. Set the narrowest owner/group plus an ACL that works.
 
 - 🚨 **`sudo pip install` system-wide** - it corrupts the OS Python managed by apt/dnf and fights the package manager. Use `pipx` for CLI tools and `python -m venv` / `uv venv` for projects.
 
-- 🚨 **Disabling SELinux/AppArmor or the firewall to make something work** - that trades a config fix for a permanent security regression. Fix the policy/port instead and keep enforcement on.
+- 🚨 **Disabling SELinux/AppArmor or the firewall to make something work** - the host is left less secure for good. Fix the policy or open the port, and keep enforcement on.
 
 - ⚠️ **`usermod -G` without `-a`** - it replaces the user's supplementary groups instead of appending, silently dropping them from (for example) `docker` or `sudo`. Always `usermod -aG`.
 
@@ -588,7 +608,7 @@ wsl.exe -d wsl-vpnkit --cd /app wsl-vpnkit
 
 - ⚠️ **`nohup ... &` / hand-rolled init for long-running services** - you lose logging, restart policy, and ordering. Write a systemd unit (or timer) instead.
 
-- ⚠️ **Sourcing `~/.bashrc` inside non-interactive scripts** - it pulls in aliases, `PS1`, and interactive-only settings that cause surprising behaviour. Set the env vars the script needs explicitly.
+- ⚠️ **Sourcing `~/.bashrc` inside non-interactive scripts** - it pulls in aliases, `PS1`, and interactive-only settings the script does not expect. Set the env vars the script needs explicitly.
 
 - 🔬 **`tail -f` on files that get rotated** - it keeps following the rotated-away inode and goes silent. Use `tail -F`, or `journalctl -u <unit> -f` for systemd services.
 
@@ -598,7 +618,7 @@ wsl.exe -d wsl-vpnkit --cd /app wsl-vpnkit
 
 ## References
 
-- [Arch Wiki](https://wiki.archlinux.org) - distro-agnostic, deepest practical Linux reference
+- [Arch Wiki](https://wiki.archlinux.org) - the most detailed practical Linux reference, useful on any distro
 - [systemd documentation](https://www.freedesktop.org/software/systemd/man/latest/) - units, `systemctl`, `journalctl`, timers
 - [Ubuntu Server Guide](https://documentation.ubuntu.com/server/) - apt, networking, storage on Debian/Ubuntu
 - [RHEL Documentation](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9) - dnf, SELinux, firewalld on RHEL/Fedora

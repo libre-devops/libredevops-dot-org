@@ -5,9 +5,9 @@ description: Production Nginx reference - config layout, TLS hardening, reverse 
 
 # Nginx Cheat Sheet
 
-Production Nginx reference for platform and DevOps engineers running Nginx as a reverse proxy and TLS terminator in front of containerised or locally-running services. Covers config layout, hardened TLS, proxying and WebSockets, upstreams, security headers, rate limiting, caching, structured logging, and performance tuning.
+Nginx configs and commands for platform and DevOps engineers who run it as a reverse proxy and TLS terminator in front of containers or local services.
 
-> **Versions:** nginx 1.30+ (stable; 1.31 is mainline) / OpenSSL 3.x. The `http2 on;` directive requires nginx 1.25.1+ (older builds use the now-deprecated `listen 443 ssl http2;`). Since 1.29.7 nginx talks HTTP/1.1 to upstreams and keeps upstream connections alive by default, so the explicit `proxy_http_version 1.1;` lines below are only needed on older builds. For the containers these configs proxy see [Containers](/docs/cheatsheets/containers-cheatsheet); for TLS certificate inspection and cipher testing see [Security](/docs/cheatsheets/security-cheatsheet).
+> **Versions:** nginx 1.30+ (stable; 1.31 is mainline) / OpenSSL 3.x. Run the latest patch release: 1.30.9 (9 December 2026) fixes six security faults that affect every earlier 1.30 build ([security advisories](https://nginx.org/en/security_advisories.html)). The `http2 on;` directive requires nginx 1.25.1+ (older builds use the now-deprecated `listen 443 ssl http2;`). Since 1.29.7 nginx talks HTTP/1.1 to upstreams and keeps upstream connections alive by default, so the explicit `proxy_http_version 1.1;` lines below are only needed on older builds. For the containers these configs proxy see [Containers](/docs/cheatsheets/containers-cheatsheet); for TLS certificate inspection and cipher testing see [Security](/docs/cheatsheets/security-cheatsheet).
 >
 > **Last reviewed:** December 2026
 
@@ -17,10 +17,10 @@ Production Nginx reference for platform and DevOps engineers running Nginx as a 
 
 ```text
 /etc/nginx/nginx.conf            # main: events{} + http{} + includes
-/etc/nginx/conf.d/*.conf         # http-level configs (RHEL/Fedora default)
-/etc/nginx/sites-available/      # vhosts (Debian/Ubuntu convention)
+/etc/nginx/conf.d/*.conf         # http-level configs (RHEL/Fedora, and the nginx.org packages on any distro)
+/etc/nginx/sites-available/      # vhosts (Debian/Ubuntu's own package only)
 /etc/nginx/sites-enabled/        # symlinks to active vhosts
-/etc/nginx/snippets/             # reusable include fragments (tls, headers)
+/etc/nginx/snippets/             # reusable include fragments (tls, headers); create it if it is not there
 ```
 
 ```bash
@@ -31,7 +31,7 @@ nginx -s reload                  # graceful reload (or: systemctl reload nginx)
 systemctl reload nginx           # preferred on systemd hosts
 ```
 
-> ✅ Always run `nginx -t` before `reload`. A reload of a broken config is rejected and the old workers keep serving, but a *restart* with a broken config leaves you down. Treat `nginx -t` as a mandatory pre-flight in deploy scripts.
+> ✅ Always run `nginx -t` before `reload`, in deploy scripts too. A reload of a broken config is rejected and the old workers keep serving, but a *restart* with a broken config leaves you down.
 
 ---
 
@@ -41,12 +41,13 @@ A hardened vhost terminating TLS and proxying to an upstream, with correct forwa
 
 ```nginx
 upstream app {
-    server 127.0.0.1:3000 max_fails=3 fail_timeout=10s;
+    server 127.0.0.1:3000;              # max_fails / fail_timeout are ignored with a single server
     keepalive 32;                       # reuse upstream connections (default since 1.29.7)
 }
 
 server {
     listen 443 ssl;
+    listen [::]:443 ssl;
     http2 on;                           # nginx 1.25.1+
     server_name app.example.com;
 
@@ -73,7 +74,7 @@ server {
 }
 ```
 
-> ⚠️ Mind the `proxy_pass` trailing slash. `proxy_pass http://app;` (no path) preserves the request URI; `proxy_pass http://app/;` (with `/`) strips the matched `location` prefix. Mismatched slashes are the most common "404 behind the proxy" cause.
+> ⚠️ Mind the `proxy_pass` trailing slash. `proxy_pass http://app;` (no path) preserves the request URI; `proxy_pass http://app/;` (with `/`) strips the matched `location` prefix. A mismatched slash is a common cause of a 404 behind the proxy.
 
 ---
 
@@ -108,12 +109,7 @@ ssl_session_tickets off;
 
 ssl_stapling        on;                        # OCSP stapling - only useful if your CA still runs OCSP
 ssl_stapling_verify on;                        # also needs ssl_trusted_certificate + a resolver
-
-# HSTS - only add once you are certain HTTPS is permanent for this host + subdomains
-add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
 ```
-
-> ⚠️ HSTS with `includeSubDomains`/`preload` is sticky - browsers refuse plaintext for `max-age` even if you roll back. Ship it only when every subdomain is HTTPS-only, and start with a short `max-age` before raising it.
 
 > 🔬 Let's Encrypt removed OCSP URLs from its certificates in May 2025 and shut down its OCSP responders in August 2025. With those certificates nginx just logs `"ssl_stapling" ignored` and you can drop both stapling lines; keep them only for CAs that still publish OCSP.
 
@@ -126,11 +122,16 @@ add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" alway
 add_header X-Frame-Options        "SAMEORIGIN"                       always;
 add_header X-Content-Type-Options "nosniff"                         always;
 add_header Referrer-Policy        "strict-origin-when-cross-origin" always;
-add_header Content-Security-Policy "default-src 'self'"             always;  # tune per app
+add_header Content-Security-Policy "default-src 'self'; frame-ancestors 'self'" always;  # tune per app
 server_tokens off;                                                            # hide version
+
+# HSTS - only add once you are certain HTTPS is permanent for this host + subdomains
+add_header Strict-Transport-Security "max-age=63072000; includeSubDomains" always;
 ```
 
-> 🚨 `add_header` does **not** merge across levels. If you add even one `add_header` inside a `location`, **all** `add_header` directives inherited from the `server`/`http` level are dropped for that location. Re-`include` the headers snippet in any location that adds its own headers, and use `always` so headers apply to error responses too. On nginx 1.29.3+ (so any 1.30+ build) you can instead set `add_header_inherit merge;` at `http` level to make child blocks add to the inherited headers rather than replace them.
+> ⚠️ HSTS with `includeSubDomains`/`preload` is sticky - browsers refuse plaintext for `max-age` even if you roll back. Ship it only when every subdomain is HTTPS-only, and start with a short `max-age` before raising it.
+
+> 🚨 `add_header` does **not** merge across levels. If you add even one `add_header` inside a `location`, **all** `add_header` directives inherited from the `server`/`http` level are dropped for that location. Re-`include` the headers snippet in any location that adds its own headers, and use `always` so headers apply to error responses too. On nginx 1.29.3+ (so any 1.30+ build) you can instead set `add_header_inherit merge;` at `http` level to make child blocks add to the inherited headers. If you do, take the re-`include` out of the locations, or those headers are sent twice.
 
 ---
 
@@ -138,7 +139,7 @@ server_tokens off;                                                            # 
 
 ```nginx
 upstream api {
-    least_conn;                         # default is round-robin; also: ip_hash, random
+    least_conn;                         # default is round-robin; ip_hash and random refuse a 'backup' server
     server 10.0.0.11:8080 weight=3 max_fails=3 fail_timeout=10s;
     server 10.0.0.12:8080            max_fails=3 fail_timeout=10s;
     server 10.0.0.13:8080 backup;       # only used when others are down
@@ -150,7 +151,8 @@ upstream api {
 |:--|:--|:--|
 | Round-robin | (default) | Stateless backends, even capacity |
 | Least connections | `least_conn;` | Uneven/long-lived request durations |
-| IP hash | `ip_hash;` | Sticky sessions without shared session store |
+| IP hash | `ip_hash;` | Sticky sessions by client IP, no shared session store (IPv4 clients in the same /24 share one backend) |
+| Sticky cookie | `sticky cookie srv_id path=/;` | Sticky sessions by cookie (open source nginx 1.29.6+) |
 | Weighted | `weight=N` | Backends with different capacity |
 
 > 🔬 Open-source Nginx only does **passive** health checks (`max_fails` / `fail_timeout` mark a peer down after failed real requests). Active health checks (`health_check`) are an Nginx Plus feature - on OSS, lean on `max_fails` plus application-level readiness.
@@ -174,7 +176,13 @@ location /ws/ {
     proxy_set_header Upgrade    $http_upgrade;
     proxy_set_header Connection $connection_upgrade;
 
-    proxy_buffering off;                # stream SSE/WebSocket frames immediately
+    # any proxy_set_header here drops the ones set at server or http level, so set them all
+    proxy_set_header Host              $host;
+    proxy_set_header X-Real-IP         $remote_addr;
+    proxy_set_header X-Forwarded-For   $proxy_add_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto $scheme;
+
+    proxy_buffering off;                # for SSE and streamed responses, no effect on WebSockets
     proxy_read_timeout 3600s;           # long-lived connections
 }
 ```
@@ -189,13 +197,14 @@ location /ws/ {
 location /static/ {
     root /srv/app;                      # serves /srv/app/static/...
     expires 30d;
-    add_header Cache-Control "public, immutable";
+    add_header Cache-Control "public, immutable";   # only for file names with a hash (app.3f9c1.js)
     include snippets/security-headers.conf;   # the add_header above drops inherited headers
     access_log off;                     # don't log asset noise
     try_files $uri =404;
 }
 
 location / {
+    root /srv/app;
     try_files $uri $uri/ /index.html;   # SPA fallback to index
 }
 ```
@@ -224,8 +233,9 @@ server {
     # apply where needed (login endpoints, APIs)
     location /api/ {
         limit_req  zone=req burst=20 nodelay;   # allow short bursts, reject beyond
-        limit_conn conn 20;
-        limit_req_status 429;
+        limit_conn conn 20;                     # over HTTP/2 each concurrent request counts as one
+        limit_req_status  429;                  # both default to 503
+        limit_conn_status 429;
         proxy_pass http://api;
     }
 }
@@ -255,7 +265,7 @@ tail -F /var/log/nginx/access.log    # -F survives logrotate
 tail -F /var/log/nginx/error.log
 ```
 
-> ✅ Log `$upstream_response_time` alongside `$request_time`. The gap between them tells you whether latency is in your backend or in Nginx/network, which is the first question in any "the site is slow" incident.
+> ✅ Log `$upstream_response_time` alongside `$request_time`. If the two are close, the time went on the backend. A large gap means it went in Nginx or on the way to and from the client.
 
 ---
 
@@ -264,7 +274,7 @@ tail -F /var/log/nginx/error.log
 ```nginx
 # nginx.conf - main + events + http
 worker_processes      auto;             # one per CPU core
-worker_rlimit_nofile  65535;            # raise FD limit (also raise the systemd LimitNOFILE)
+worker_rlimit_nofile  65535;            # FD limit per worker, at least twice worker_connections
 
 events {
     worker_connections 4096;
@@ -285,7 +295,7 @@ http {
 }
 ```
 
-> 🔬 `worker_connections` is per worker, so max simultaneous clients is roughly `worker_processes * worker_connections`, halved for proxying (each client uses one connection to Nginx and one to the upstream). Raising it without also raising `worker_rlimit_nofile` and the OS file-descriptor limit just produces "too many open files" errors.
+> 🔬 `worker_connections` is per worker, so max simultaneous clients is roughly `worker_processes * worker_connections`, halved for proxying (each client uses one connection to Nginx and one to the upstream). Raising it without also raising `worker_rlimit_nofile` just produces "too many open files" errors. nginx can only go above the hard limit it was started with if it has the `SYS_RESOURCE` capability. A non-root process does not have it, and nor does a [Docker container by default](https://docs.docker.com/engine/containers/run/#runtime-privilege-and-linux-capabilities), so raise the service or container limit there too.
 
 ---
 
@@ -319,13 +329,13 @@ Nginx does not pick the first match - it picks by modifier precedence:
 
 ## Anti-patterns
 
-- 🚨 **`ssl_protocols` including `TLSv1` or `TLSv1.1`** - deprecated protocols with known weaknesses (BEAST, POODLE). Use only `ssl_protocols TLSv1.2 TLSv1.3;`.
+- 🚨 **`ssl_protocols` including `TLSv1` or `TLSv1.1`** - both are [formally deprecated](https://www.rfc-editor.org/rfc/rfc8996) and have no AEAD ciphers; TLS 1.0 is also open to BEAST. Use only `ssl_protocols TLSv1.2 TLSv1.3;`.
 
 - 🚨 **`add_header` inside a `location` without re-including inherited headers** - any `add_header` in a block silently drops all `add_header` directives from parent levels, so your security headers vanish on that route. Re-`include` the headers snippet and use `always`.
 
-- ⚠️ **No HTTP to HTTPS redirect** - without a port 80 block returning 301, browsers and crawlers are served plaintext. Always add the redirect server block.
+- ⚠️ **No HTTP to HTTPS redirect** - with nothing listening on port 80, plain `http://` requests are refused. If some other port 80 block is there (the packaged `conf.d/default.conf`, for example), it answers in plaintext. Always add the redirect server block.
 
-- ⚠️ **No `proxy_*_timeout` set** - a hung upstream holds a worker connection open indefinitely and exhausts the pool under load. Set explicit `proxy_connect_timeout`, `proxy_send_timeout`, and `proxy_read_timeout`.
+- ⚠️ **Leaving `proxy_*_timeout` at the defaults** - all three default to 60s, so each request to a hung upstream ties up a worker connection for a minute. Set a short `proxy_connect_timeout` (5s in the example above), and `proxy_send_timeout` and `proxy_read_timeout` to suit the app. Those two run between successive writes or reads, not over the whole transfer.
 
 - ⚠️ **No security response headers** - missing `X-Frame-Options`, `X-Content-Type-Options`, and `Content-Security-Policy` leaves the app open to clickjacking and MIME-sniffing with no browser-level mitigation.
 
@@ -333,9 +343,9 @@ Nginx does not pick the first match - it picks by modifier precedence:
 
 - ⚠️ **`server_tokens on` (the default)** - it advertises the exact Nginx version in responses and error pages, helping attackers target known CVEs. Set `server_tokens off;`.
 
-- 🔬 **Wildcard `server_name _` on a TLS vhost** - TLS needs SNI matching; a catch-all HTTPS block serves the wrong certificate for unrecognised hostnames. Use explicit `server_name` values on every TLS block.
+- 🔬 **No default server on 443** - an unknown hostname gets the first TLS block on the port, with that block's certificate and site, even when every block has an explicit `server_name`. Add a catch-all that refuses the handshake (nginx 1.19.4+): `server { listen 443 ssl default_server; listen [::]:443 ssl default_server; include snippets/tls.conf; ssl_reject_handshake on; }`. Keep the `include`: without the session cache in the default server, TLS session resumption stops working for every vhost on the port.
 
-- 🔬 **`proxy_buffering on` (default) for SSE/WebSocket/streaming** - it delays delivery by buffering the response. Set `proxy_buffering off;` on streaming locations.
+- 🔬 **`proxy_buffering on` (default) for SSE and other streamed responses** - it delays delivery by buffering the response. Set `proxy_buffering off;` on those locations, or have the app send `X-Accel-Buffering: no`. It has no effect on WebSockets.
 
 - 🔬 **`if` inside `location` for anything but `return`/`rewrite`** - Nginx's `if` has surprising scoping ("if is evil"); complex logic inside it misbehaves. Prefer `try_files`, `map`, or separate `location` blocks.
 

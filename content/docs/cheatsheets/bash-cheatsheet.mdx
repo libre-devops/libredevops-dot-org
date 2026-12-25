@@ -5,7 +5,7 @@ description: Bash scripting patterns - strict mode, logging, argument parsing, b
 
 # Bash Cheat Sheet
 
-Practical snippets for writing robust shell scripts and maintaining a productive Bash environment.
+Snippets for shell scripts and for your own Bash setup.
 
 > **Versions:** Bash 4.4+. `declare -A` (associative arrays) and some string ops require Bash 4+; macOS ships Bash 3.2 by default - install via Homebrew (`brew install bash`). `bats-core` testing examples use bats-core 1.10+.
 >
@@ -17,11 +17,11 @@ Practical snippets for writing robust shell scripts and maintaining a productive
 
 ### Strict mode ✅ Use at the top of every script
 
-Always start scripts with this. `set -e` exits on error, `set -u` treats unset variables as errors, `set -o pipefail` propagates failures through pipelines, and `set -x` prints each command before running it (useful for debugging - remove for production).
+`set -e` exits on error, `set -u` treats unset variables as errors, `set -o pipefail` propagates failures through pipelines, `set -E` lets an `ERR` trap fire inside functions and subshells, and `set -x` prints each command before running it (for debugging, take it out before production).
 
 ```bash
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 # set -x   # uncomment for debug tracing
 ```
 
@@ -29,29 +29,29 @@ set -euo pipefail
 
 ```bash
 #!/usr/bin/env bash
-[[ "$(whoami)" == root ]] || { sudo "$0" "$@"; exit $?; }
+(( EUID == 0 )) || exec sudo -- "$BASH" "$0" "$@"
 ```
 
 ---
 
 ## Colour Output Helpers
 
-Drop these into your script or `.bashrc` for consistent coloured output.
+Put these in your script or `.bashrc`.
 
 ```bash
 print_success() {
   local lightcyan='\033[1;36m' nocolor='\033[0m'
-  echo -e "${lightcyan}$1${nocolor}"
+  printf '%b%s%b\n' "$lightcyan" "$1" "$nocolor"
 }
 
 print_error() {
   local lightred='\033[1;31m' nocolor='\033[0m'
-  echo -e "${lightred}$1${nocolor}"
+  printf '%b%s%b\n' "$lightred" "$1" "$nocolor" >&2
 }
 
 print_alert() {
   local yellow='\033[1;33m' nocolor='\033[0m'
-  echo -e "${yellow}$1${nocolor}"
+  printf '%b%s%b\n' "$yellow" "$1" "$nocolor" >&2
 }
 ```
 
@@ -61,9 +61,9 @@ print_alert() {
 
 Bash has no built-in logger - everything is `echo` plus convention. The minimum bar in any script you'd run in CI or in production: levels, timestamps, output to **stderr** for anything that isn't structured data on stdout, and a single env var to control verbosity.
 
-### Leveled log functions
+### Levelled log functions
 
-The plain baseline - levels, weights, UTC timestamps, everything to stderr. No colour, no terminal detection, nothing to go wrong when the output is captured or shipped.
+Levels, UTC timestamps and everything to stderr. There is no colour, so the output is safe to capture or ship as it is.
 
 ```bash
 #!/usr/bin/env bash
@@ -71,6 +71,7 @@ The plain baseline - levels, weights, UTC timestamps, everything to stderr. No c
 
 # LOG_LEVEL: DEBUG < INFO < WARN < ERROR (default INFO)
 LOG_LEVEL="${LOG_LEVEL:-INFO}"
+LOG_LEVEL="${LOG_LEVEL^^}"   # accept debug as well as DEBUG
 
 # Map level names to numeric weights for comparison.
 declare -A _LOG_WEIGHTS=( [DEBUG]=10 [INFO]=20 [WARN]=30 [ERROR]=40 )
@@ -101,7 +102,7 @@ LOG_LEVEL=DEBUG ./deploy.sh   # turn on verbose logging
 
 ### Adding colour (like PowerShell's streams)
 
-PowerShell colours its `Write-Warning` / `Write-Error` / `Write-Verbose` streams by default - and it colours the **whole** line, not just a label. We do the same: the severity colour runs across the level *and* the message, leaving the timestamp neutral so it stays easy to scan. The trick is to emit ANSI **only when it'll be rendered**: drop a colour map and a guard in alongside the weights, then wrap level-through-message in the `printf`.
+PowerShell colours its `Write-Warning` / `Write-Error` / `Write-Verbose` streams by default, across the whole line. This does the same for the level and the message, and leaves the timestamp neutral. Only emit ANSI codes when something will render them: add a colour map and a guard after the weights, then wrap the level and message in the `printf`.
 
 ```bash
 # ...after the _LOG_WEIGHTS line, add a colour map and a guard:
@@ -147,7 +148,7 @@ secret=$(get_vault_secret "db-password")   # secret captured, logs printed live
 
 ### Structured (JSON) logging for log shippers
 
-If a log shipper (Fluent Bit, Vector, Loki agent) is parsing your output, emit JSON lines instead of free text. One line per event keeps it grep-friendly *and* machine-parseable.
+If a log shipper (Fluent Bit, Vector, Loki agent) is parsing your output, emit JSON lines instead of free text. Keep to one line per event, so `grep` still works on it.
 
 ```bash
 log_json() {
@@ -168,7 +169,7 @@ log_json INFO  "deploy started"
 log_json ERROR "apply failed: $rc"
 ```
 
-Add context fields with extra `--arg` pairs and a richer `jq` template - e.g. `correlation_id`, `env`, `module`. Stick to one event per line.
+Add context fields with extra `--arg` pairs and a richer `jq` template - e.g. `correlation_id`, `env`, `module`.
 
 ### `trap` for error context
 
@@ -206,7 +207,7 @@ trap 'on_err $LINENO' ERR
 # \L, \U and \u are GNU sed extensions (on macOS: brew install gnu-sed, use gsed).
 # For plain upper/lower case, Bash 4+ needs no fork: "${1^^}" and "${1,,}".
 title_case_convert() {
-  sed 's/.*/\L&/; s/[a-z]*/\u&/g' <<<"$1"
+  sed -E 's/.*/\L&/; s/(^|[[:space:]-])([[:alpha:]])/\1\u\2/g' <<<"$1"
 }
 
 upper_case_convert() {
@@ -243,10 +244,10 @@ debug=false
 
 while [[ $# -gt 0 ]]; do
   case $1 in
-    --name)    name="$2";  shift 2 ;;
-    --env)     env="$2";   shift 2 ;;
+    --name)    name="${2?--name needs a value}"; shift 2 ;;
+    --env)     env="${2?--env needs a value}";   shift 2 ;;
     --debug)   debug=true; shift   ;;
-    *) echo "Unknown flag: $1"; exit 1 ;;
+    *) echo "Unknown flag: $1" >&2; exit 1 ;;
   esac
 done
 
@@ -274,39 +275,47 @@ export PATH
 
 ```bash
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 START=$(pwd)
 
 while IFS= read -r dir; do
   cd "$dir"
-  ./my-script.sh || echo "Script not in $dir, skipping"
+  if [[ -x ./my-script.sh ]]; then
+    # </dev/null stops the script reading the directory list
+    ./my-script.sh </dev/null || echo "Script failed in $dir (exit $?)" >&2
+  else
+    echo "No script in $dir, skipping"
+  fi
   cd "$START"
 done < <(find . -maxdepth 1 -mindepth 1 -type d)
 ```
 
 ### Sort and format all Terraform modules in a directory
 
-Runs `terraform-sort.sh` (from the [Terraform Standards](/docs/documents/terraform-standards)) across every `terraform-<provider>-*` module directory. Git releases are handled per-module in CI, not in bulk scripts.
+Runs `terraform-sort.sh` (from the [Terraform Standards](/docs/documents/terraform-standards)) across every `terraform-<provider>-*` module directory. It does not touch git: each module is released from its own CI.
 
 ```bash
 #!/usr/bin/env bash
-set -euo pipefail
+set -Eeuo pipefail
 
 back=$(pwd)
 provider="${1:-azurerm}"
 location="${2:-.}"
 sort_script="${TERRAFORM_SORT_SCRIPT:-./terraform-sort.sh}"
+# The loop changes directory, so a relative path has to be made absolute
+[[ "$sort_script" == /* ]] || sort_script="$back/$sort_script"
 
-workspace=$(find "${location}" -maxdepth 1 -name "terraform-${provider}-*" -type d | sort)
+mapfile -t modules < <(find "$location" -maxdepth 1 -name "terraform-${provider}-*" -type d | sort)
 
-for dir in ${workspace}; do
+for dir in "${modules[@]}"; do
   cd "${dir}"
   echo "Processing: ${dir}"
   if [[ -x "$sort_script" ]]; then
     "$sort_script" --sort-variables --sort-outputs --format-terraform --generate-readme
   else
     # Fallback: fmt only when sort script not present
+    echo "WARNING: $sort_script not found or not executable, running terraform fmt only" >&2
     terraform fmt -recursive
   fi
   cd "${back}"
@@ -317,7 +326,7 @@ done
 
 ## Terraform Module Sort Helper 🏠 Personal workflow helper
 
-Appends a reusable `tfsort` function to `.bashrc` that sorts variable and output blocks, runs `terraform fmt`, and regenerates `README.md` via terraform-docs. Git operations are handled separately - see [Terraform Standards - Release workflow](/docs/documents/terraform-standards#release-workflow).
+Adds a reusable `tfsort` function to `.bashrc` that sorts variable and output blocks, runs `terraform fmt`, and regenerates `README.md` via terraform-docs. If sorting a file would lose something, such as a comment outside a block, it leaves the file unchanged and stops. It does not touch git: for that, see [Terraform Standards - Release workflow](/docs/documents/terraform-standards#release-workflow).
 
 ```bash
 #!/usr/bin/env bash
@@ -329,7 +338,7 @@ tfsort() {
 
   while [[ $# -gt 0 ]]; do
     case "$1" in
-      --readme-header-file) readme_header_file="$2"; shift 2 ;;
+      --readme-header-file) readme_header_file="${2:?--readme-header-file needs a file name}"; shift 2 ;;
       *) echo "Unknown option: $1" >&2; return 1 ;;
     esac
   done
@@ -348,13 +357,13 @@ tfsort() {
   # Sort variable blocks
   if [[ -f variables.tf ]]; then
     echo ">> sorting variables.tf"
-    _tf_sort_blocks variables.tf variable
+    _tf_sort_blocks variables.tf variable || return 1
   fi
 
   # Sort output blocks
   if [[ -f outputs.tf ]]; then
     echo ">> sorting outputs.tf"
-    _tf_sort_blocks outputs.tf output
+    _tf_sort_blocks outputs.tf output || return 1
   fi
 
   # Write README header if provided, then inject terraform-docs
@@ -384,7 +393,7 @@ _tf_sort_blocks() {
 
   tmp_dir="$(mktemp -d)"
 
-  gawk -v kw="$keyword" -v tmpdir="$tmp_dir" '
+  if ! gawk -v kw="$keyword" -v tmpdir="$tmp_dir" '
   BEGIN { in_block=0; depth=0; block=""; name="" }
   !in_block && match($0, "^" kw " \"([^\"]+)\" \\{", arr) {
     name=arr[1]; in_block=1; depth=0; block=$0"\n"
@@ -396,27 +405,32 @@ _tf_sort_blocks() {
     block=block $0"\n"
     for(i=1;i<=length($0);i++){c=substr($0,i,1);if(c=="{")depth++;else if(c=="}")depth--}
     if(depth==0){sub(/\n$/,"",block);print block>(tmpdir"/"name".tf");close(tmpdir"/"name".tf");in_block=0;block="";name=""}
+    next
   }
-  ' "$file"
+  NF { stray=1 }
+  END { exit (in_block || stray) }
+  ' "$file"; then
+    rm -rf "$tmp_dir"
+    echo "ERROR: $file left unchanged: sorting would delete its comments, other blocks or unbalanced braces" >&2
+    return 1
+  fi
 
   local output="" first=true
   while IFS= read -r -d $'\0' bf; do
     $first && output="$(cat "$bf")" && first=false \
       || output="$output"$'\n\n'"$(cat "$bf")"
     count=$((count + 1))
-  done < <(find "$tmp_dir" -name '*.tf' -print0 | sort -z)
+  done < <(find "$tmp_dir" -name '*.tf' -print0 | LC_ALL=C sort -z)
 
   rm -rf "$tmp_dir"
   [[ $count -gt 0 ]] && printf '%s\n' "$output" > "$file" \
     || echo "WARNING: no $keyword blocks found in $file"
 }
 
-# Append both functions to .bashrc
-echo "" >> ~/.bashrc
-echo "# Terraform sort helper" >> ~/.bashrc
-declare -f _tf_sort_blocks >> ~/.bashrc
-declare -f tfsort >> ~/.bashrc
-echo "tfsort appended to ~/.bashrc"
+# Write both functions to one file (safe to re-run) and source it from .bashrc
+declare -f _tf_sort_blocks tfsort > ~/.tfsort.sh
+grep -qxF 'source ~/.tfsort.sh' ~/.bashrc 2>/dev/null || echo 'source ~/.tfsort.sh' >> ~/.bashrc
+echo "tfsort installed, open a new shell to use it"
 ```
 
 > **See also:** [Terraform Standards - Module maintenance scripts](/docs/documents/terraform-standards#module-maintenance-scripts) for the full PowerShell, Bash, and Python implementations. [Git - Tags](/docs/cheatsheets/git-cheatsheet#tags) for the tagging commands that trigger a module registry release.
@@ -425,9 +439,7 @@ echo "tfsort appended to ~/.bashrc"
 
 ## Testing with bats
 
-> 🛠️ Deeper reference - covers install, test structure, assertions, setup/teardown, command mocking via PATH override, and CI integration. For quick test execution, jump to "Running tests".
-
-**bats-core** (Bash Automated Testing System) is the de-facto unit test runner for bash. Tests are plain `.bats` files that look like bash with `@test` blocks. Companion libraries (`bats-assert`, `bats-support`, `bats-file`) give you readable assertions.
+**bats-core** (Bash Automated Testing System) is the de-facto unit test runner for bash. Tests are plain `.bats` files that look like bash with `@test` blocks. Companion libraries (`bats-assert`, `bats-support`, `bats-file`) add readable assertions.
 
 ### Install
 
@@ -453,6 +465,8 @@ git submodule add https://github.com/bats-core/bats-file.git           test/test
 ```bash
 #!/usr/bin/env bats
 # test/string_utils.bats
+
+bats_require_minimum_version 1.5.0
 
 setup() {
   load 'test_helper/bats-support/load'
@@ -481,8 +495,7 @@ setup() {
 }
 
 @test "non-existent function fails cleanly" {
-  run not_a_real_function
-  assert_failure
+  run -127 not_a_real_function   # 127 = command not found
 }
 ```
 
@@ -515,13 +528,13 @@ setup() {
 ```bash
 setup_file() {
   # Once per file - heavy setup goes here
-  FIXTURE_DIR="$(mktemp -d)"
-  export FIXTURE_DIR
-  cp -r tests/fixtures/* "$FIXTURE_DIR"
+  # $BATS_FILE_TMPDIR is shared by every test in the file, auto-cleaned
+  cp -r "$BATS_TEST_DIRNAME/fixtures/." "$BATS_FILE_TMPDIR"
 }
 
 teardown_file() {
-  rm -rf "$FIXTURE_DIR"
+  # Once per file - stop anything setup_file started
+  :
 }
 
 setup() {
@@ -537,11 +550,12 @@ teardown() {
 
 ### Mocking external commands - PATH override
 
-Bash has no built-in mocking. The standard trick: prepend a temp directory to `PATH` containing fake executables that print what you want.
+Bash has no built-in mocking. Prepend a temp directory to `PATH` containing fake executables that print what you want.
 
 ```bash
 @test "deploy.sh calls terraform apply with -auto-approve" {
-  local mock_dir; mock_dir=$(mktemp -d)
+  local mock_dir="$BATS_TEST_TMPDIR/bin"
+  mkdir -p "$mock_dir"
 
   # Fake `terraform` that records its args and exits 0
   cat > "$mock_dir/terraform" <<'EOF'
@@ -552,7 +566,7 @@ EOF
 
   export MOCK_CALLS="$BATS_TEST_TMPDIR/calls.log"
   : > "$MOCK_CALLS"
-  PATH="$mock_dir:$PATH" run ./deploy.sh prod
+  PATH="$mock_dir:$PATH" run "$BATS_TEST_DIRNAME/../deploy.sh" prod
 
   assert_success
   assert_file_contains "$MOCK_CALLS" "apply -auto-approve"
@@ -561,11 +575,18 @@ EOF
 
 ### Mocking shell functions - override after sourcing
 
-If the script under test calls a helper function (not an external binary), redefine the function in the test after sourcing.
+If the script under test calls a helper function (not an external binary), redefine the function in the test after sourcing. The script needs a guard round its main function, or `source` runs the real deployment:
+
+```bash
+# Last lines of deploy.sh
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  deploy_main "$@"
+fi
+```
 
 ```bash
 @test "deploy aborts if precheck fails" {
-  source ./deploy.sh
+  source "$BATS_TEST_DIRNAME/../deploy.sh"
 
   # Override the precheck function
   run_precheck() { return 1; }
@@ -593,14 +614,14 @@ If the script under test calls a helper function (not an external binary), redef
 mkdir -p test-results
 ./test/bats/bin/bats --report-formatter junit -o test-results test/
 
-# TAP output (the default when stdout isn't a terminal; CI runners often parse it natively)
+# TAP output (the default when stdout isn't a terminal)
 ./test/bats/bin/bats --formatter tap test/
 ```
 
 ### GitHub Actions example
 
 ```yaml
-# .github/workflows/test.yml  (job needs `permissions: checks: write` for the reporter)
+# .github/workflows/test.yml  (job needs `permissions: contents: read`; the report goes to the job summary)
 - uses: actions/checkout@v7
   with:
     submodules: recursive   # pull in bats + helpers
@@ -608,7 +629,7 @@ mkdir -p test-results
   run: |
     mkdir -p test-results
     ./test/bats/bin/bats --report-formatter junit -o test-results test/
-- uses: dorny/test-reporter@v3
+- uses: dorny/test-reporter@14de1c42f731ff496d1e7aab59552145f4d84f13   # v3.3.3
   if: always()
   with:
     name: bats
@@ -618,7 +639,7 @@ mkdir -p test-results
 
 ### Coverage with `kcov`
 
-bats integrates with `kcov` for line-level coverage. Install kcov (`apt install kcov` on Ubuntu) then:
+`kcov` measures line coverage of a bats run. Install it (`apt install kcov` on Debian 13, Ubuntu 22.04 and 26.04; Ubuntu 24.04 has no package, so [build it from source](https://github.com/SimonKagstrom/kcov/blob/master/INSTALL.md)) then:
 
 ```bash
 mkdir -p coverage
@@ -630,10 +651,10 @@ kcov --include-pattern=lib/ coverage ./test/bats/bin/bats test/
 
 - One `.bats` file per script/module under test, named `<thing>.bats`.
 - `setup()` sources the script under test; never run installation steps inside a test.
-- Use `run <command>` then `assert_*` - direct invocation breaks status capture.
+- Use `run <command>` then `assert_*` - without `run`, a command that fails ends the test before you can check its status or output.
 - One assertion per behavioural rule; avoid mega-tests that fail for unclear reasons.
 - Mock external commands via PATH override; never call real `terraform`/`az`/`kubectl` from a unit test.
-- Tests run in `$BATS_TEST_TMPDIR` (auto-cleaned) - never write to the working tree.
+- Write only to `$BATS_TEST_TMPDIR` (auto-cleaned), never to the working tree. A test does not start there: `cd` to it in `setup()`.
 
 ---
 
@@ -643,6 +664,7 @@ kcov --include-pattern=lib/ coverage ./test/bats/bin/bats test/
 
 ```bash
 #!/usr/bin/env bash
+set -Eeuo pipefail
 # Ensure a service is always running; restart if it exits.
 # On a systemd host, prefer a unit with Restart=on-failure (see the Linux cheatsheet).
 
@@ -681,6 +703,7 @@ done
 
 ```bash
 #!/usr/bin/env bash
+set -Eeuo pipefail
 # Check if a service is healthy; retry with exponential backoff
 
 health_check() {
@@ -695,13 +718,14 @@ health_check() {
       return 0
     fi
         
-    echo "⚠ Health check failed (attempt $((retry + 1))/$max_retries), retrying in ${backoff}s..."
+    retry=$((retry + 1))      # not ((retry++)): it returns 1 when retry is 0, which kills a set -e script
+    (( retry < max_retries )) || break
+    echo "⚠ Health check failed (attempt $retry/$max_retries), retrying in ${backoff}s..." >&2
     sleep "$backoff"
     backoff=$((backoff * 2))  # exponential backoff
-    retry=$((retry + 1))      # not ((retry++)): it returns 1 when retry is 0, which kills a set -e script
   done
     
-  echo "✗ Health check failed after $max_retries attempts"
+  echo "✗ Health check failed after $max_retries attempts" >&2
   return 1
 }
 
@@ -717,25 +741,25 @@ health_check "http://localhost:8080/health" || exit 1
 
 ```bash
 #!/usr/bin/env bash
+set -Eeuo pipefail
 # Block until a service is listening on a port
 
 wait_for_port() {
   local host="$1"
   local port="$2"
   local timeout="${3:-30}"
-  local elapsed=0
-    
+  local start=$SECONDS
+
   echo "Waiting for $host:$port..."
-    
-  while (( elapsed < timeout )); do
-    if nc -z "$host" "$port" 2>/dev/null; then
+
+  while (( SECONDS - start < timeout )); do
+    if nc -z -w 2 "$host" "$port" 2>/dev/null; then   # -w: a dropped packet must not hang the loop
       echo "✓ $host:$port is ready"
       return 0
     fi
-        
-    echo "  Not ready yet, retrying... (${elapsed}s/$timeout)"
+
+    echo "  Not ready yet, retrying... ($((SECONDS - start))s/$timeout)"
     sleep 2
-    elapsed=$((elapsed + 2))
   done
     
   echo "✗ Timeout waiting for $host:$port"
@@ -751,13 +775,14 @@ wait_for_port redis-server 6379  # Redis
 
 ```bash
 #!/usr/bin/env bash
+set -Eeuo pipefail
 # Service discovery - resolve a hostname to IPs
 
 get_service_ips() {
   local service_name="$1"
     
-  # Use getent to query DNS (more portable than nslookup)
-  getent hosts "$service_name" | awk '{print $1}' | sort -u
+  # Resolves the way the system does (/etc/hosts, then DNS). IPv4 only: an IPv6 address needs [ ] in a URL
+  getent ahostsv4 "$service_name" | awk '{print $1}' | sort -u
 }
 
 # Load balance across resolved IPs
@@ -767,17 +792,17 @@ load_balance_to_service() {
   mapfile -t ips < <(get_service_ips "$service")
     
   if (( ${#ips[@]} == 0 )); then
-    echo "Error: No IPs found for $service"
+    echo "Error: No IPs found for $service" >&2
     return 1
   fi
     
-  # Simple round-robin
+  # Pick one at random
   local idx=$((RANDOM % ${#ips[@]}))
   echo "${ips[$idx]}"
 }
 
 # Usage
-SELECTED_IP=$(load_balance_to_service "api-service")
+SELECTED_IP=$(load_balance_to_service "api-service") || exit 1
 curl "http://$SELECTED_IP:8080/health"
 ```
 
@@ -789,17 +814,23 @@ curl "http://$SELECTED_IP:8080/health"
 
 ```bash
 #!/usr/bin/env bash
+set -Eeuo pipefail
 # Authenticate using managed identity (no secrets in code)
 
-# Azure CLI automatically uses managed identity in Azure VMs, AKS pods, etc.
-# Explicitly enable with:
-az login --identity
+# The CLI does not pick up a managed identity by itself, so sign in first
+az login --identity                               # system-assigned
+# az login --identity --client-id "$CLIENT_ID"    # user-assigned
+
+# In an AKS pod with workload identity, sign in with the mounted token
+# az login --service-principal --username "$AZURE_CLIENT_ID" --tenant "$AZURE_TENANT_ID" \
+#   --federated-token "$(cat "$AZURE_FEDERATED_TOKEN_FILE")"
 
 # Run commands
 az vm list-ip-addresses --subscription "my-subscription"
-az keyvault secret show --vault-name "my-vault" --name "database-password" --query value -o tsv
+# Capture a secret, or it is printed to the terminal or the CI log
+db_password=$(az keyvault secret show --vault-name "my-vault" --name "database-password" --query value -o tsv)
 
-# Retry pattern for transient failures
+# Retry pattern for transient failures (messages go to stderr, so the output can be captured)
 retry_az() {
   local cmd=("$@")
   local max_retries=3
@@ -810,12 +841,13 @@ retry_az() {
       return 0
     fi
         
-    echo "Command failed, retrying... ($((retry + 1))/$max_retries)"
-    sleep $((2 ** retry))  # exponential backoff
     retry=$((retry + 1))
+    (( retry < max_retries )) || break
+    echo "Command failed (attempt $retry/$max_retries), retrying..." >&2
+    sleep $((2 ** retry))  # exponential backoff
   done
     
-  echo "Command failed after $max_retries attempts"
+  echo "Command failed after $max_retries attempts" >&2
   return 1
 }
 
@@ -830,31 +862,29 @@ retry_az az deployment group create \
 
 ```bash
 #!/usr/bin/env bash
+set -Eeuo pipefail
 # Apply operations to multiple resources
 
 apply_to_resources() {
   local resource_group="$1"
   local resource_type="$2"
   shift 2
-  local update_args=("$@")   # e.g. --set tags.env=prod
+  local update_args=("$@")   # e.g. --set properties.allowBlobPublicAccess=false
 
-  # List all resources of the given type, one name per line.
-  while IFS= read -r resource; do
-    [[ -z "$resource" ]] && continue
-    echo "Updating $resource..."
-    # Use the generic `az resource update`, which works for any resource type.
-    az resource update \
-      --resource-group "$resource_group" \
-      --resource-type "$resource_type" \
-      --name "$resource" \
-      "${update_args[@]}"
+  # List all resources of the given type, one ID per line.
+  while IFS= read -r resource_id; do
+    [[ -z "$resource_id" ]] && continue
+    echo "Updating $resource_id..."
+    # By ID, so child resources (a SQL database, for example) work too. This is a PUT of the whole resource.
+    az resource update --ids "$resource_id" "${update_args[@]}"
   done < <(az resource list \
     --resource-group "$resource_group" \
     --resource-type "$resource_type" \
-    --query "[].name" -o tsv)
+    --query "[].id" -o tsv)
 }
 
-# Usage: apply_to_resources "my-rg" "Microsoft.Storage/storageAccounts" --set tags.env=prod
+# Usage: apply_to_resources "my-rg" "Microsoft.Storage/storageAccounts" --set properties.allowBlobPublicAccess=false
+# For tags, use: az tag update --resource-id "$resource_id" --operation Merge --tags env=prod
 ```
 
 ---
@@ -865,6 +895,7 @@ apply_to_resources() {
 
 ```bash
 #!/usr/bin/env bash
+set -Eeuo pipefail
 # Forward a pod's port; clean up on exit
 
 port_forward_pod() {
@@ -872,19 +903,13 @@ port_forward_pod() {
   local local_port="$2"
   local remote_port="${3:-$local_port}"
   local namespace="${4:-default}"
-    
-  local pf_pid
-    
-  # Trap to clean up on exit
-  cleanup() {
-    echo "Killing port-forward (PID: $pf_pid)"
-    kill "$pf_pid" 2>/dev/null || true
-  }
-  trap cleanup EXIT INT TERM
-    
+
   echo "Port-forwarding: localhost:$local_port -> $pod:$remote_port"
   kubectl port-forward -n "$namespace" "pod/$pod" "$local_port:$remote_port" &
-  pf_pid=$!
+  pf_pid=$!   # not local: the EXIT trap runs after the function has returned
+
+  # Bash runs an EXIT trap on Ctrl+C and TERM as well, so do not trap those
+  trap 'kill "$pf_pid" 2>/dev/null || true' EXIT
     
   wait "$pf_pid"
 }
@@ -897,34 +922,20 @@ port_forward_pod "api-server-abc123" 8080 8080 "production"
 
 ```bash
 #!/usr/bin/env bash
-# Block until a deployment has all replicas ready
+set -Eeuo pipefail
+# Block until the latest rollout has finished. Do not test the Available condition:
+# the old pods can keep it True during a rolling update
 
 wait_for_deployment() {
   local deployment="$1"
   local namespace="${2:-default}"
   local timeout="${3:-300}"
-  local elapsed=0
-    
-  echo "Waiting for deployment/$deployment to be ready..."
-    
-  while (( elapsed < timeout )); do
-    local ready
-    ready=$(kubectl get deployment "$deployment" -n "$namespace" \
-      -o jsonpath='{.status.conditions[?(@.type=="Available")].status}')
-        
-    if [[ "$ready" == "True" ]]; then
-      echo "✓ Deployment ready"
-      return 0
-    fi
-        
-    echo "  Waiting... (${elapsed}s/$timeout)"
-    sleep 5
-    elapsed=$((elapsed + 5))
-  done
-    
-  echo "✗ Deployment did not become ready within $timeout seconds"
-  kubectl describe deployment "$deployment" -n "$namespace"
-  return 1
+
+  if ! kubectl rollout status "deployment/$deployment" -n "$namespace" --timeout="${timeout}s"; then
+    echo "✗ Rollout of $deployment failed or took longer than ${timeout}s" >&2
+    kubectl describe deployment "$deployment" -n "$namespace" >&2
+    return 1
+  fi
 }
 
 # Usage
@@ -939,6 +950,7 @@ wait_for_deployment "api-service" "production" 300
 
 ```bash
 #!/usr/bin/env bash
+set -Eeuo pipefail
 # Deploy to inactive slot, verify health, then swap
 
 blue_green_deploy() {
@@ -952,27 +964,37 @@ blue_green_deploy() {
 
   echo "Deploying $new_version to the $staging_slot slot of $app_name..."
 
-  # Create the staging slot if it does not already exist (idempotent).
-  az webapp deployment slot create \
-    --name "$app_name" --resource-group "$resource_group" \
-    --slot "$staging_slot" --configuration-source "$app_name" 2>/dev/null || true
+  # Create the slot only if it is missing: create on an existing slot copies production's settings over it.
+  if ! az webapp show --name "$app_name" --resource-group "$resource_group" \
+      --slot "$staging_slot" --output none 2>/dev/null; then
+    az webapp deployment slot create \
+      --name "$app_name" --resource-group "$resource_group" \
+      --slot "$staging_slot" --configuration-source "$app_name" || return 1
+  fi
 
   # Point the staging slot at the new container image (adjust for your deploy method).
   az webapp config container set \
     --name "$app_name" --resource-group "$resource_group" --slot "$staging_slot" \
-    --container-image-name "myregistry.azurecr.io/api:$new_version"
+    --container-image-name "myregistry.azurecr.io/api:$new_version" || return 1
 
-  # Health check the staging slot before swapping.
-  local staging_url="https://${app_name}-${staging_slot}.azurewebsites.net${health_endpoint}"
-  if ! curl -sf --max-time 10 "$staging_url" > /dev/null; then
-    echo "✗ Health check failed on $staging_slot, aborting swap"
+  # Health check the staging slot before swapping. Ask for its hostname: with unique default
+  # hostnames it is not <app>-<slot>.azurewebsites.net.
+  local staging_host staging_url
+  staging_host=$(az webapp show --name "$app_name" --resource-group "$resource_group" \
+    --slot "$staging_slot" --query defaultHostName --output tsv) || return 1
+  staging_url="https://${staging_host}${health_endpoint}"
+
+  # The slot restarts on the new image, so retry. The old container can still answer meanwhile:
+  # to be certain, have the endpoint return its version and check that.
+  if ! curl -sf -o /dev/null --max-time 10 --retry 10 --retry-delay 10 --retry-all-errors "$staging_url"; then
+    echo "✗ Health check failed on $staging_slot, aborting swap" >&2
     return 1
   fi
 
   echo "✓ Health check passed, swapping $staging_slot into production..."
   az webapp deployment slot swap \
     --name "$app_name" --resource-group "$resource_group" \
-    --slot "$staging_slot" --target-slot production
+    --slot "$staging_slot" --target-slot production || return 1
 
   echo "✓ Deployment complete"
 }
@@ -981,10 +1003,11 @@ blue_green_deploy() {
 blue_green_deploy "my-api-app" "my-rg" "v2.1.0" "/health"
 ```
 
-### Rollback with version pinning
+### Roll back when a health check fails
 
 ```bash
 #!/usr/bin/env bash
+set -Eeuo pipefail
 # Rollback to previous version if current deployment fails
 
 rollback_deployment() {
@@ -997,11 +1020,11 @@ rollback_deployment() {
   if ! "$@"; then
     echo "✗ Health check failed, rolling back..."
         
-    # Roll back to the previous ReplicaSet revision
-    kubectl rollout undo "deployment/$deployment" -n "$namespace"
+    # Goes back one revision. For a given one, find it with `kubectl rollout history` and add --to-revision=N
+    kubectl rollout undo "deployment/$deployment" -n "$namespace" || return 1
         
     echo "Waiting for rollback to complete..."
-    kubectl rollout status "deployment/$deployment" -n "$namespace"
+    kubectl rollout status "deployment/$deployment" -n "$namespace" || return 1
         
     echo "✓ Rolled back to previous version"
     return 0
@@ -1023,7 +1046,7 @@ rollback_deployment "api-service" "prod" \
 ```bash
 # Upgrade all outdated pip packages - inside an active venv only (PEP 668 blocks
 # this against the system Python on Debian 12+ / Ubuntu 23.04+)
-pip3 list -o | awk 'NR>2 {print $1}' | xargs -n1 pip3 install -U
+pip3 list -o | awk 'NR>2 {print $1}' | xargs -r -n1 pip3 install -U
 
 # Find all files modified in the last 24 hours
 find . -mtime -1 -type f
@@ -1031,8 +1054,8 @@ find . -mtime -1 -type f
 # Count lines in all .tf files
 find . -name '*.tf' -exec wc -l {} +
 
-# Recursively replace a string in all files
-grep -rlZ 'old-string' . | xargs -0 sed -i 's/old-string/new-string/g'
+# Recursively replace a string in all text files (GNU grep and sed). Skip .git: editing it corrupts the repository
+grep -rlIZ --exclude-dir=.git 'old-string' . | xargs -0 -r sed -i 's/old-string/new-string/g'
 
 # Show disk usage, sorted by size
 du -sh */ | sort -rh | head -20
@@ -1041,26 +1064,25 @@ du -sh */ | sort -rh | head -20
 watch -n2 'kubectl get pods'
 
 # Watch a file for content changes by hash, polling every 5s
-h=""; while sleep 5; do n=$(sha256sum /path/to/file | cut -d' ' -f1); t=$(date '+%F %T'); [[ "$n" == "$h" ]] && echo "[$t] Content unchanged ($n)" || { echo "[$t] Content changed! ($n)"; h="$n"; }; done
+f=/path/to/file; h=$(sha256sum "$f"); while sleep 5; do n=$(sha256sum "$f"); [[ "$n" == "$h" ]] || echo "[$(date '+%F %T')] Content changed (${n%% *})"; h=$n; done
 ```
-
 
 ---
 
 ## Anti-patterns
 
-- 🚨 **Unquoted variables** - `rm -rf $DIR` with `DIR=""` expands to `rm -rf` (and then whatever follows). Always quote: `rm -rf "$DIR"`. The same applies to `$@` in argument passing - use `"$@"`, not `$@`.
+- 🚨 **Unquoted variables** - `rm -rf $DIR` splits on spaces and expands globs, so it deletes the wrong things. Always quote: `rm -rf "$DIR"`. Quotes do not help when a path follows: `rm -rf "$DIR"/*` with `DIR` empty is `rm -rf /*`. Write `rm -rf "${DIR:?}"/*`, which stops if `DIR` is empty or unset ([SC2115](https://www.shellcheck.net/wiki/SC2115)). The same applies to `$@` in argument passing - use `"$@"`, not `$@`.
 
 - 🚨 **Parsing JSON, YAML, or XML with `grep`, `sed`, or `awk`** - these tools operate on lines and break on multi-line values, escaped characters, and whitespace. Use `jq` for JSON, `yq` for YAML, `xmllint` for XML.
 
-- ⚠️ **Logging to stdout inside functions that may be captured** - `result=$(my_func)` captures all stdout including log lines, silently mixing data with diagnostics. Log to stderr (`>&2`); keep stdout for data only.
+- ⚠️ **Logging to stdout inside functions that may be captured** - `result=$(my_func)` captures all stdout including log lines, so the caller gets log text mixed into its data. Log to stderr (`>&2`); keep stdout for data only.
 
 - ⚠️ **`#!/bin/bash` in shebangs** - `/bin/bash` doesn't exist on all systems (notably NixOS, some containers). Use `#!/usr/bin/env bash` for portability.
 
-- 🚨 **Skipping `set -euo pipefail`** - without it, commands can fail silently mid-script and execution continues with corrupt state. Every script should start with `set -Eeuo pipefail`.
+- 🚨 **Skipping `set -Eeuo pipefail`** - without it, commands can fail silently mid-script and execution continues with corrupt state. Put it at the top of every script.
 
 - ⚠️ **`ls` output in scripts** - filenames can contain spaces, newlines, and glob characters that break word-splitting. Use glob patterns (`for f in *.tf`) or `find ... -print0 | xargs -0` instead.
 
 - ⚠️ **`cat file | grep pattern`** - unnecessary fork. Use `grep pattern file` directly. The same applies to `cat file | wc -l` → `wc -l < file`.
 
-- 🔬 **Ignoring `$?` after native commands** - with `set -e`, a failed command exits immediately, but commands in conditionals (`if cmd; then`) don't trigger the exit. Explicitly check: `cmd || { log_error "cmd failed"; exit 1; }`.
+- 🔬 **Trusting `set -e` inside a function you test** - call a function in `if`, `&&`, `||` or `!` and `set -e` is off for everything inside it. In `deploy || exit 1`, a command that fails half way through `deploy` is ignored and the next one runs. Check the ones that matter inside the function: `cmd || { log_error "cmd failed"; return 1; }`.

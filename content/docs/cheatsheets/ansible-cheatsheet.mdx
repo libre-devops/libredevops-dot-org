@@ -1,11 +1,11 @@
 ---
 title: Ansible Cheatsheet
-description: Ansible installation, inventory, ad-hoc commands, playbooks, roles, variables, templates, vault, collections, and common modules. Assumes ansible-core 2.20+ / Python 3.12+.
+description: Ansible commands and samples for inventory, playbooks, roles, variables, templates, vault, collections and common modules. Assumes ansible-core 2.20+.
 ---
 
 # Ansible Cheat Sheet
 
-A practical reference for Ansible automation - from inventory and ad-hoc commands through playbooks, roles, vault, and collections.
+Ansible commands and sample files: inventory, ad-hoc commands, playbooks, roles, vault, collections and the common modules.
 
 > **Versions:** ansible-core 2.20+ (2.22 is current, shipped in the Ansible 15 community package) · controller Python 3.12+ (3.13+ for ansible-core 2.22) · managed nodes Python 3.9+
 >
@@ -15,12 +15,16 @@ A practical reference for Ansible automation - from inventory and ad-hoc command
 
 ## Installation & Setup
 
-### Install via pip (recommended)
+### Install via pipx or pip (recommended)
 
 ```bash
+# Ubuntu / Debian: sudo apt install pipx python3-venv
+pipx install --include-deps ansible   # isolated install of the CLI tools
+
+# or pip in a virtual environment (current Ubuntu and Debian block pip on the system Python)
+python3 -m venv ~/.venvs/ansible && source ~/.venvs/ansible/bin/activate
 pip install ansible          # latest stable (community package: ansible-core + collections)
-pip install ansible==15.1.0  # pin a specific version
-pipx install --include-deps ansible   # or: isolated install of the CLI tools
+pip install ansible==15.1.0  # pin a version (Ansible 15 needs Python 3.13+)
 
 ansible --version            # confirm install and show config paths
 ansible-config dump --only-changed  # show non-default settings
@@ -29,13 +33,18 @@ ansible-config dump --only-changed  # show non-default settings
 ### Install via package manager
 
 ```bash
-# Ubuntu / Debian
+# Ubuntu / Debian (can be well behind: ansible-core 2.16 on Ubuntu 24.04, 2.19 on Debian 13)
 sudo apt update && sudo apt install ansible
+
+# Ubuntu, newer version from the Ansible PPA
+sudo apt install software-properties-common
+sudo add-apt-repository --yes --update ppa:ansible/ansible
+sudo apt install ansible
 
 # Fedora
 sudo dnf install ansible
 
-# RHEL 9 / 10 (AppStream ships ansible-core only; add collections with ansible-galaxy)
+# RHEL 9 / 10 (AppStream ships ansible-core only, 2.14 on 9 and 2.16 on 10; add collections with ansible-galaxy)
 sudo dnf install ansible-core
 
 # macOS (Homebrew)
@@ -44,7 +53,7 @@ brew install ansible
 
 ### `ansible.cfg` reference 🏠 Project config
 
-Place at the repo root or `~/.ansible.cfg`. The repo-local file takes precedence.
+Ansible reads one config file, the first it finds: `$ANSIBLE_CONFIG`, `./ansible.cfg`, `~/.ansible.cfg`, then `/etc/ansible/ansible.cfg`. Keep yours in the repo root and run Ansible from there. It skips `./ansible.cfg` when the directory is world-writable.
 
 ```ini
 [defaults]
@@ -116,6 +125,8 @@ all:
 # Azure Resource Manager plugin - install the collection, then its Python dependencies
 ansible-galaxy collection install azure.azcollection
 pip install -r ~/.ansible/collections/ansible_collections/azure/azcollection/requirements.txt
+# If Ansible was installed with pipx:
+pipx runpip ansible install -r ~/.ansible/collections/ansible_collections/azure/azcollection/requirements.txt
 ```
 
 ```yaml
@@ -134,7 +145,7 @@ keyed_groups:
 ```bash
 ansible-inventory -i inventory/ --list           # dump resolved inventory as JSON
 ansible-inventory -i inventory/ --graph          # tree view of groups
-ansible-inventory -i inventory/ --host web1      # show vars for a single host
+ansible-inventory -i inventory/ --host web1.example.com  # show vars for a single host (exact name)
 ansible all -i inventory/ -m ping                # connectivity check
 ```
 
@@ -150,7 +161,7 @@ ansible webservers -m command -a "uptime"        # run a command
 ansible webservers -m shell -a "df -h | grep /dev/sda"  # shell (supports pipes)
 
 ansible webservers -m copy \
-  -a "src=./app.conf dest=/etc/app/app.conf mode=0644 owner=root"
+  -a "src=./app.conf dest=/etc/app/app.conf mode=0644 owner=root" --become
 
 ansible webservers -m apt \
   -a "name=nginx state=present update_cache=yes" --become
@@ -164,6 +175,8 @@ ansible webservers -m user \
 # Collect and save facts as JSON (--tree is deprecated and goes in ansible-core 2.23)
 ANSIBLE_CACHE_PLUGIN=ansible.builtin.jsonfile ANSIBLE_CACHE_PLUGIN_CONNECTION=/tmp/facts \
   ansible all -m ansible.builtin.setup
+# The facts are a JSON string inside __payload__
+jq '.__payload__ | fromjson' /tmp/facts/s1_web1.example.com
 
 # Run as different user with escalation
 ansible dbservers -m command -a "id" -u ubuntu --become --become-user postgres
@@ -256,7 +269,7 @@ ansible-playbook site.yml -v                     # verbose (-vvv for more)
 
 | Priority | Source |
 |----------|--------|
-| 1 | `roles/defaults/main.yml` |
+| 1 | Role defaults (`roles/<role>/defaults/main.yml`) |
 | 2 | inventory file / group vars |
 | 3 | `group_vars/all` |
 | 4 | `group_vars/<group>` |
@@ -279,13 +292,15 @@ inventory/
 ├── hosts.yml
 ├── group_vars/
 │   ├── all.yml          # applies to every host
-│   ├── webservers.yml   # applies to webservers group
+│   ├── dbservers.yml    # file form - applies to dbservers group
 │   └── webservers/      # directory form - all files merged
 │       ├── main.yml
 │       └── vault.yml    # encrypted with ansible-vault
 └── host_vars/
     └── web1.example.com.yml
 ```
+
+Use a file or a directory for a group, never both: with `webservers/` in place, a `webservers.yml` beside it is ignored without a warning.
 
 ### Registering and using variables
 
@@ -364,19 +379,21 @@ Read facts through `ansible_facts['...']`. The old top-level `ansible_*` fact va
 ### Loops
 
 ```yaml
-- name: Install packages
-  ansible.builtin.apt:
-    name: "{{ item }}"
-    state: present
+# Packages need no loop: apt and dnf take a list in `name`
+- name: Create app directories
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0755"
   loop:
-    - nginx
-    - git
-    - curl
+    - /opt/app/bin
+    - /opt/app/logs
 
 - name: Create users
   ansible.builtin.user:
     name: "{{ item.name }}"
     groups: "{{ item.groups }}"
+    append: true          # without this the user is removed from every other group
     shell: /bin/bash
   loop:
     - { name: alice, groups: sudo }
@@ -404,7 +421,7 @@ Read facts through `ansible_facts['...']`. The old top-level `ansible_*` fact va
 handlers:
   # Handlers run in the order they are defined here, not the order notified
   - name: Reload systemd
-    ansible.builtin.systemd:
+    ansible.builtin.systemd_service:
       daemon_reload: true
     listen: restart web
 
@@ -463,7 +480,7 @@ roles/
     - common
     - role: nginx
       vars:
-        nginx_port: 443
+        nginx_port: 8081
     - role: app
       tags: [app]
 ```
@@ -494,7 +511,7 @@ ansible-galaxy install geerlingguy.nginx       # install from Galaxy
 # requirements.yml
 roles:
   - name: geerlingguy.nginx
-    version: 3.1.0
+    version: 3.3.1
   - src: https://github.com/example/role.git
     scm: git
     version: main
@@ -506,7 +523,7 @@ roles:
 ## Templates (Jinja2)
 
 ```jinja2
-{# nginx.conf.j2 #}
+{# site.conf.j2 #}
 server {
     listen {{ nginx_port | default(80) }};
     server_name {{ ansible_facts['fqdn'] }};
@@ -532,18 +549,22 @@ server {
 ```
 
 ```yaml
-- name: Deploy nginx config from template
+- name: Deploy nginx site from template
   ansible.builtin.template:
-    src: nginx.conf.j2
-    dest: /etc/nginx/nginx.conf
+    src: site.conf.j2
+    dest: /etc/nginx/conf.d/site.conf   # nginx.conf includes this folder
     owner: root
     group: root
     mode: "0644"
-    validate: nginx -t -c %s    # validate before writing
   notify: Reload nginx
+
+# `validate: nginx -t -c %s` on the template task works only for a complete nginx.conf
+- name: Test the nginx config
+  ansible.builtin.command: nginx -t
+  changed_when: false
 ```
 
-> **See also:** [Nginx](/docs/cheatsheets/nginx-cheatsheet) - reference configs for HTTPS reverse proxies and service-specific headers that are commonly deployed via Ansible templates.
+> **See also:** [Nginx](/docs/cheatsheets/nginx-cheatsheet) for HTTPS reverse proxy configs to turn into templates.
 
 ---
 
@@ -570,7 +591,7 @@ ansible-vault rekey group_vars/prod/vault.yml
 
 # Encrypt a single string (embed inline)
 ansible-vault encrypt_string 'mysecretvalue' --name 'db_password'
-ansible-vault encrypt_string --stdin-name 'db_password'   # prompts, keeps the secret out of shell history
+ansible-vault encrypt_string --prompt   # asks for the name and the value, keeps the secret out of shell history
 
 # Run playbook with vault password
 ansible-playbook site.yml --ask-vault-pass
@@ -624,7 +645,7 @@ collections:
 
 ```yaml
 tasks:
-  - name: Manage Azure VM
+  - name: Manage an existing Azure VM   # creating one also needs vm_size, admin_username and image
     azure.azcollection.azure_rm_virtualmachine:
       resource_group: my-rg
       name: my-vm
@@ -687,8 +708,10 @@ ansible.builtin.dnf:
 # pip
 ansible.builtin.pip:
   name: requests
-  version: "2.31.0"
+  version: "2.34.2"           # needs Python 3.10+ on the host
   virtualenv: /opt/app/venv
+  # The default needs virtualenv on the host; this needs python3-venv on Ubuntu and Debian
+  virtualenv_command: python3 -m venv
 ```
 
 ### Services & system
@@ -700,8 +723,8 @@ ansible.builtin.service:
   state: started
   enabled: true
 
-# systemd (preferred on modern systems)
-ansible.builtin.systemd:
+# systemd (preferred on modern systems; ansible.builtin.systemd is the old name, kept as an alias)
+ansible.builtin.systemd_service:
   name: myapp
   state: restarted
   enabled: true
@@ -713,7 +736,7 @@ ansible.builtin.command:
   creates: /opt/app/.migrated   # skip if this file exists
 
 ansible.builtin.shell:
-  cmd: set -o pipefail && ls /tmp/*.log | wc -l   # pipefail, or a failure mid-pipe is hidden
+  cmd: set -o pipefail && find /tmp -maxdepth 1 -name '*.log' | wc -l   # pipefail, or a failure mid-pipe is hidden
   executable: /bin/bash
 changed_when: false        # read-only command
 
@@ -722,7 +745,7 @@ ansible.builtin.cron:
   name: "cleanup logs"
   minute: "0"
   hour: "2"
-  job: "find /var/log/app -mtime +30 -delete"
+  job: "find /var/log/app -type f -mtime +30 -delete"
   user: root
 ```
 
@@ -762,7 +785,7 @@ ansible.builtin.wait_for:
   timeout: 60
 ```
 
-> **See also:** [Linux](/docs/cheatsheets/linux-cheatsheet) for the Ubuntu/Fedora setup steps that Ansible automates at scale. [Containers](/docs/cheatsheets/containers-cheatsheet) for `community.docker` module usage with Docker and Podman.
+> **See also:** [Linux](/docs/cheatsheets/linux-cheatsheet) for the same Ubuntu and Fedora tasks as shell commands. [Containers](/docs/cheatsheets/containers-cheatsheet) for Docker and Podman commands.
 
 ---
 
@@ -775,9 +798,9 @@ tasks:
   - name: Deploy application
     block:
       - name: Pull image
-        community.docker.docker_image:
+        community.docker.docker_image_pull:
           name: myapp:latest
-          source: pull
+          pull: always   # pull even when the tag is already on the host
 
       - name: Run container
         community.docker.docker_container:
@@ -844,11 +867,11 @@ tasks:
 
 ## Anti-patterns
 
-- ⚠️ **Using `command` or `shell` for tasks modules already cover** - prefer idempotent modules (`apt`, `service`, `copy`, `template`) over raw shell commands; they handle check mode, diffs, and changed detection automatically.
-- 🔬 **Not using `changed_when` / `failed_when` on `command`/`shell`** - these modules always report `changed`; set `changed_when: false` for read-only commands and `failed_when` for commands that return non-zero on warnings.
+- ⚠️ **Using `command` or `shell` for tasks modules already cover** - use the module (`apt`, `service`, `copy`, `template`) instead; it handles check mode, diffs and changed detection.
+- 🔬 **Not using `changed_when` / `failed_when` on `command`/`shell`** - these modules report `changed` on every run unless `creates` or `removes` skips the command; set `changed_when: false` for read-only commands and `failed_when` for commands that return non-zero on warnings.
 - 🚨 **Storing secrets in plain vars files or version control** - use `ansible-vault` for any credential. Never commit unencrypted passwords, tokens, or keys.
 - 🔬 **Omitting FQCN for modules** - `apt` still works but `ansible.builtin.apt` is unambiguous across collections and avoids shadowing by custom modules.
-- ⚠️ **Putting all tasks in one giant playbook** - break large playbooks into roles and use `import_tasks` / `include_tasks`; it makes testing and reuse practical.
+- ⚠️ **Putting all tasks in one giant playbook** - break large playbooks into roles and use `import_tasks` / `include_tasks`, so each part can be tested and reused.
 - ⚠️ **Ignoring idempotency** - every task should be safe to run multiple times with the same result. Use `creates`, `removes`, `when`, and proper module state values rather than scripts that only work on a fresh system.
 - 🔬 **Using `gather_facts: true` everywhere when facts aren't needed** - fact gathering adds latency on large inventories; disable with `gather_facts: false` for plays that don't need host facts.
 - ⚠️ **Hardcoding hosts in plays** - never put hostnames directly in `hosts:`; always use inventory groups so the same playbook works across environments.

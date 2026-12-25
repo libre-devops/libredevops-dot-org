@@ -1,17 +1,23 @@
 ---
 title: TypeScript Cheatsheet
-description: TypeScript setup, core types, generics, async patterns, Next.js App Router, and Vitest testing. Assumes TypeScript 7.0 / Next.js 16 / Node 24+ / pnpm 10+.
+description: TypeScript setup, core types, generics, async patterns, Next.js App Router, and Vitest testing. Assumes TypeScript 7.1 / Next.js 16 / Node 24+ / pnpm 10+.
 ---
 
 # TypeScript Cheat Sheet
 
-TypeScript setup, language fundamentals, and Next.js App Router patterns. Targets TypeScript 7.0 and Next.js 16.
+TypeScript setup, language fundamentals, and Next.js App Router patterns. Targets TypeScript 7.1 and Next.js 16.
 
-> **Versions:** TypeScript 7.0 · Next.js 16 · Node 24+ (26 is Active LTS) · pnpm 10+ · Vitest 5.x · pino 10.x · Zod 4
+> **Versions:** TypeScript 7.1 · Next.js 16 · Node 24+ (26 is Active LTS) · pnpm 10+ · Vitest 5.x · pino 10.x · Zod 4
 >
 > **Last reviewed:** December 2026
 
-> **TypeScript 7.0 (July 2026)** is the Go-native compiler: `npm install -D typescript` now installs a much faster `tsc`, but it ships no JavaScript API yet (a new one is planned for 7.1). Tools that call the compiler API - typescript-eslint (peer range `<6.1`), ts-node, and Vue/Svelte/Angular/MDX tooling - still need TypeScript 6.0. Install both side by side with npm aliases: `"typescript": "npm:@typescript/typescript6@^6.0.2"` (gives `tsc6` and the 6.0 API) plus `"@typescript/native": "npm:typescript@^7.0.2"` (gives `tsc`). 7.0 keeps 6.0's new defaults (`strict: true`, `module: esnext`, `types: []`) and makes `baseUrl`, `moduleResolution: node`/`node10`, `target: es5` and `esModuleInterop: false` hard errors.
+> **TypeScript 7 (7.0 in July 2026, 7.1 in December 2026)** is the Go-native compiler: `npm install -D typescript` installs a much faster `tsc`.
+>
+> 7.0 had no JavaScript API. [7.1 adds one](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/#typescript-71-api), but it is not the old compiler API, so a tool has to be ported to it first. typescript-eslint and eslint-config-next (peer range `<6.1`), Angular (`>=6.0 <6.1`) and ts-node still need TypeScript 6.0. svelte-check accepts 7.1. Vue, Astro and MDX support comes through 7.1's [content mappers](https://devblogs.microsoft.com/typescript/announcing-typescript-7-1/#content-mappers), some of them still pre-releases, and `tsc` only runs a mapper with `--runExternalCode`.
+>
+> Install both versions side by side with npm aliases: `"typescript": "npm:@typescript/typescript6@^6.0.2"` (gives `tsc6` and the 6.0 API) plus `"@typescript/native": "npm:typescript@^7.1.2"` (gives `tsc`).
+>
+> TypeScript 7 keeps 6.0's new defaults (`strict: true`, `module: esnext`, `types: []`) and makes `baseUrl`, `moduleResolution: node`/`node10`, `target: es5` and `esModuleInterop: false` hard errors.
 
 ---
 
@@ -21,8 +27,9 @@ TypeScript setup, language fundamentals, and Next.js App Router patterns. Target
 
 ```bash
 # Install nvm (Linux/macOS) - always fetches the latest release
-curl -o- https://raw.githubusercontent.com/nvm-sh/nvm/$(curl -s https://api.github.com/repos/nvm-sh/nvm/releases/latest | grep '"tag_name"' | cut -d'"' -f4)/install.sh | bash
-source ~/.bashrc
+NVM_TAG=$(basename "$(curl -fsSLo /dev/null -w '%{url_effective}' https://github.com/nvm-sh/nvm/releases/latest)")
+curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_TAG}/install.sh" | bash
+source ~/.bashrc   # zsh: source ~/.zshrc
 
 # Install and use a Node version (26 = Active LTS, 24 = Maintenance LTS, 22 EOL April 2027, 20 EOL)
 nvm install 26
@@ -35,11 +42,15 @@ nvm ls
 # Use .nvmrc in a project directory
 echo "26" > .nvmrc
 nvm use          # reads .nvmrc automatically
+```
 
-# Install nvm on Windows (nvm-windows) - always fetches the latest release
-$nvmVersion = (Invoke-RestMethod https://api.github.com/repos/coreybutler/nvm-windows/releases/latest).tag_name
-winget install --id CoreyButler.NVMforWindows --version $nvmVersion
-nvm install 26 && nvm use 26
+```powershell
+# Install nvm on Windows (nvm-windows, a separate project). winget can be behind its GitHub releases
+winget install --id CoreyButler.NVMforWindows --exact
+
+# In a new terminal, so nvm is on PATH
+nvm install 26
+nvm use 26
 ```
 
 ### Project bootstrap
@@ -47,12 +58,14 @@ nvm install 26 && nvm use 26
 ```bash
 # New Next.js project (TypeScript by default)
 npx create-next-app@latest my-app --typescript --tailwind --eslint --app --src-dir
+# Installs TypeScript 5. eslint-config-next needs <6.1, so add 7 with the npm aliases at the top of this page
 
 # Plain TypeScript project
 mkdir my-lib && cd my-lib
 npm init -y
+npm pkg set type=module       # npm init writes "commonjs", and node then rejects import in .ts files
 npm install -D typescript @types/node tsx
-npx tsc --init
+npx tsc --init                # writes "types": [], change it to ["node"]
 
 # Run TypeScript without a separate compile step (neither type-checks)
 node src/index.ts             # Node 22.18+/24+ strips types natively - erasable syntax only (no enum, namespace, parameter properties)
@@ -98,7 +111,7 @@ npx tsc --watch
 }
 ```
 
-`types` defaults to `[]` from TypeScript 6.0, so list the `@types` packages you rely on (`["*"]` restores the old include-everything behaviour). `Bundler` resolution suits code that a bundler builds (Next.js, Vite). For code that `tsc` emits and Node runs directly, use `"module": "NodeNext"` instead - and note that `tsc` does not rewrite `paths` aliases in emitted JavaScript.
+`types` defaults to `[]` from TypeScript 6.0, so list the `@types` packages you rely on (`["*"]` restores the old include-everything behaviour). `Bundler` resolution suits code that a bundler builds (Next.js, Vite). For code that `tsc` emits and Node runs directly, use `"module": "NodeNext"` instead. `tsc` does not rewrite `paths` aliases in emitted JavaScript.
 
 ### Package management
 
@@ -198,10 +211,8 @@ type Env = Record<string, string | undefined>
 ```typescript
 // unknown - safe alternative to any; must narrow before use
 function parse(raw: unknown): User {
-  if (typeof raw !== 'object' || raw === null) throw new Error('Not an object')
-  const obj = raw as Record<string, unknown>
-  if (typeof obj.id !== 'string') throw new Error('Bad id')
-  return raw as User
+  if (!isUser(raw)) throw new Error('Not a User')   // isUser: see Type Narrowing & Guards
+  return raw
 }
 
 // never - exhaustive checks
@@ -248,8 +259,10 @@ function isUser(value: unknown): value is User {
   return (
     typeof value === 'object' &&
     value !== null &&
-    'id'   in value && typeof (value as User).id   === 'string' &&
-    'name' in value && typeof (value as User).name === 'string'
+    'id'    in value && typeof value.id    === 'string' &&
+    'name'  in value && typeof value.name  === 'string' &&
+    'email' in value && typeof value.email === 'string' &&
+    (!('role' in value) || value.role === 'admin' || value.role === 'user')
   )
 }
 
@@ -275,9 +288,9 @@ function getProperty<T, K extends keyof T>(obj: T, key: K): T[K] {
 }
 
 // Default type parameter
-function createState<T = string>(): { value: T | null; set: (v: T) => void } {
+function createState<T = string>(): { get: () => T | null; set: (v: T) => void } {
   let value: T | null = null
-  return { value, set: (v) => { value = v } }
+  return { get: () => value, set: (v) => { value = v } }
 }
 
 // Generic interface
@@ -292,9 +305,9 @@ interface Repository<T, ID = string> {
 type Flatten<T> = T extends Array<infer Item> ? Item : T
 type IsString<T> = T extends string ? true : false
 
-// Infer
-type ReturnType<T> = T extends (...args: any[]) => infer R ? R : never
-type Awaited<T> = T extends Promise<infer V> ? V : T
+// Infer - how the built-in ReturnType and Awaited work (do not redeclare those names)
+type MyReturnType<T> = T extends (...args: any[]) => infer R ? R : never
+type MyAwaited<T> = T extends Promise<infer V> ? V : T   // one level, the built-in is recursive
 ```
 
 ---
@@ -392,8 +405,8 @@ class Config implements Serializable {
 ## Enums & Discriminated Unions
 
 ```typescript
-// Const enum (inlined by tsc - no runtime object). Single-file transpilers (SWC, esbuild,
-// Babel) can't inline across files, and Node's built-in type stripping rejects all enums.
+// Const enum (inlined by tsc - no runtime object). Single-file transpilers (SWC, Babel,
+// esbuild when not bundling) can't inline across files, and Node's built-in type stripping rejects all enums.
 const enum Direction {
   Up    = 'UP',
   Down  = 'DOWN',
@@ -402,11 +415,11 @@ const enum Direction {
 }
 
 // Discriminated union (prefer over enum for extensibility)
-type LoadingState = { status: 'idle' }
-type LoadState    = { status: 'loading' }
+type IdleState    = { status: 'idle' }
+type LoadingState = { status: 'loading' }
 type SuccessState<T> = { status: 'success'; data: T }
 type ErrorState   = { status: 'error';   error: Error }
-type AsyncState<T> = LoadingState | LoadState | SuccessState<T> | ErrorState
+type AsyncState<T> = IdleState | LoadingState | SuccessState<T> | ErrorState
 
 function render<T>(state: AsyncState<T>): string {
   switch (state.status) {
@@ -461,7 +474,9 @@ for (const r of results) {
 
 // Typed fetch wrapper
 async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, { ...init, headers: { 'Content-Type': 'application/json', ...init?.headers } })
+  const headers = new Headers(init?.headers)   // init.headers can be a Headers object, which does not spread
+  if (!headers.has('Content-Type')) headers.set('Content-Type', 'application/json')
+  const res = await fetch(url, { ...init, headers })
   if (!res.ok) throw new Error(`${res.status} ${res.statusText}: ${url}`)
   return res.json() as Promise<T>
 }
@@ -471,9 +486,9 @@ async function apiFetch<T>(url: string, init?: RequestInit): Promise<T> {
 
 ## Logging
 
-> **🛠️ Deeper reference** - this section covers structured JSON logging with pino, child loggers, `AsyncLocalStorage` for request-scoped context, the decorator pattern, and log-level guidance. It's a mini-guide, not a quick-reference snippet.
+> **🛠️ Deeper reference** - longer than the rest of the page: structured JSON logging with pino, child loggers, `AsyncLocalStorage` for request-scoped context, the decorator pattern and log levels.
 
-`console.log` is fine for scripts and the dev loop, but in any server-side TypeScript (Next.js Route Handlers, Node services, AWS Lambda, Azure Functions) it's the wrong tool: no levels, no structured fields, no redaction, and synchronous I/O on the event loop. The de-facto Node logger is **pino** - fast, JSON-by-default, and integrates cleanly with Next.js, Fastify, NestJS, and OpenTelemetry.
+`console.log` is fine for scripts and the dev loop, but in any server-side TypeScript (Next.js Route Handlers, Node services, AWS Lambda, Azure Functions) it's the wrong tool: no levels, no structured fields, no redaction, and writes that can block the event loop. The de-facto Node logger is **pino** - fast, JSON by default, and works with Next.js, Fastify, NestJS, and OpenTelemetry.
 
 ### `pino` - structured JSON logging ✅ Current preferred logger for server-side TypeScript (as of 2026)
 
@@ -491,11 +506,14 @@ export const logger = pino({
   base:  { service: 'my-api', env: process.env.NODE_ENV },
   timestamp: pino.stdTimeFunctions.isoTime,
 
-  // Redact common secret fields - applied to every log payload
+  // Redact common secret fields. A path matches one depth: '*.password' misses password and a.b.password
   redact: {
     paths: [
       'req.headers.authorization',
       'req.headers.cookie',
+      'password',
+      'token',
+      'connectionString',
       '*.password',
       '*.token',
       '*.connectionString',
@@ -540,7 +558,6 @@ In an HTTP handler you usually don't want to thread `reqLog` through every funct
 // src/lib/request-context.ts
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { randomUUID } from 'node:crypto'
-import { logger } from './logger'
 
 type Context = { correlationId: string; userId?: string }
 const als = new AsyncLocalStorage<Context>()
@@ -549,23 +566,25 @@ export const requestContext = {
   run: <T>(ctx: Context, fn: () => T): T => als.run(ctx, fn),
   get: (): Context | undefined => als.getStore(),
 }
-
-// A logger that picks up whatever context is current.
-export const log = new Proxy(logger, {
-  get(target, prop: keyof typeof logger) {
-    const ctx = requestContext.get()
-    return ctx ? target.child(ctx)[prop] : target[prop]
-  },
-}) as typeof logger
 ```
 
 ```typescript
-// Next.js Route Handler / Express middleware
+// src/lib/logger.ts - add the current context to every line
+import { requestContext } from './request-context'
+
+export const logger = pino({
+  // ...the options above
+  mixin: () => ({ ...requestContext.get() }),   // a copy, because pino changes the object it gets
+})
+```
+
+```typescript
+// Next.js Route Handler (in Express middleware: requestContext.run({ correlationId }, next))
 export async function POST(req: Request) {
   return requestContext.run(
     { correlationId: req.headers.get('x-correlation-id') ?? randomUUID() },
     async () => {
-      log.info('handling checkout')        // correlationId attached automatically
+      logger.info('handling checkout')     // correlationId attached automatically
       await processOrder()                  // nested calls inherit it
       return Response.json({ ok: true })
     },
@@ -608,7 +627,7 @@ export class LoggingOrderService implements OrderService {
 export const orderService: OrderService = new LoggingOrderService(new RealOrderService())
 ```
 
-For stacked decorators (logging → retry → caching → real), just nest the constructors in the desired order - innermost is the real implementation.
+For stacked decorators (logging → retry → caching → real), nest the constructors in the order you want, with the real implementation innermost.
 
 #### Class method decorator (TypeScript 5.0+ standard decorators)
 
@@ -642,7 +661,7 @@ class OrderService {
 }
 ```
 
-Requires `"target": "ES2022"` (or later) and **not** `"experimentalDecorators": true` in `tsconfig.json` - the legacy decorator proposal is incompatible with the standard one.
+Leave `experimentalDecorators` off in `tsconfig.json`: legacy decorators have a different signature, so this one fails with TS1241. Node's built-in type stripping rejects decorators, so compile with `tsc` or run it with `tsx`.
 
 ### Log levels - when to use which
 
@@ -660,14 +679,14 @@ Requires `"target": "ES2022"` (or later) and **not** `"experimentalDecorators": 
 - One logger module (`src/lib/logger.ts`), one configuration - import the same instance everywhere.
 - JSON in prod, pretty in dev - flip on `NODE_ENV`.
 - `LOG_LEVEL` env var to change verbosity without code changes.
-- Redact secret-y keys (`authorization`, `cookie`, `password`, `token`) globally.
+- Redact secret keys (`authorization`, `cookie`, `password`, `token`) in the logger config, with a path for each depth they can appear at.
 - Use `logger.child(...)` to bind context; never string-concat fields into the message.
 - Pass `Error` objects as `{ err }` - pino has a custom serialiser that captures stack + name + message.
-- Don't `console.log` in server code ⚠️ - it's synchronous, unstructured, and bypasses redaction.
+- Don't `console.log` in server code ⚠️ - it's unstructured, bypasses redaction, and can block the event loop.
 
 ### Pino + Next.js / Edge runtime caveat
 
-`pino` is a Node-only library - it won't run on the Edge runtime. Next.js 16 deprecates `export const runtime = 'edge'` for routes (Node.js is the default, and `proxy.ts` always runs on Node.js), so this now mainly affects a `middleware.ts` kept on Edge, Cloudflare Workers and Vercel Edge Functions. There, use a lighter logger or write `console.log(JSON.stringify({...}))` directly.
+`pino`'s file destinations, transports and `multistream` are Node-only. Bundlers that read the `browser` field swap in a cut-down build that writes through `console` and, by default, ignores `redact`. Next.js 16 deprecates `export const runtime = 'edge'` for routes (Node.js is the default, and `proxy.ts` always runs on Node.js), so this now mainly affects a `middleware.ts` kept on Edge, Cloudflare Workers and Vercel Edge Functions. There, use a lighter logger or write `console.log(JSON.stringify({...}))` directly.
 
 ---
 
@@ -685,23 +704,24 @@ import * as Utils from './utils'
 // Dynamic import (code splitting)
 const { heavy } = await import('./heavy-module')
 
-// Ambient declarations (for untyped JS packages)
-// src/types/globals.d.ts
+// src/types/assets.d.ts - ambient declaration: no top-level import or export in this file
 declare module '*.svg' {
   const content: string
   export default content
 }
 
+// src/types/globals.d.ts - augmentations: this file needs a top-level import or export
+import type { User } from '../types'
+
 declare global {
   interface Window {
     analytics: { track(event: string, props?: object): void }
   }
-}
-
-// Augment an existing module
-declare module 'express' {
-  interface Request {
-    user?: User
+  // Adds a field to Express's Request
+  namespace Express {
+    interface Request {
+      user?: User
+    }
   }
 }
 ```
@@ -710,7 +730,7 @@ declare module 'express' {
 
 ## Next.js - App Router
 
-> **🛠️ Deeper reference** - this section covers App Router layouts, dynamic pages, Server Actions, Route Handlers, middleware, and data-fetching patterns. It's a mini-guide, not a quick-reference snippet.
+> **🛠️ Deeper reference** - longer than the rest of the page: App Router layouts, dynamic pages, Server Actions, Route Handlers, `proxy.ts` (formerly middleware) and data fetching.
 
 ### Layouts and pages
 
@@ -743,7 +763,8 @@ interface Props {
   searchParams: Promise<{ tab?: string }>
 }
 
-// Generate static params for SSG
+// Build these ids ahead of time. Awaiting searchParams in the page still makes it render per request.
+// With Cache Components on, add a loading.tsx beside this page, or the build fails on that await.
 export async function generateStaticParams() {
   const users = await fetchUsers()
   return users.map(u => ({ id: u.id }))
@@ -774,6 +795,7 @@ export default async function UserPage({ params, searchParams }: Props) {
 import { revalidatePath } from 'next/cache'
 import { redirect }       from 'next/navigation'
 import { z }              from 'zod'
+import { isAdmin }        from '@/lib/auth'   // your own session check
 
 const CreateUserSchema = z.object({
   name:  z.string().min(1).max(100),
@@ -785,6 +807,9 @@ export async function createUser(
   prevState: { error?: string },
   formData: FormData
 ): Promise<{ error?: string }> {
+  // Anyone can call a Server Action with a direct POST, so check the caller here
+  if (!(await isAdmin())) return { error: 'Not allowed' }
+
   const parsed = CreateUserSchema.safeParse(Object.fromEntries(formData))
   if (!parsed.success) {
     return { error: z.flattenError(parsed.error).fieldErrors.name?.[0] ?? 'Invalid input' }
@@ -831,10 +856,19 @@ export default function CreateUserPage() {
 ```typescript
 // app/api/users/[id]/route.ts
 import { type NextRequest, NextResponse } from 'next/server'
+import { z } from 'zod'
+import { isAdmin } from '@/lib/auth'   // your own session check: every Route Handler is a public endpoint
 
 type Ctx = { params: Promise<{ id: string }> }   // or RouteContext<'/api/users/[id]'> from next typegen
 
+// Only the fields a caller may change: z.object drops the rest (role, password)
+const UpdateUserSchema = z.object({
+  name:  z.string().min(1).max(100).optional(),
+  email: z.email().optional(),
+})
+
 export async function GET(_req: NextRequest, { params }: Ctx) {
+  if (!(await isAdmin())) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const { id } = await params
   const user = await fetchUser(id)
   if (!user) return NextResponse.json({ error: 'Not found' }, { status: 404 })
@@ -842,13 +876,16 @@ export async function GET(_req: NextRequest, { params }: Ctx) {
 }
 
 export async function PATCH(req: NextRequest, { params }: Ctx) {
+  if (!(await isAdmin())) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const { id } = await params
-  const body = await req.json() as Partial<User>
-  const updated = await updateUser(id, body)
+  const parsed = UpdateUserSchema.safeParse(await req.json())
+  if (!parsed.success) return NextResponse.json({ error: 'Invalid input' }, { status: 400 })
+  const updated = await updateUser(id, parsed.data)
   return NextResponse.json(updated)
 }
 
 export async function DELETE(_req: NextRequest, { params }: Ctx) {
+  if (!(await isAdmin())) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
   const { id } = await params
   await deleteUser(id)
   return new NextResponse(null, { status: 204 })
@@ -865,13 +902,14 @@ import { NextResponse } from 'next/server'
 import type { NextRequest } from 'next/server'
 
 export function proxy(request: NextRequest) {
+  // Only checks that a cookie exists: verify the session in the page, action or route handler
   const token = request.cookies.get('session')?.value
 
   if (!token && request.nextUrl.pathname.startsWith('/dashboard')) {
     return NextResponse.redirect(new URL('/login', request.url))
   }
 
-  // Add response headers
+  // Matched paths only: use headers() in next.config.ts to cover the whole site
   const response = NextResponse.next()
   response.headers.set('X-Frame-Options', 'DENY')
   response.headers.set('X-Content-Type-Options', 'nosniff')
@@ -916,7 +954,11 @@ async function getPostsCached(): Promise<Post[]> {
 'use client'
 import useSWR from 'swr'
 
-const fetcher = (url: string) => fetch(url).then(r => r.json())
+const fetcher = async (url: string) => {
+  const res = await fetch(url)
+  if (!res.ok) throw new Error(`HTTP ${res.status}`)   // fetch does not reject on 4xx or 5xx
+  return res.json()
+}
 
 export function PostList() {
   const { data, error, isLoading } = useSWR<Post[]>('/api/posts', fetcher)
@@ -938,23 +980,26 @@ const envSchema = z.object({
   DATABASE_URL:   z.url(),                // Zod 4 (z.string().url() is deprecated)
   NEXTAUTH_SECRET: z.string().min(32),
   AZURE_CLIENT_ID: z.uuid().optional(),
+  NEXT_PUBLIC_API_URL: z.url(),           // NEXT_PUBLIC_ values are inlined into the browser bundle
 })
 
-const env = envSchema.parse(process.env)
+envSchema.parse(process.env)   // throws, so a bad environment fails the build
 
-export default {
-  env: {
-    NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,
-  },
-}
+// Do not use the `env` option here: everything in it can reach the browser, whatever its name
+export default {}
 
-// Typed env module (src/env.ts)
+// src/env.ts - typed env module for server code only (put the same envSchema in this file)
 export const serverEnv = envSchema.parse(process.env)
 ```
 
 ---
 
 ## Testing with Vitest
+
+```bash
+# jsdom 31 needs Node 24.15+ on the 24 line
+pnpm add -D vitest @vitejs/plugin-react jsdom @vitest/coverage-v8 @vitest/ui
+```
 
 ```typescript
 // vitest.config.ts
@@ -963,6 +1008,7 @@ import react from '@vitejs/plugin-react'
 
 export default defineConfig({
   plugins: [react()],
+  resolve: { tsconfigPaths: true },   // Vite 8+: resolve @/ from tsconfig.json
   test: {
     environment: 'jsdom',
     globals:     true,
@@ -977,7 +1023,7 @@ export default defineConfig({
 
 ```typescript
 // src/utils.test.ts
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'   // Vitest 5 clears mock history before each test
 import { fetchUser } from './api'
 
 vi.mock('./db', () => ({
@@ -987,8 +1033,6 @@ vi.mock('./db', () => ({
 import { db } from './db'
 
 describe('fetchUser', () => {
-  beforeEach(() => vi.clearAllMocks())
-
   it('returns user when found', async () => {
     const mockUser = { id: '1', name: 'Alice', email: 'alice@example.com' }
     vi.mocked(db.user.findUnique).mockResolvedValue(mockUser)
@@ -1018,7 +1062,7 @@ pnpm vitest run          # CI (no watch)
 
 ## CLI Tools & Command-Line Automation
 
-### Build a robust CLI with Commander.js
+### Build a CLI with Commander.js
 
 ```typescript
 import { Command } from 'commander'
@@ -1043,9 +1087,10 @@ program
   .command('apply <config>')
   .description('Apply deployment configuration')
   .option('--force', 'skip confirmations')
-  .action(async (configFile: string, options) => {
-    const logLevel = program.opts().verbose ? 'debug' : 'info'
-    const env = program.opts().environment
+  .action(async (configFile: string, _options, command: Command) => {
+    const options = command.optsWithGlobals()   // _options has only --force, not the global options
+    const env = options.environment
+    if (options.verbose) logger.level = 'debug'
 
     logger.info({ configFile, env, dryRun: options.dryRun }, 'Starting apply')
 
@@ -1062,9 +1107,10 @@ program
 program
   .command('rollback <version>')
   .description('Rollback to a previous version')
-  .action(async (version: string) => {
-    logger.info({ version }, 'Rolling back')
-    await rollbackDeployment(version)
+  .action(async (version: string, _options, command: Command) => {
+    const { dryRun } = command.optsWithGlobals()
+    logger.info({ version, dryRun }, 'Rolling back')
+    await rollbackDeployment(version, { dryRun })
   })
 
 // Error handling
@@ -1077,10 +1123,12 @@ program.parseAsync(process.argv).catch((err) => {
 ### Execute shell commands with type safety
 
 ```typescript
+// src/exec.ts
 import { execFile } from 'child_process'
 import { promisify } from 'util'
+import { logger } from './lib/logger'
 
-const execFileAsync = promisify(execFile)
+export const execFileAsync = promisify(execFile)
 
 async function runCommand(
   command: string,
@@ -1095,15 +1143,16 @@ async function runCommand(
     return result
   } catch (error) {
     if (error instanceof Error && 'code' in error) {
-      const err = error as NodeJS.ErrnoException
-      logger.error({ command, args, code: err.code }, 'Command failed')
-      throw new Error(`Command '${command}' failed with code ${err.code}`)
+      const { code, killed, stderr } = error as Error & { code: unknown; killed?: boolean; stderr?: string }
+      const reason = killed ? `timed out after ${timeout} ms` : `failed with code ${code}`
+      logger.error({ command, args, code, stderr }, 'Command failed')
+      throw new Error(`Command '${command}' ${reason}: ${stderr}`, { cause: error })
     }
     throw error
   }
 }
 
-// Usage: typed Azure CLI wrapper
+// Usage: typed Azure CLI wrapper (not on Windows: az is a .cmd file there, which execFile cannot start)
 async function getResourceGroups(subscription: string): Promise<string[]> {
   const { stdout } = await runCommand('az', [
     'group',
@@ -1156,6 +1205,7 @@ class AppStack extends cdk.Stack {
     // EC2 launch type needs instances in the cluster, or no task can be placed
     cluster.addCapacity('DefaultCapacity', {
       instanceType: new ec2.InstanceType('t3.small'),
+      machineImage: ecs.EcsOptimizedImage.amazonLinux2023(),   // the default is Amazon Linux 2, out of support since 30 June 2026
       minCapacity: props.desiredCount,
     })
 
@@ -1185,6 +1235,7 @@ class AppStack extends cdk.Stack {
       internetFacing: true,
     })
 
+    // Plain HTTP, open to the internet. For real use: port 443 with certificates, plus alb.addRedirect()
     const listener = alb.addListener('Listener', { port: 80 })
     listener.addTargets('Targets', {
       port: 8080,
@@ -1205,7 +1256,12 @@ class AppStack extends cdk.Stack {
 
 const app = new cdk.App()
 new AppStack(app, 'app-dev', { environment: 'dev', desiredCount: 1 })
-new AppStack(app, 'app-prod', { environment: 'prod', desiredCount: 3 })
+// Without env (account and region) a stack only gets 2 availability zones, whatever maxAzs says
+new AppStack(app, 'app-prod', {
+  env: { account: '111122223333', region: 'eu-west-2' },
+  environment: 'prod',
+  desiredCount: 3,
+})
 app.synth()
 ```
 
@@ -1224,18 +1280,19 @@ const logger = pino()
 interface HealthCheckResult {
   status: 'healthy' | 'degraded' | 'unhealthy'
   timestamp: string
-  checks: Record<string, { status: string; message?: string }>
+  checks: Record<string, { status: string }>
 }
 
 async function performHealthChecks(): Promise<HealthCheckResult> {
-  const checks: Record<string, { status: string; message?: string }> = {}
+  const checks: Record<string, { status: string }> = {}
 
   // Check database connection
   try {
     await db.$queryRaw`SELECT 1`
     checks.database = { status: 'ok' }
   } catch (error) {
-    checks.database = { status: 'failed', message: String(error) }
+    logger.error({ err: error }, 'Database check failed')   // log it, do not return it: /health is public
+    checks.database = { status: 'failed' }
   }
 
   // Check external API. Note: native fetch has no `timeout` option - use AbortSignal.timeout().
@@ -1243,7 +1300,8 @@ async function performHealthChecks(): Promise<HealthCheckResult> {
     const response = await fetch('https://api.example.com/health', { signal: AbortSignal.timeout(5000) })
     checks.externalApi = { status: response.ok ? 'ok' : 'failed' }
   } catch (error) {
-    checks.externalApi = { status: 'failed', message: String(error) }
+    logger.error({ err: error }, 'External API check failed')
+    checks.externalApi = { status: 'failed' }
   }
 
   // Determine overall status
@@ -1258,11 +1316,15 @@ async function performHealthChecks(): Promise<HealthCheckResult> {
   }
 }
 
-// HTTP health endpoint
+// Liveness probe: /livez. It checks no dependencies, or an outage elsewhere restarts every pod.
+// Readiness probe: /health. Set timeoutSeconds above the 5s fetch timeout (the default is 1s).
 http.createServer(async (req, res) => {
-  if (req.url === '/health') {
+  if (req.url === '/livez') {
+    res.writeHead(200)
+    res.end('ok')
+  } else if (req.url === '/health') {
     const health = await performHealthChecks()
-    const statusCode = health.status === 'healthy' ? 200 : health.status === 'degraded' ? 503 : 503
+    const statusCode = health.checks.database?.status === 'ok' ? 200 : 503   // the external API alone does not stop traffic
     res.writeHead(statusCode, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(health))
   } else {
@@ -1283,16 +1345,14 @@ import { z } from 'zod'
 
 // Define config schema
 const configSchema = z.object({
-  NODE_ENV: z.enum(['dev', 'staging', 'prod']).default('dev'),
+  NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
+  ENVIRONMENT: z.enum(['dev', 'staging', 'prod']).default('dev'),   // where it runs; NODE_ENV is only the build mode
   PORT: z.coerce.number().default(8080),
   DATABASE_URL: z.url(),
   LOG_LEVEL: z.enum(['debug', 'info', 'warn', 'error']).default('info'),
   AZURE_SUBSCRIPTION_ID: z.string(),
   REPLICAS: z.coerce.number().default(1),
-  DRY_RUN: z
-    .string()
-    .transform((s) => s === 'true')
-    .default(false),   // Zod 4: the default is the OUTPUT value and skips the transform
+  DRY_RUN: z.stringbool().default(false),   // true/1/yes/on or false/0/no/off, anything else is an error
 })
 
 type Config = z.infer<typeof configSchema>
@@ -1315,7 +1375,7 @@ export function loadConfig(): Config {
 
 // Usage
 const cfg = loadConfig()
-console.log(`Running in ${cfg.NODE_ENV} mode, replicas=${cfg.REPLICAS}`)
+console.log(`Running in ${cfg.ENVIRONMENT}, replicas=${cfg.REPLICAS}`)
 ```
 
 ### Multi-environment configuration files
@@ -1345,6 +1405,7 @@ function loadEnvConfig(environment: string): EnvConfig {
 const env = process.env.ENVIRONMENT || 'dev'
 const envConfig = loadEnvConfig(env)
 
+// For three availability zones in prod, pass env (account and region) here too
 new AppStack(app, `app-${env}`, {
   environment: env as 'dev' | 'prod',
   desiredCount: envConfig.replicas,
@@ -1359,107 +1420,57 @@ new AppStack(app, `app-${env}`, {
 
 ```typescript
 import pino from 'pino'
-import { execFileAsync } from './cli'
+import { execFileAsync } from './exec'
 
 const logger = pino()
 
 interface DeploymentConfig {
   appName: string
+  resourceGroup: string
   version: string
-  environment: 'dev' | 'prod'
 }
 
-async function blueGreenDeploy(config: DeploymentConfig): Promise<void> {
-  logger.info({ config }, 'Starting blue-green deployment')
+// A swap exchanges the apps, not the slot names: always deploy to staging, check it, then swap.
+const SLOT = 'staging'
 
-  const { appName, version, environment } = config
+async function blueGreenDeploy({ appName, resourceGroup, version }: DeploymentConfig): Promise<void> {
+  const app = ['--name', appName, '--resource-group', resourceGroup]
+  logger.info({ appName, version, slot: SLOT }, 'Starting blue-green deployment')
 
   try {
-    // 1. Determine current slot
-    const currentSlot = await getCurrentSlot(appName)
-    const targetSlot = currentSlot === 'blue' ? 'green' : 'blue'
+    await execFileAsync('az', ['webapp', 'deploy', ...app, '--slot', SLOT, '--src-path', `./dist/${appName}-${version}.zip`, '--type', 'zip'])
 
-    logger.info({ currentSlot, targetSlot }, 'Determined deployment slots')
-
-    // 2. Deploy to inactive slot
-    await deployToSlot(appName, targetSlot, version)
-
-    // 3. Run health checks
-    const isHealthy = await runHealthChecks(appName, targetSlot)
-    if (!isHealthy) {
-      throw new Error(`Health checks failed on ${targetSlot} slot`)
+    // Ask for the hostname: newer apps have a hash and region in it
+    const { stdout } = await execFileAsync('az', ['webapp', 'show', ...app, '--slot', SLOT, '--query', 'defaultHostName', '-o', 'tsv'])
+    if (!(await runHealthChecks(`https://${stdout.trim()}/health`))) {
+      throw new Error(`Health checks failed on the ${SLOT} slot`)
     }
 
-    // 4. Switch traffic
-    await switchSlots(appName, targetSlot)
-
-    logger.info({ targetSlot }, 'Deployment successful')
+    // Run the same swap again to roll back
+    await execFileAsync('az', ['webapp', 'deployment', 'slot', 'swap', ...app, '--slot', SLOT, '--target-slot', 'production'])
+    logger.info({ appName, version }, 'Deployment successful')
   } catch (error) {
-    logger.error(error, 'Deployment failed, keeping previous version active')
+    logger.error(error, 'Deployment failed')
     throw error
   }
 }
 
-async function runHealthChecks(appName: string, slot: string): Promise<boolean> {
-  const url = `https://${appName}-${slot}.azurewebsites.net/health`
-  const maxRetries = 5
-  let lastError: Error | null = null
-
-  for (let i = 0; i < maxRetries; i++) {
+async function runHealthChecks(url: string, maxRetries = 5): Promise<boolean> {
+  for (let attempt = 1; attempt <= maxRetries; attempt++) {
     try {
-      const response = await fetch(url, { signal: AbortSignal.timeout(10000) })
-      if (response.ok) {
-        const health = await response.json()
-        logger.info({ health }, 'Health check passed')
-        return true
-      }
+      const response = await fetch(url, { signal: AbortSignal.timeout(10_000) })
+      if (response.ok) return true
+      logger.warn({ attempt, status: response.status }, 'Health check attempt failed')
     } catch (error) {
-      lastError = error as Error
-      logger.warn({ attempt: i + 1, error: lastError.message }, 'Health check attempt failed')
-      await new Promise((r) => setTimeout(r, 2000 * (i + 1))) // linear backoff: 2s, 4s, 6s...
+      logger.warn({ attempt, err: error }, 'Health check attempt failed')
     }
+    if (attempt < maxRetries) await new Promise((r) => setTimeout(r, 2000 * attempt)) // 2s, 4s, 6s, 8s
   }
-
-  logger.error(lastError, 'All health check attempts failed')
   return false
 }
 
-async function getCurrentSlot(appName: string): Promise<string> {
-  // List deployment slots; presence of an active "green" slot decides the target.
-  const { stdout } = await execFileAsync('az', [
-    'webapp',
-    'deployment',
-    'slot',
-    'list',
-    '--name',
-    appName,
-    '--resource-group',
-    'my-rg',
-    '--query',
-    "[?state=='Running'].name",
-    '-o',
-    'json',
-  ])
-  const slots: string[] = JSON.parse(stdout || '[]')
-  return slots.includes('green') ? 'green' : 'blue'
-}
-
-async function deployToSlot(appName: string, slot: string, version: string): Promise<void> {
-  logger.info({ slot, version }, 'Deploying to slot')
-  // Implementation: push to Azure App Service deployment endpoint
-}
-
-async function switchSlots(appName: string, slot: string): Promise<void> {
-  logger.info({ slot }, 'Switching traffic to slot')
-  await execFileAsync('az', ['webapp', 'deployment', 'slot', 'swap', '--name', appName, '--resource-group', 'my-rg', '--slot', slot, '--target-slot', 'production'])
-}
-
 // Usage
-await blueGreenDeploy({
-  appName: 'api-service',
-  version: 'v2.1.0',
-  environment: 'prod',
-})
+await blueGreenDeploy({ appName: 'api-service', resourceGroup: 'my-rg', version: 'v2.1.0' })
 ```
 
 ---
@@ -1467,8 +1478,8 @@ await blueGreenDeploy({
 ## Anti-patterns
 
 - ⚠️ **`any` type** - silently disables type checking for that value and everything downstream. Use `unknown` and narrow before use, or define the actual shape with an interface or type.
-- 🚨 **Trusting unvalidated JSON from external sources** - `res.json() as User` is a compile-time assertion, not runtime validation. Parse with Zod or a type guard before treating the value as typed.
-- ⚠️ **`console.log` in server-side code** - synchronous, unstructured, and bypasses redaction. Use pino or another structured logger with levels.
+- 🚨 **Trusting unvalidated JSON from external sources** - `res.json() as User` checks nothing at runtime. Parse with Zod or a type guard before treating the value as typed.
+- ⚠️ **`console.log` in server-side code** - unstructured, bypasses redaction, and can block the event loop. Use pino or another structured logger with levels.
 - 🔬 **Untyped `fetch` responses** - wrapping `fetch` with `as SomeType` does not validate the shape at runtime. Use a typed wrapper with Zod parsing or explicit type guards.
 - 🔬 **Numeric `enum`** - numeric enums produce surprising reverse-mappings at runtime (`Direction[0] === 'Up'`). Prefer string-literal unions, `as const` objects or discriminated unions for domain modelling - they are erasable syntax, so they also work with Node's built-in type stripping. `const enum` only avoids the runtime object when `tsc` itself compiles every file.
 - 🔬 **Ignoring settled results in `Promise.allSettled`** - iterating without checking `r.status === 'fulfilled'` silently drops errors. Always handle both `fulfilled` and `rejected` cases.
