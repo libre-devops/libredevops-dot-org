@@ -20,6 +20,9 @@ answer, and they will act on what the page says.
 - `npm ci` once, then `npm run dev`. Before a pull request: `npm run build` (the only thing
   that proves the static export and the search index), `npx tsc --noEmit`, `npm test`,
   `npm run lint`. `just` wraps the same commands.
+- `npm run weight`, after a build, prints what every page weighs and fails when one is over its
+  limit. Every docs page is the same route, so a tool a page imports is downloaded by all of
+  them: import tools from `components/tools.tsx`, which loads each on its own page only.
 - `npm run prose` prints every break of the wording rules below. `npm test` fails on the hard
   ones.
 - Every change is a branch and a pull request, squash-merged when the build is green. Branch

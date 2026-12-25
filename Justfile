@@ -43,6 +43,10 @@ typecheck:
 lint:
     npm run lint
 
+# Weigh every page of the build in out/ and fail when one is over its limit (run `just build` first)
+weight:
+    npm run weight
+
 # Install node deps only when node_modules is missing
 _node-deps:
     [ -d node_modules ] || npm install
