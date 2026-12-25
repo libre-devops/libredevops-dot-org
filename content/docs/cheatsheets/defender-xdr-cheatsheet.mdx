@@ -3,6 +3,8 @@ title: Microsoft Defender XDR Cheatsheet
 description: "Microsoft Defender XDR and Sentinel: licences, free data, retention, ISOC and pricing, with commands for az security, mdatp, Graph, KQL and watchlists."
 ---
 
+import { ToolLink } from '@/components/tools/tool-link'
+
 # Microsoft Defender XDR Cheat Sheet
 
 What Microsoft Defender XDR and Sentinel cost and collect under each licence, and the commands, API calls and queries for running them from a terminal, a runbook or a pipeline.
@@ -1107,6 +1109,8 @@ $body = @{ query = 'DeviceProcessEvents | where Timestamp > ago(1h) | take 10' }
 # Advanced Hunting (KQL)
 
 Response queries over the device, identity, email and cloud-app tables. The [KQL cheatsheet](/docs/cheatsheets/kql-cheatsheet) has the full table reference and the wider hunting library: processes, network, identity, email and multi-stage alert chaining.
+
+<ToolLink slug="indicator-pivot" action="Turn a list of indicators into one hunting query" />
 
 ### Devices that are candidates for isolation (high-severity alerts in the last 24 hours)
 
