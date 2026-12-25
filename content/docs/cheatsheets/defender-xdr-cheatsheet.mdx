@@ -212,10 +212,13 @@ When Sentinel is onboarded to the Defender portal, **one workspace per tenant is
 
 ## Moving to the Defender portal - what changes
 
+<ToolLink slug="portal-move-check" action="Find the rules that change in your export" />
+
 - **The Azure portal Sentinel experience is unsupported after 31 March 2027** (moved from July 2026). Sentinel pages in the Azure portal [redirect to the Defender portal](https://learn.microsoft.com/en-us/azure/sentinel/microsoft-sentinel-defender-portal#manage-redirection-to-the-defender-portal). Until that date each user can turn the redirect off for a workspace, two weeks at a time, in the Azure portal under Microsoft Sentinel > Settings > Defender portal redirection
-- Moving is free and needs a single Entra tenant. On onboarding, the standalone Defender for Office 365, Entra ID Protection, Defender for Cloud Apps, Defender for Endpoint and Defender for Identity connectors are disconnected (the XDR connector replaces them)
+- Moving is free and needs a single Entra tenant. If you are licensed for Defender XDR, onboarding disconnects the standalone Defender for Office 365, Entra ID Protection, Defender for Cloud Apps, Defender for Endpoint and Defender for Identity connectors (the XDR connector replaces them, and [fills some alert fields differently](https://learn.microsoft.com/en-us/azure/sentinel/security-alert-schema-differences))
 - The **Fusion** rule is disabled (Defender XDR correlation replaces it) and Microsoft incident creation rules are deactivated
-- Alerts from analytics rules with incident creation turned off are not visible in the Defender portal; automation rules can run up to 10 minutes later than before
+- Alerts from analytics rules with incident creation turned off are not visible in the Defender portal. Closed incidents are not reopened: a new alert opens a new incident
+- [Automation rules](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender#configure-automation-rules-and-playbooks) lose their **Incident provider** condition, so a rule limited to Sentinel or to Defender XDR runs on both. A condition on the description stops the rule working, and **Updated by** *Microsoft 365 Defender* becomes *Other*. Rules can run up to 10 minutes after the alert
 - Incidents have a Defender ID and link (`ProviderIncidentId`, `providerIncidentUrl`), [titles can change](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender) and `SecurityIncident` loses its **Description** field. Fix any automation that stores or builds the Sentinel ID or URL, or matches on a title, before you move
 - Manually created and API-created incidents are not synced
 - For XDR tables, filter on `Timestamp`: `TimeGenerated` is overwritten for events that arrive more than 48 hours late

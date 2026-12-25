@@ -22,3 +22,4 @@ export const WorkloadNamer = dynamic(() => import('./workload-namer').then((m) =
 export const GraphPermissionFinder = dynamic(() => import('./graph-permission-finder').then((m) => m.GraphPermissionFinder));
 export const WatchlistBuilder = dynamic(() => import('./watchlist-builder').then((m) => m.WatchlistBuilder));
 export const SubnetPlanner = dynamic(() => import('./subnet-planner').then((m) => m.SubnetPlanner));
+export const PortalMoveCheck = dynamic(() => import('./portal-move-check').then((m) => m.PortalMoveCheck));
