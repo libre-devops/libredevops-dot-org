@@ -3,6 +3,8 @@ title: Azure Cheatsheet
 description: Azure platform engineering reference - CLI, Bicep, RBAC, networking, AKS, monitoring, policy, and governance. Assumes az CLI 2.69+ / AzureRM provider 4.x or 5.x / Bicep 0.28+.
 ---
 
+import { ToolLink } from '@/components/tools/tool-link'
+
 # Azure Cheat Sheet
 
 Azure CLI and Bicep commands for auth, RBAC, compute, networking, AKS, storage, monitoring, policy, governance and cost.
@@ -331,6 +333,8 @@ az ad app federated-credential delete --id "$APP_ID" --federated-credential-id "
 # List SP role assignments
 az role assignment list --assignee "$APP_ID" --all -o table
 ```
+
+<ToolLink slug="federated-credential-builder" action="Build the credential from a failed login" />
 
 ### Managed identities
 

@@ -89,6 +89,12 @@ article .tool-shell a { color: var(--tool-accent); text-decoration: underline; t
 .tool-sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .tool-toast { position: fixed; left: 1rem; right: 1rem; bottom: 1rem; z-index: 200; max-width: 32rem; margin-inline: auto; padding: .8rem 1rem; color: var(--text-primary); background: var(--bg-tertiary); border: 1px solid currentColor; border-radius: 10px; }
 
+/* globals.css styles a .tool-field of its own for the older tools. This keeps it off these. */
+.tool-shell .tool-body .tool-field { font-weight: 400; }
+.tool-shell .tool-body .tool-field :is(input, select, textarea) { border-color: var(--tool-line); }
+.tool-shell .tool-body .tool-field [aria-invalid] { border-color: var(--tool-bad); }
+.tool-sources li { padding: .15rem 0; }
+
 @media (forced-colors: active) { .tool-chip[aria-pressed='true'] { border-width: 3px; } }
 @media print {
   .tool-shell, .light .tool-shell { --text-primary: #000; --text-secondary: #222; --bg-tertiary: #eee; --bg-secondary: #fff; --border-color: #999; --tool-accent: #000; --tool-quiet: #333; }

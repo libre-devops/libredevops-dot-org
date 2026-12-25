@@ -5,6 +5,7 @@ import dynamic from 'next/dynamic';
 // Every docs page is the same route, so a tool imported straight into its own page is downloaded by
 // all of them. Import the tools from here instead: each is a file of its own that only its page loads.
 export const AzureNameGenerator = dynamic(() => import('../azure-name-generator').then((m) => m.AzureNameGenerator));
+export const FederatedCredentialBuilder = dynamic(() => import('./federated-credential-builder').then((m) => m.FederatedCredentialBuilder));
 export const IsocEstimator = dynamic(() => import('../isoc-estimator').then((m) => m.IsocEstimator));
 export const ModuleCatalog = dynamic(() => import('../module-catalog').then((m) => m.ModuleCatalog));
 export const SecurityTablesTable = dynamic(() => import('../security-tables').then((m) => m.SecurityTablesTable));
