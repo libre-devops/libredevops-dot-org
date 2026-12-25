@@ -1,13 +1,13 @@
 ---
 title: Azure DevOps Cheatsheet
-description: Azure DevOps platform engineering reference - az devops CLI, YAML pipelines, templates, service connections, agents, containers, environments, permissions, and anti-patterns. Assumes az CLI 2.55+ with the azure-devops extension.
+description: "Azure DevOps commands and YAML samples: the az devops CLI, pipelines, templates, service connections, agents, approvals, permissions and Terraform."
 ---
 
 # Azure DevOps Cheat Sheet
 
-Azure DevOps reference for platform and DevOps engineers. Covers the `az devops` CLI, YAML pipeline authoring, templates, service connections, agent and container options, environments and approvals, the permission model, and the anti-patterns that bite teams in production.
+Azure DevOps commands and YAML samples, mostly for Pipelines, with the service connection, agent and permission settings they need.
 
-> **Versions:** `az` CLI 2.55+ with the `azure-devops` extension / agent 4.x or later / YAML schema as of 2026. Examples assume an organisation at `https://dev.azure.com/<org>` and a project named `myproject`. Prefer **Workload Identity Federation** for service connections - PATs and secrets are called out as legacy where they appear.
+> **Versions:** `az` CLI 2.92+ with the `azure-devops` extension / agent 5.x / YAML schema as of 2026. Examples assume an organisation at `https://dev.azure.com/<org>` and a project named `myproject`.
 >
 > **Last reviewed:** December 2026
 
@@ -25,13 +25,15 @@ az extension update --name azure-devops
 # Sign in interactively (uses your az login context)
 az login
 
-# Or authenticate the DevOps extension with a PAT (legacy / CI without OIDC)
+# Or use a PAT (legacy / CI without OIDC): set the variable, no login needed
 export AZURE_DEVOPS_EXT_PAT="<pat>"
-echo "$AZURE_DEVOPS_EXT_PAT" | az devops login --organization https://dev.azure.com/myorg
+# or store it for one organisation (prompts for the PAT)
+az devops login --organization https://dev.azure.com/myorg
 ```
 
-> ✅ **`az login` + Microsoft Entra ID** - preferred; inherits your identity and conditional access
-> ⚠️ **Personal Access Token (PAT)** - scope to the minimum, set a short expiry, store in a secret manager; never commit one
+Use `az login` with Microsoft Entra ID where you can: it inherits your identity and conditional access. In a pipeline, use [Workload Identity Federation](#workload-identity-federation-oidc--preferred).
+
+> ⚠️ A **Personal Access Token (PAT)** expires, gets stored in variables and has to be rotated. If you can't avoid one, limit it to one organisation ([global PATs are being retired](https://learn.microsoft.com/en-us/azure/devops/organizations/accounts/use-personal-access-tokens-to-authenticate)), the minimum scope and a short expiry. Store it in a secret manager and never commit it.
 
 ### Set defaults so you stop repeating yourself
 
@@ -52,7 +54,7 @@ az pipelines list --output table
 az pipelines runs list --top 10 --output table
 az boards work-item show --id 1234 --output json
 
-# Open the current repo's project in the browser
+# Open a repository's page in the browser
 az repos show --repository myrepo --open
 ```
 
@@ -74,7 +76,7 @@ az pipelines runs artifact list --run-id 98765
 
 ### Minimal pipeline anatomy
 
-A pipeline is `trigger` (when) + `pool` (where) + `stages → jobs → steps` (what). Keep the file at the repo root as `azure-pipelines.yml` or under a `.azuredevops/` / `pipelines/` folder.
+A pipeline is a `trigger` (when), a `pool` (where) and `stages → jobs → steps` (what). Keep the file at the repo root as `azure-pipelines.yml`, or in a `.azuredevops/` or `pipelines/` folder.
 
 ```yaml
 trigger:
@@ -108,7 +110,7 @@ steps:
   - pwsh: |
       $ErrorActionPreference = 'Stop'
       Write-Host "always PowerShell 7"
-  - task: Bash@3            # the task form gives retry, condition, env, etc.
+  - task: Bash@3            # what `bash:` runs; use it for inputs such as filePath
     inputs:
       targetType: inline
       script: ./scripts/test.sh
@@ -149,7 +151,7 @@ jobs:
     pool:
       vmImage: $(imageName)
     steps:
-      - script: ./run-tests.sh
+      - bash: ./run-tests.sh      # script: would use cmd.exe on Windows
 ```
 
 ---
@@ -167,7 +169,7 @@ trigger:
     include: [ src/** ]
     exclude: [ "**/*.md" ]
 
-# PR trigger (YAML PR triggers work for GitHub repos; for Azure Repos,
+# PR trigger (YAML PR triggers work for GitHub and Bitbucket Cloud; for Azure Repos,
 # configure PR validation via branch policies instead - see Permissions)
 pr:
   branches:
@@ -189,7 +191,7 @@ resources:
         branches: { include: [ main ] }
 ```
 
-> ⚠️ For **Azure Repos**, the YAML `pr:` trigger is ignored - PR validation is driven by **branch policies** (Build Validation). Configure it there or the gate silently won't run.
+> ⚠️ **Azure Repos** ignores the YAML `pr:` trigger. PR validation comes from the Build Validation [branch policy](#branch-policies-azure-repos-). If you don't set that, the gate never runs and nothing tells you.
 
 ---
 
@@ -212,10 +214,9 @@ steps:
   - script: echo "Deploying to ${{ parameters.environment }} as $(buildConfiguration)"
 ```
 
-Expression syntax matters:
-- `${{ }}` - **compile-time** (template expansion, parameters). Resolved before the run starts.
-- `$( )` - **runtime macro**. Resolved when the step executes.
-- `$[ ]` - **runtime expression**. For variable values computed at runtime.
+- `${{ }}` - **compile time**: templates and parameters, resolved before the run starts.
+- `$( )` - **runtime macro**: resolved when the step executes.
+- `$[ ]` - **runtime expression**: for variable values computed at runtime.
 
 ### Variable groups and Key Vault
 
@@ -234,8 +235,9 @@ steps:
       SecretsFilter: 'db-password,api-key'
 ```
 
-> ✅ Mark secret variables as **secret** in the Library; reference them as `$(db-password)`. They are masked in logs.
-> ⚠️ Secrets are **not** auto-exported to the environment for `script`/`bash`. Map them explicitly, and never echo them:
+Mark secret variables as **secret** in the Library so that logs mask them. Reference them as `$(db-password)`.
+
+> ⚠️ `script` and `bash` steps do not get secrets in their environment. Map each one through `env:` and never echo it. A `$(secret)` written into the script body can leak through logs or process arguments.
 
 ```yaml
   - bash: ./deploy.sh
@@ -247,7 +249,7 @@ steps:
 
 ## Templates
 
-Templates are how you enforce standards and stay DRY. Four kinds: **step**, **job**, **stage**, and **variable** templates. The `extends` form is the governance lever.
+There are four kinds: **step**, **job**, **stage** and **variable** templates. `extends` is the form you can enforce with a check.
 
 ### Step template + typed parameters
 
@@ -272,7 +274,7 @@ steps:
 
 ### `extends` template to enforce policy ✅
 
-Require pipelines to extend a central template, then enforce it on protected resources with a **required template check** (see Permissions). Anything not in the template can't run against prod.
+Put the approved pipeline in a central template and add a **required template** [check](#approvals-and-checks-) to the prod resources. A pipeline that does not extend the template then cannot use them.
 
 ```yaml
 # pipeline in an app repo
@@ -289,11 +291,11 @@ resources:
       ref: refs/tags/v3.1.0             # pin templates to a tag, not a moving branch
 ```
 
-> ✅ Pin template repository resources to a **tag or commit**, not `main`. A moving ref means anyone with write to the templates repo can change what runs in prod.
+> ⚠️ Pin the templates repo to a **tag or commit**, never `main`. Otherwise anyone with write access to that repo can change what runs in prod.
 
 ### `extends` vs `template` includes
 
-Both reuse YAML, but they differ in intent and what they can enforce. Includes **compose** fragments; `extends` **constrains** the whole pipeline to a parent shape that checks can require.
+Use an include to share common steps. Use `extends` with a required template check when every prod pipeline must follow the approved shape.
 
 | Aspect | `template:` include (step/job/stage) | `extends:` template |
 |:--|:--|:--|
@@ -302,10 +304,7 @@ Both reuse YAML, but they differ in intent and what they can enforce. Includes *
 | Who controls structure | The consuming pipeline | The template author (consumer only supplies parameters) |
 | Enforceable by a check | No | **Yes** - the *Require a specific template* check on a protected resource |
 | Can inject arbitrary extra steps | Yes (consumer adds freely) | Only where the template exposes a `stepList`/`jobList` parameter |
-| Typical use | DRY reuse of common build/test steps | Central governance: every prod pipeline must extend the golden template |
-| Governance strength | Convention only | Hard gate when paired with environment/service-connection checks |
-
-> ✅ Use **includes** for everyday DRY; use **`extends` + a required-template check** on prod resources when you need to *guarantee* (not just encourage) that pipelines follow the approved shape.
+| Typical use | Common build/test steps | Every prod pipeline extends one central template |
 
 ---
 
@@ -313,13 +312,14 @@ Both reuse YAML, but they differ in intent and what they can enforce. Includes *
 
 ### Workload Identity Federation (OIDC) ✅ preferred
 
-No stored secret. The pipeline requests a short-lived token federated to a Microsoft Entra app registration or managed identity.
+There is no secret to store, rotate or leak. The pipeline requests a short-lived token federated to a Microsoft Entra app registration or managed identity.
 
 ```bash
-# Create a WIF (OIDC) Azure RM service connection via CLI/REST is limited;
-# the portal flow is: Project Settings → Service connections → New →
+# Portal: Project Settings → Service connections → New →
 # Azure Resource Manager → App registration (automatic), credential: Workload identity federation
 # (or "Managed identity" to federate an existing user-assigned identity).
+# Scripted: the REST API, or az devops service-endpoint create --service-endpoint-configuration <file.json>
+# (az devops service-endpoint azurerm create only takes a secret or a certificate).
 # Then grant the federated identity RBAC on the target scope:
 az role assignment create \
   --assignee "<app-or-uami-client-id>" \
@@ -337,11 +337,12 @@ steps:
       inlineScript: az group list -o table
 ```
 
-> ✅ **Workload Identity Federation** - no secret to rotate or leak; scope RBAC tightly to the target resource group/subscription
-> ⚠️ **Service principal + secret/cert** - acceptable only where OIDC isn't supported; rotate and store in Key Vault
-> ⚠️ Always restrict a service connection to specific pipelines (uncheck "Grant access to all pipelines") and require approval for prod connections
+- Scope the RBAC role to the target resource group or subscription, no wider.
+- ⚠️ Uncheck **Grant access to all pipelines** and authorise specific pipelines, or any pipeline in the project can use the connection. Require approval on prod connections.
+- ⚠️ Older federated connections on the Azure DevOps issuer (`https://vstoken.dev.azure.com`) need [converting to the Microsoft Entra issuer](https://learn.microsoft.com/en-us/azure/devops/pipelines/release/convert-service-connections) before it retires on 1 July 2027. Azure DevOps flags them in the service connection list.
+- ⚠️ Use a service principal with a secret or certificate only where OIDC isn't supported. Rotate the credential and store it in Key Vault.
 
-`AzureCLI@3` (September 2026) adds Azure DevOps service connections (`connectionType: azureDevOps`). For Azure Resource Manager targets `AzureCLI@2` remains supported and is what the examples on this page use.
+`AzureCLI@3` (September 2026) adds Azure DevOps service connections (`connectionType: azureDevOps`). `AzureCLI@2` is still supported for Azure Resource Manager, and the examples here use it.
 
 ---
 
@@ -364,16 +365,14 @@ pool:
 
 ### Agent options compared
 
-`vmImage` (Microsoft-hosted), static self-hosted, **VM Scale Set (VMSS) agents**, and the newer **Managed DevOps Pools** are points on a spectrum from "fully managed, least control" to "fully self-run, most control". Managed DevOps Pools is an Azure resource (`Microsoft.DevOpsInfrastructure/pools`) that supersedes hand-rolled VMSS agents for most elastic self-hosted needs.
+For most new elastic self-hosted pools, use **Managed DevOps Pools** (the Azure resource `Microsoft.DevOpsInfrastructure/pools`) over VM Scale Set (VMSS) agents you build yourself. You get custom images, VNet injection and standby agents without a scale set to look after.
 
 | Option | Who manages infra | Custom image / tools | Private network (VNet) | Scaling | Best for | Watch out for |
 |:--|:--|:--|:--|:--|:--|:--|
 | **Microsoft-hosted** (`vmImage`) | Microsoft | No (fixed images) | No (public egress) | Automatic, per-job clean VM | Standard public builds, zero maintenance | Job time limits, cold tooling, no private access |
-| **Self-hosted** (static) | You (VMs/containers) | Yes | Yes | Manual / your own automation | Persistent caches, special hardware, full control | You patch, secure, scale; never on public projects |
+| **Self-hosted** (static) | You (VMs/containers) | Yes | Yes | Manual / your own automation | Persistent caches, special hardware, full control | You patch, secure, scale; never for public repos |
 | **VMSS scale set agents** | You (own the VMSS) + Azure DevOps scales it | Yes (your VMSS image) | Yes | Azure DevOps adjusts VMSS capacity | Elastic self-hosted before Managed Pools existed | You maintain the image/VMSS; slower provisioning; more moving parts |
 | **Managed DevOps Pools** | Microsoft (managed service) | Yes (Azure Compute Gallery image) | Yes (inject into your VNet) | Managed scaling + standby/warm agents | New elastic self-hosted; VNet access without running a VMSS | Azure resource + quota/cost planning; newer, fewer legacy examples |
-
-> ✅ For new elastic self-hosted needs, prefer **Managed DevOps Pools** over hand-built VMSS agents - you get custom images, VNet injection, and standby agents without owning the scale set lifecycle.
 
 ### Self-hosted agent registration
 
@@ -388,7 +387,13 @@ pool:
 sudo ./svc.sh install && sudo ./svc.sh start
 ```
 
-> ⚠️ Self-hosted agents run your pipeline code with the agent's privileges and network reach. Isolate them, run as a low-privilege user, keep them off public-facing repos, and rebuild images regularly.
+> ⚠️ The PAT only registers the agent, so give it the **Agent Pools (read, manage)** scope and nothing else. To avoid a PAT, [register with a service principal or a device code](https://learn.microsoft.com/en-us/azure/devops/pipelines/agents/agent-authentication-options) (`--auth SP` or `--auth AAD`).
+
+> ⚠️ A self-hosted agent runs pipeline code with its own privileges and network reach. Isolate it, run it as a low-privilege user and rebuild its image regularly.
+
+> 🚨 Never build public GitHub repos on self-hosted agents: a fork PR runs arbitrary code on your infrastructure. Use Microsoft-hosted agents for those, and set [**Limit building pull requests from forked GitHub repositories**](https://learn.microsoft.com/en-us/azure/devops/pipelines/repos/github#contributions-from-forks) at organisation level.
+
+> ⚠️ A 4.x agent can upgrade itself to 5.x without checking that the OS supports .NET 10, and then fail to start. [Check the supported list](https://learn.microsoft.com/en-us/azure/devops/pipelines/agents/v5-agent) first.
 
 ---
 
@@ -416,7 +421,9 @@ jobs:
           REDIS_HOST: redis
 ```
 
-> ✅ Container jobs pin your toolchain to an image - reproducible, no agent drift. Pin image tags by digest (`@sha256:...`) for prod pipelines.
+The toolchain comes from the image, so a change on the agent does not change the build. In prod pipelines, pin the image by digest (`@sha256:...`).
+
+> ⚠️ From agent 5.279.0 the host's Docker socket is not mounted into Linux container jobs. If a step in the container runs `docker`, set `mapDockerSocket: true` on the container resource. That lets code in the container run as root on the host.
 
 ---
 
@@ -439,22 +446,23 @@ stages:
 
 ### Approvals and checks ✅
 
-On the **Environment** (or a protected service connection), add checks: **manual approval**, **business hours**, **required template**, **invoke REST API/Azure Function gate**, **exclusive lock**, **branch control**.
+Add checks to the **Environment** or to a protected service connection: **manual approval**, **business hours**, **required template**, **invoke REST API/Azure Function gate**, **exclusive lock** and **branch control**. A check belongs to the resource, so it applies to every pipeline that targets it.
 
-> ✅ Gate prod with a **manual approval** + **branch control** (only `refs/heads/main`) + **required template** check. Checks live on the resource, so they apply no matter which pipeline targets it.
+For prod, use manual approval, branch control (only `refs/heads/main`) and the required template check.
 
 ---
 
 ## Permissions & Security
 
-Azure DevOps permissions exist at **organisation**, **project**, and **object** (repo, pipeline, environment, service connection) levels, granted to **groups** (prefer) or users.
+Permissions are set at **organisation**, **project** and **object** level (repo, pipeline, environment, service connection). Grant them to groups where you can, and to single users only when you have to.
 
 ### Pipeline / resource authorisation
 
-- **Limit job authorization scope** (Org & Project settings) ✅ - stops a pipeline's `System.AccessToken` from reaching other projects/repos. Enable org-wide.
-- **Protected resources** (service connections, environments, variable groups, secure files, repos) require explicit authorisation; add **approvals and checks** on them.
-- **Settable at queue time** - disable for variables you don't want overridden at run time.
-- **Make secrets available to builds of forks** ⚠️ - keep **off** for public/forked PRs, or fork PRs can exfiltrate secrets.
+- **Limit job authorization scope to current project** (Org & Project settings) ✅ - keeps a pipeline's `System.AccessToken` inside its own project. Classic release pipelines have their own switch. Enable both org-wide.
+- **Protect access to repositories in YAML pipelines** (same page) ✅ - limits the token to the repos the job names in a `checkout` step or a `uses` statement. Without it the token can reach every repo in the project.
+- **Protected resources** (service connections, environments, variable groups, secure files, repos) need explicit authorisation. Add [approvals and checks](#approvals-and-checks-) to them.
+- **Let users override this value when running this pipeline** (Classic: **Settable at queue time**) - leave off for variables nobody should override. Also turn on **Limit variables that can be set at queue time** (Org & Project settings), or users can still set them.
+- **Make secrets available to builds of forks** ⚠️ - keep **off** for public and forked repos, or untrusted code in a fork PR can exfiltrate them.
 
 ### Branch policies (Azure Repos) ✅
 
@@ -472,13 +480,13 @@ Project Settings → Repositories → <repo> → Policies → Branch (main):
 ```yaml
 steps:
   - script: |
-      curl -s -H "Authorization: Bearer $SYSTEM_ACCESSTOKEN" \
-        "$(System.CollectionUri)_apis/build/builds?api-version=7.1"
+      curl -sSf -H "Authorization: Bearer $SYSTEM_ACCESSTOKEN" \
+        "$(System.CollectionUri)$(System.TeamProjectId)/_apis/build/builds?api-version=7.1"
     env:
       SYSTEM_ACCESSTOKEN: $(System.AccessToken)   # not exposed unless mapped; read it from env, not $(...) in the body
 ```
 
-> ⚠️ `System.AccessToken` is the build identity (`Project Collection Build Service`). Grant it the **least** repo/area permissions it needs; an over-permissioned build identity is a lateral-movement path.
+> ⚠️ `System.AccessToken` runs as a build identity: `<Project> Build Service (<org>)` when the job scope is limited to the project, `Project Collection Build Service (<org>)` when it is not. Set permissions on the one in use, and give it only the repo and area access it needs. A build identity with too much access is a lateral-movement path.
 
 ---
 
@@ -507,34 +515,46 @@ Use **Azure Artifacts** feeds for NuGet/npm/Maven/Python with upstream sources a
 
 ## Terraform
 
-Two distinct uses: **running** Terraform from a pipeline, and **managing Azure DevOps itself** with the `microsoft/azuredevops` provider.
-
 ### Run Terraform with OIDC (no stored secret) ✅
 
-A Workload Identity Federation service connection plus `addSpnToEnvironment` exposes a short-lived `idToken`; the AzureRM provider/backend authenticate via `ARM_USE_OIDC`. Split plan and apply across stages and gate apply with an environment approval.
+With a Workload Identity Federation service connection, `addSpnToEnvironment` gives the script the client and tenant ids. The AzureRM provider and backend use `ARM_USE_OIDC` and the service connection id to request their own tokens, so a long apply does not fail when the short-lived `idToken` expires. Keep plan and apply in separate stages, and add an [approval](#approvals-and-checks-) to the `production` environment: the YAML on its own does not gate the apply.
 
 ```yaml
+variables:
+  TF_VERSION: 1.17.3
+
 stages:
   - stage: plan
     jobs:
       - job: tf_plan
         pool: { vmImage: ubuntu-latest }
         steps:
+          - bash: |                                # ubuntu-latest has no Terraform
+              set -euo pipefail
+              zip="terraform_${TF_VERSION}_linux_amd64.zip"
+              url="https://releases.hashicorp.com/terraform/${TF_VERSION}"
+              cd "$(Agent.TempDirectory)"
+              curl -fsSLO "$url/$zip"
+              curl -fsSL "$url/terraform_${TF_VERSION}_SHA256SUMS" | grep "$zip" | sha256sum -c -
+              sudo unzip -o "$zip" terraform -d /usr/local/bin
+            displayName: Install Terraform
           - task: AzureCLI@2
             inputs:
               azureSubscription: 'sc-prod-oidc'   # WIF service connection
               scriptType: bash
               scriptLocation: inlineScript
-              addSpnToEnvironment: true            # exposes idToken / servicePrincipalId / tenantId
+              addSpnToEnvironment: true            # exposes servicePrincipalId / tenantId
               inlineScript: |
                 set -euo pipefail
                 export ARM_USE_OIDC=true
-                export ARM_OIDC_TOKEN="$idToken"
+                export ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID="$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID"
                 export ARM_CLIENT_ID="$servicePrincipalId"
                 export ARM_TENANT_ID="$tenantId"
                 export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
                 terraform init
                 terraform plan -out=tfplan
+            env:
+              SYSTEM_ACCESSTOKEN: $(System.AccessToken)   # Terraform requests its OIDC tokens with it
           - publish: tfplan
             artifact: tfplan
 
@@ -550,6 +570,15 @@ stages:
                 - checkout: self                   # deployment jobs don't check out source by default
                 - download: current                # lands in $(Pipeline.Workspace)/tfplan/
                   artifact: tfplan
+                - bash: |                          # a new agent, so install it again
+                    set -euo pipefail
+                    zip="terraform_${TF_VERSION}_linux_amd64.zip"
+                    url="https://releases.hashicorp.com/terraform/${TF_VERSION}"
+                    cd "$(Agent.TempDirectory)"
+                    curl -fsSLO "$url/$zip"
+                    curl -fsSL "$url/terraform_${TF_VERSION}_SHA256SUMS" | grep "$zip" | sha256sum -c -
+                    sudo unzip -o "$zip" terraform -d /usr/local/bin
+                  displayName: Install Terraform
                 - task: AzureCLI@2
                   inputs:
                     azureSubscription: 'sc-prod-oidc'
@@ -558,12 +587,17 @@ stages:
                     addSpnToEnvironment: true
                     inlineScript: |
                       set -euo pipefail
-                      export ARM_USE_OIDC=true ARM_OIDC_TOKEN="$idToken"
+                      export ARM_USE_OIDC=true
+                      export ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID="$AZURESUBSCRIPTION_SERVICE_CONNECTION_ID"
                       export ARM_CLIENT_ID="$servicePrincipalId" ARM_TENANT_ID="$tenantId"
                       export ARM_SUBSCRIPTION_ID="$(az account show --query id -o tsv)"
                       terraform init
                       terraform apply -auto-approve "$(Pipeline.Workspace)/tfplan/tfplan"
+                  env:
+                    SYSTEM_ACCESSTOKEN: $(System.AccessToken)
 ```
+
+> ⚠️ A saved plan holds values in [clear text](https://developer.hashicorp.com/terraform/cli/commands/plan#out-filename), secrets included. Here it is a pipeline artifact, so limit who can view the pipeline and keep run retention short.
 
 ### Manage Azure DevOps with the `microsoft/azuredevops` provider
 
@@ -598,6 +632,9 @@ resource "azuredevops_git_repository" "app" {
 resource "azuredevops_build_definition" "ci" {
   project_id = azuredevops_project.this.id
   name       = "app-ci"
+  ci_trigger {
+    use_yaml = true # use the trigger: in azure-pipelines.yml
+  }
   repository {
     repo_type   = "TfsGit"
     repo_id     = azuredevops_git_repository.app.id
@@ -623,37 +660,23 @@ resource "azuredevops_variable_group" "shared" {
 }
 ```
 
-> ✅ Keep the Terraform that *manages* Azure DevOps in its own state/repo with tight write access - it can rewrite pipelines, permissions, and service connections org-wide.
+> ⚠️ Keep this Terraform in its own repo and state, with tight write access. It can rewrite pipelines, permissions and service connections across the organisation.
 
 ---
 
 ## Anti-patterns
 
-- 🚨 **Template repo refs pointing at `main`** - a moving ref means anyone with write to the templates repo can silently change what runs in prod. Pin repository resources to a tag or commit.
+The security ones are next to the setting they concern: [PATs](#install-and-sign-in), [secrets in script bodies](#variable-groups-and-key-vault), [template refs on `main`](#extends-template-to-enforce-policy-), [service connections open to every pipeline](#workload-identity-federation-oidc--preferred), [self-hosted agents on public repos](#self-hosted-agent-registration), [fork PRs](#pipeline--resource-authorisation) and [the build identity](#the-systemaccesstoken).
 
-- 🚨 **Interpolating `$(secret)` into a script body** - inline interpolation can leak the value via logs or process arguments. Map secrets through `env:` and never echo them.
-
-- 🚨 **`Grant access to all pipelines` on prod service connections** - any pipeline in the project can then use them. Authorise specific pipelines and add approvals/checks on the resource.
-
-- 🚨 **Secrets available to builds of fork PRs** - on public/forked repos this lets untrusted code exfiltrate secrets. Keep "Make secrets available to builds of forks" off.
-
-- 🚨 **Self-hosted agents attached to public projects** - untrusted PRs run arbitrary code on your infrastructure. Keep self-hosted agents off public-facing repos and isolate them.
-
-- ⚠️ **PATs as the default auth** - they expire, get stored in variables, and create rotation burden. Prefer Workload Identity Federation; if a PAT is unavoidable, scope it tightly and set a short expiry.
-
-- ⚠️ **Over-broad `System.AccessToken`** - and leaving "Limit job authorization scope" disabled. Grant the build identity the least repo/area access it needs and enable scope limiting org-wide.
-
-- ⚠️ **Classic (UI) pipelines for new work** - they aren't reviewable, versioned, or templatable. Author pipelines in YAML.
-
-- ⚠️ **Giant monolithic single-stage pipeline** - prod ends up one `git push` away. Split into stages with environment gates and approvals.
-
-- 🔬 **`condition: always()` on cleanup that assumes success** - teardown that runs unconditionally can fail or mask the real error on partial failure. Guard teardown against the failure case explicitly.
+- ⚠️ **Classic (UI) pipelines for new work** - you can't review, version or template them. Write new pipelines in YAML.
+- ⚠️ **One big single-stage pipeline** - prod ends up one `git push` away. Split it into stages, with environment approvals between them.
+- 🔬 **`condition: always()` on cleanup that assumes success** - after a partial failure the teardown can fail too, or hide the real error. Write it to handle that case.
 
 ---
 
 ## References
 
-- [Azure Pipelines YAML schema](https://learn.microsoft.com/en-us/azure/devops/pipelines/yaml-schema/) - authoritative key reference
+- [Azure Pipelines YAML schema](https://learn.microsoft.com/en-us/azure/devops/pipelines/yaml-schema/) - every key
 - [Pipeline security walkthrough](https://learn.microsoft.com/en-us/azure/devops/pipelines/security/overview) - protected resources, checks, scopes
 - [Workload Identity Federation service connections](https://learn.microsoft.com/en-us/azure/devops/pipelines/library/connect-to-azure) - OIDC setup
 - [Templates](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/templates) - step/job/stage/extends

@@ -1,13 +1,13 @@
 ---
 title: Terraform Policy Standards
-description: Standards for writing, testing and rolling out Terraform policy with tfpolicy - repository layout, provider ranges, conditions that fail on null, azapi and Microsoft Graph bodies, tests that prove every rule, the checks tfpolicy leaves to you, CI/CD and policy sets. Targets tfpolicy 0.5 and Terraform 1.17+.
+description: How to write, test and roll out Terraform policies with tfpolicy 0.5 and Terraform 1.17+, for azurerm, azapi, azuread and msgraph.
 ---
 
 import { AiExport } from '@/components/ai-export'
 
 # Terraform Policy Standards
 
-An opinionated set of standards for writing Terraform policies that catch what they say they catch. Terraform policy is HashiCorp's policy language for Terraform: HCL files that say what a resource, module or provider has to look like, tested with the `tfpolicy` command line and enforced by HCP Terraform or Terraform Enterprise. This page covers where policies run, how to write and test them, the checks `tfpolicy` leaves to you, and how to bring them in without breaking anybody's pipeline.
+An opinionated set of standards for writing Terraform policies that catch what they say they catch. Terraform policy is HashiCorp's policy language for Terraform: HCL files that say what a resource, module or provider has to look like, tested with the `tfpolicy` command line and enforced by HCP Terraform or Terraform Enterprise.
 
 > **Scope:** tfpolicy 0.5 and Terraform 1.17+, with the `azurerm` 5, `azapi`, `azuread` and `msgraph` providers. The language is young and still changes between releases. The behaviour described here is that of tfpolicy 0.5.0; check it again when you upgrade.
 >
@@ -19,11 +19,11 @@ An opinionated set of standards for writing Terraform policies that catch what t
 
 ## Why standards?
 
-`tfpolicy` is quiet about most mistakes. A policy that can never fail, a test that never ran and a folder with nothing in it all end with exit code 0. A security policy that does nothing is worse than none, because people stop looking. So everything here serves one question: would this policy fail if the thing it guards against happened?
+`tfpolicy` is quiet about most mistakes. A policy that can never fail, a test that never ran and a folder with nothing in it all end with exit code 0. A security policy that does nothing is worse than none, because people stop looking. So ask one thing of every policy: would it fail if the thing it guards against happened?
 
 - A condition asks for the good value, so a missing value fails instead of passing
 - Every condition has a test that breaks without it
-- Attribute names are checked against the provider's schema, not hidden behind `core::try`
+- Attributes are read directly, without `core::try`, so that `tfpolicy` checks their names against the provider's schema
 - A new policy warns first and stops runs later
 
 > **Rule:** A policy is finished when a test fails without it. `tfpolicy test` cannot tell you that, so check it separately (see [Prove every condition](#prove-every-condition)).
@@ -36,7 +36,7 @@ An opinionated set of standards for writing Terraform policies that catch what t
 |:--|:--|:--|
 | `tfpolicy validate` | The policies: syntax, types, and the attributes they read against the provider's schema, at the lowest and the highest version you allow | The provider registry; no credentials |
 | `tfpolicy test` | The policies, against resources you write by hand (mocks) | The same |
-| A run in HCP Terraform or Terraform Enterprise, with the folder in a policy set | The real plan | Terraform 1.17+, and agents 1.28.10+ if you run your own |
+| A run in HCP Terraform or Terraform Enterprise 2.1.0+, with the folder in a policy set | The real plan | Terraform 1.17+. Agents of your own need 1.32.0+ for workspaces and 1.33.0+ for Stacks ([changelog](https://developer.hashicorp.com/terraform/cloud-docs/agents/changelog)) |
 
 The command line never sees a plan. `terraform plan` does have a `-policies` flag, but it only works with an HCP Terraform organisation that includes Terraform policy. Without one, `terraform plan -policies=policies` reports an error and still exits 0, and `terraform apply -auto-approve -policies=policies` goes on to create the resources. Only `terraform init -policies=policies` stops with exit code 1.
 
@@ -53,7 +53,7 @@ The command line never sees a plan. `terraform plan` does have a `-policies` fla
 | Our own rule on the plan, in HCP Terraform | Terraform policy, for example from [terraform-tfpolicy-policies](https://github.com/libre-devops/terraform-tfpolicy-policies) |
 | This must hold however the resource was made | Azure Policy |
 
-> **Rule:** Terraform policy adds to Azure Policy and does not replace it. It sees only what goes through Terraform in a workspace with the policy set attached.
+> **Rule:** Terraform policy adds to Azure Policy and does not replace it. It sees only what goes through Terraform in a workspace or a Stack with the policy set attached.
 
 ---
 
@@ -63,7 +63,7 @@ The command line never sees a plan. `terraform plan` does have a `-policies` fla
 |:--|:--|:--|
 | `tfpolicy` | Validates policies and runs their tests | 0.5.0. `brew install hashicorp/tap/tfpolicy`, or a zip from [releases.hashicorp.com](https://releases.hashicorp.com/tfpolicy/) checked against its SHA-256 sums. There is no build for Windows on Arm |
 | `terraform` | Formats the files | 1.17+ |
-| [LibreDevOpsHelpers](https://www.powershellgallery.com/packages/LibreDevOpsHelpers) | `Invoke-LdoTfPolicyCheck` runs every check on this page | 3.8.0+, PowerShell 7 |
+| [LibreDevOpsHelpers](https://www.powershellgallery.com/packages/LibreDevOpsHelpers) | `Invoke-LdoTfPolicyCheck` runs every check on this page | 3.8.0+, PowerShell 7.2+ |
 | [`ldo`](https://github.com/libre-devops/ldo-cli) or [`ldo-go`](https://github.com/libre-devops/ldo-go-cli) | `ldo terraform policy check` runs the same checks without PowerShell | 0.21.0+, in Python or Go |
 | [`libre-devops/terraform-azure/policy`](https://github.com/libre-devops/terraform-azure) | The same checks as a GitHub action | v1.1.0+ |
 
@@ -114,7 +114,7 @@ terraform-tfpolicy-policies/
 └── README.md
 ```
 
-- **Name the files after the whole resource type**, provider included, so that files from any of the folders can be copied into one.
+- **Name the files after the whole resource type**, provider included, so that files from any of the folders can be copied into one. `azapi` and `msgraph` have a few types for everything, so use the provider and a plain name there, such as `azapi_security_contact`.
 - **Check each folder on its own**, so that none depends on another. Give `tfpolicy` one folder at a time. `Invoke-LdoTfPolicyCheck` and `ldo terraform policy check` go through all the folders below the one you name, and look for the tests beside the policies when you give no test folder.
 - **Check all the files together in one folder as well**. That finds a label that is used twice, before somebody who copies both files does.
 
@@ -184,7 +184,7 @@ Name a policy after what it asks for (`https_only`, `shared_keys_off`), not afte
 
 ### Ask for the good value
 
-A resource that leaves a setting out may give the policy `null`. Compare with the value you want, and null fails. Compare with the value you fear, and null passes.
+A resource that leaves a setting out may give the policy `null`. Compare with the value you want, so that null fails:
 
 ```hcl
 # ✅ Fails on false and on null
@@ -227,7 +227,7 @@ condition = core::try(attrs.min_tls_versoin, "TLS1_2") == "TLS1_2"
 
 Nor does `core::try` replace null: `core::try(attrs.network_rules, [])` is null when the attribute is null.
 
-> **Rule:** Use `core::try` only for values that have no schema, which means `azapi` and `msgraph` bodies, and give it a fallback that fails.
+> **Rule:** Use `core::try` only for values that have no schema, such as `azapi` and `msgraph` bodies or decoded JSON, and give it a fallback that fails, unless leaving the value out is safe.
 
 ### Treat nested blocks as lists
 
@@ -308,7 +308,7 @@ condition = local.public_access_off || local.denied_by_rules
 
 ### Leave `operations` out
 
-By default a policy judges resources being created, updated and left as they are, but not those being deleted. So a new mandatory policy can stop a run over a resource nobody touched. That is the point of a standard that holds everywhere, and the reason to start as advisory.
+By default a policy judges resources being created, updated and left as they are, but not those being deleted. So a new mandatory policy can stop a run over a resource nobody touched. That is one more reason to start as advisory.
 
 - List `["create", "update"]` only when existing resources are exempt on purpose.
 - A rule about deletion is a policy of its own, with `operations = ["delete"]`. It reads `prior_attrs`, because `attrs` is null by then.
@@ -323,7 +323,7 @@ The id of a new resource is not known at plan, so a lookup by id is settled only
 ### Give inputs a type, a description and a default
 
 - `tfpolicy validate` cannot be given values, so an input without a default fails it.
-- An environment variable with exactly the input's name replaces its default, on a laptop, in CI and in a workspace. `approved_storage_replication_types` is safe; `region` is not.
+- An environment variable with exactly the input's name replaces its default, on a laptop, in CI and in a workspace. `approved_storage_replication_types` is safe; `region` is not. To set one on purpose, use `TFPOLICY_INPUT_<name>`, or a parameter on the policy set in HCP Terraform: [both win](https://developer.hashicorp.com/terraform/policy/reference/policy/input#setting-input-values) over the bare name.
 - A misspelt `--input` name is ignored without a word, and the default is used.
 
 ### Policies for modules and providers
@@ -474,6 +474,8 @@ No check needs credentials, so they can all run on every pull request. The runne
 
 A runner that cannot reach the registry needs a mirror. `tfpolicy` follows `provider_installation` in Terraform's own CLI configuration, so a mirror that Terraform already uses works here too, with one catch: `tfpolicy` reads the index files beside the packages. `terraform providers mirror` writes them. A plugin cache, or a folder of unpacked providers, has none, and ends in `Could not acquire provider schema`.
 
+`terraform providers mirror` takes only the newest version in the range. `tfpolicy` then checks that one alone, and passes a policy that would fail at the lowest. Run the command again into the same folder with `version` set to the lowest, such as `"5.5.0"`:
+
 ```bash
 terraform providers mirror /opt/terraform/providers   # In a folder whose required_providers name what the policies read
 ```
@@ -503,7 +505,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
         with:
           terraform_version: 1.17.3
           terraform_wrapper: false
@@ -517,7 +519,7 @@ jobs:
           tests-path: tests
 ```
 
-The same checks anywhere PowerShell 7 runs:
+The same checks anywhere PowerShell 7.2 or later runs:
 
 ```powershell
 Install-Module LibreDevOpsHelpers -Scope CurrentUser
@@ -533,7 +535,7 @@ ldo terraform policy check policies --tests tests
 ldo terraform policy fmt policies --tests tests      # Fixes the format in place
 ```
 
-> **Rule:** The policy checks fail the build. A policy may be advisory about your infrastructure, but its tests are never advisory about the policy.
+> **Rule:** The policy checks fail the build, for advisory policies too. The level is about your infrastructure. A policy that does not work is still a fault.
 
 ---
 
@@ -550,12 +552,12 @@ A Libre DevOps module carries policies for the resources it manages, in `policie
 
 ### Policies in your organisation
 
-1. **Copy** what you need, at a release tag, into one folder in a repository of your own: folders from [terraform-tfpolicy-policies](https://github.com/libre-devops/terraform-tfpolicy-policies), or the `policies/` folder of a module. Many policies are in both, and one that is there twice stops the run, so take each from one place. A policy set follows a branch, so pointing it at somebody else's repository lets their next push change your runs.
+1. **Copy** what you need, at a release tag, into one folder in a repository of your own: folders from [terraform-tfpolicy-policies](https://github.com/libre-devops/terraform-tfpolicy-policies), or the `policies/` folder of a module. Many policies are in both, and one that is there twice stops the run or warns twice, so take each from one place. A policy set follows a branch, so pointing it at somebody else's repository lets their next push change your runs.
 2. **Attach** the set to one project first, one whose providers are inside the ranges the policies were checked at, and read the warnings. They are the list of things to fix or to accept.
 3. **Raise** `enforcement_level` to `mandatory_overridable`, then to `mandatory`, one policy at a time, once it has been quiet for a while.
 4. **Compare** when a new version comes out, and copy again.
 
-How many policy sets an organisation can have, and whether a set can follow a repository, depends on its HCP Terraform plan. A set holds one framework only, so Sentinel or OPA policies stay in sets of their own.
+How many policy sets an organisation can have depends on its HCP Terraform plan. Connecting a set to a repository, or sending it through the API, needs the [Standard or Premium edition](https://developer.hashicorp.com/terraform/cloud-docs/policy-enforcement/manage-policy-sets). A set holds one framework only, so Sentinel or OPA policies stay in sets of their own.
 
 > **Rule:** Raise a level in a pull request of its own, with the policy named in the title. It is the change that can stop everybody else's work.
 

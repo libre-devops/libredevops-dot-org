@@ -1,21 +1,17 @@
 ---
 title: CI/CD Standards
-description: Enterprise CI/CD and secure SDLC standards - pipeline stages, trunk-based branching and PR gates, OIDC identity, secret scanning and git-leak prevention, SAST and dependency scanning, supply-chain hardening, build-once artifacts, and gated multi-environment deployment. Language-agnostic, with GitHub Actions as the worked example.
+description: Pipeline stages, merge gates, secret scanning, SAST, dependency checks, OIDC sign-in and gated deploys for every repository. Examples in GitHub Actions.
 ---
 
 import { AiExport } from '@/components/ai-export'
 
 # CI/CD Standards
 
-An opinionated, production-grade standard for how code moves from a developer's machine to production: the pipeline shape, the security gates that run on every change, the identity model, and the deployment controls. It is deliberately language-agnostic - the same flow governs Terraform, Python, TypeScript, .NET, and container builds. Only the build and test steps differ per language.
+An opinionated standard for getting code from a developer's machine to production: the stages every pipeline runs, the checks that block a merge, how the pipeline signs in to the cloud and who approves a deploy. It is the same for Terraform, Python, TypeScript/Node, .NET and containers. Only the build, test and package commands change.
 
-> **Scope:** Applies to every repository that ships code or infrastructure. Examples use **GitHub Actions**, but the model maps directly onto Azure DevOps, GitLab CI, and other runners (see Portability below). This document sets the pipeline and security standard; per-language build/test detail lives in the language standards and the [GitHub Actions](/docs/cheatsheets/github-actions-cheatsheet) and [Azure DevOps](/docs/cheatsheets/azure-devops-cheatsheet) cheatsheets.
+> **Scope:** Every repository that ships code or infrastructure. The examples are [GitHub Actions](/docs/cheatsheets/github-actions-cheatsheet). [Azure DevOps](/docs/cheatsheets/azure-devops-cheatsheet) (YAML pipelines and Workload Identity Federation), [GitLab CI](/docs/cheatsheets/gitlab-cheatsheet) (`id_tokens` for OIDC) and other runners have the same stages, and only the YAML and the OIDC set-up differ. Build and test detail is in the language standards.
 >
-> **Grounding:** [OWASP DevSecOps Guideline](https://owasp.org/www-project-devsecops-guideline/) · [SLSA supply-chain framework](https://slsa.dev/) · [NIST SSDF (SP 800-218)](https://csrc.nist.gov/pubs/sp/800/218/final) · [OpenSSF Scorecard](https://securityscorecards.dev/).
-
-> **Tooling portability:** GitHub Actions is the worked example. The pipeline shape (lint and test, then security scans, then build, then a gated deploy of a reviewed artifact) is identical on **Azure DevOps** (YAML pipelines + Workload Identity Federation), **GitLab CI** (`id_tokens` for OIDC), and any other runner. Only the YAML syntax and the OIDC wiring differ.
-
-> **Language portability:** The stages below are the same for **Terraform**, **Python**, **TypeScript/Node**, **.NET**, and containers. Substitute the language-specific build, test, and package commands; every other gate (secret scan, SAST, dependency scan, review, deploy) is unchanged.
+> **Grounding:** [OWASP DevSecOps Guideline](https://owasp.org/projects/devsecops-guideline) · [SLSA supply-chain framework](https://slsa.dev/) · [NIST SSDF (SP 800-218)](https://csrc.nist.gov/pubs/sp/800/218/final) · [OpenSSF Scorecard](https://scorecard.dev/).
 
 ---
 
@@ -23,32 +19,21 @@ An opinionated, production-grade standard for how code moves from a developer's 
 
 ## Why standards?
 
-A pipeline is the only path to production, so it is also the most effective place to enforce quality and security. A consistent CI/CD standard means:
+The pipeline is the only way into production, so it is the one place where every change can be checked the same way. Every repository runs the same checks, and none of them skips the tests or the scans.
 
-- **Every change is verified the same way** - no repo is a special case that skips tests or scans.
-- **Security shifts left** - secrets, vulnerable dependencies, and insecure code are caught on the pull request, not in production.
-- **Releases are predictable and reversible** - one artifact is built once and promoted unchanged through environments.
-- **The blast radius is bounded** - least-privilege identities, environment approvals, and protected branches mean a compromised step cannot reach production unchecked.
-
-The cost of a missed gate is asymmetric: a leaked credential or a supply-chain compromise is far more expensive than the seconds a scan adds to a build. Gates fail closed.
+A scan adds seconds to a build. A leaked credential or a compromised dependency costs far more, so a failed check blocks the merge. If a step is compromised, least-privilege identities, environment approvals and a protected `main` limit what it can reach.
 
 ---
 
-## The SDLC and where CI/CD fits
-
-The pipeline is the automation layer of the software development lifecycle. A change flows from a feature branch, through Continuous Integration gates on the pull request, past a human review gate, then through Continuous Deployment into progressively higher environments. Security checks are embedded in CI (DevSecOps), not bolted on afterwards.
+## Pipeline stages
 
 <figure className="doc-diagram">
 
-![Example secure CI/CD pipeline. A change in the protected main repo is raised as a pull request, which runs the Continuous Integration gates: lint and format and unit tests on GitHub Actions, then secure scans (gitleaks secret scanning, SAST, and software-composition/dependency analysis), then a single versioned build artifact. The reviewed result reaches a CODEOWNER approval gate that also requires all checks to be green. On approval the change is squash-merged to main, which triggers Continuous Deployment: automatic deploy to dev then staging, then a gated approval before deploy to production, releasing into the Azure environments. If a reviewer requests changes the flow loops back to the pull request.](/assets/diagrams/cicd-pipeline.svg)
+![Diagram of the pipeline: lint, unit tests, security scans and one build on the pull request, then code-owner approval with all checks green and a squash merge to main, or back to the pull request if changes are requested. The merge deploys to dev and staging automatically and, after an approval, to production.](/assets/diagrams/cicd-pipeline.svg)
 
 </figure>
 
----
-
-## Pipeline stages - the standard shape
-
-Every pipeline runs these stages in this order. Earlier, cheaper, and more security-relevant checks run first so failures surface fast and fail closed.
+The checks before the build do not depend on each other, so run them in any order or side by side.
 
 ```
 format/lint  ->  unit test  ->  secret scan  ->  SAST  ->  dependency scan  ->
@@ -58,45 +43,53 @@ deploy staging  ->  [approval gate]  ->  deploy prod  ->  post-deploy verify
 
 | Stage | Purpose | Fail action |
 |:--|:--|:--|
-| **format / lint** | Style and static correctness | Block - fix locally, never auto-format in CI |
+| **format / lint** | Style and static correctness | Block, fix locally |
 | **unit test** | Behaviour and regressions | Block |
-| **secret scan** | Catch committed credentials (git-leak prevention) | Block, fail closed |
+| **secret scan** | Catch committed credentials | Block, fail closed |
 | **SAST** | Insecure code patterns | Block on HIGH/CRITICAL |
 | **dependency scan (SCA)** | Vulnerable / malicious packages | Block on HIGH/CRITICAL |
 | **build** | Produce one immutable, versioned artifact | Block |
 | **deploy** | Promote that same artifact per environment | Gated by environment approvals |
 | **post-deploy verify** | Smoke test / health check | Roll back on failure |
 
-> **Rule:** Build once, deploy many. The artifact (container image, wheel, zip, plan file) is produced a single time in CI and the identical artifact is promoted through dev, staging, and prod. Never rebuild per environment - a rebuild is a different artifact and invalidates everything that was tested.
+> **Rule:** Build once, deploy many. CI builds the artifact (container image, wheel, zip, plan file) once, and that same artifact goes to dev, staging and prod, so a release is predictable and can be rolled back. Never rebuild per environment - a rebuild is a different artifact and invalidates everything that was tested.
 
-> **Rule:** Run `fmt`/`lint` in check mode in CI (e.g. `terraform fmt -check`, `ruff format --check`, `prettier --check`). CI verifies; it does not mutate the repo.
+> **Rule:** Run `fmt`/`lint` in check mode in CI (e.g. `terraform fmt -check`, `ruff format --check`, `prettier --check`). CI never reformats the code or pushes a fix: do that on your own machine.
 
 ---
 
 ## Branching & trigger model
 
-Standardise on **trunk-based development with short-lived feature branches** and a protected `main`:
+Use **trunk-based development**: short-lived feature branches off a protected `main`.
 
-- Work happens on a feature branch off `main`; branches are short-lived (hours to days, not weeks).
-- Every change reaches `main` through a pull request. **No direct pushes to `main`**, including for administrators.
-- CI runs on `pull_request` (the full gate set) and again on `push` to `main` (which triggers deployment).
+- A branch lives for hours or days, not weeks.
+- CI runs on `pull_request` (every check) and again on `push` to `main`, which starts the deployment. The build from `main` is the one every environment gets.
 - `main` is always releasable.
 
-The pull-request gate (required CODEOWNER review, required status checks, plan/preview where applicable) is specified in detail in the [Terraform Standards - Code Review & Merge Gates](/docs/documents/terraform-standards#code-review--merge-gates) section. The same branch-protection rules and `CODEOWNERS` model apply to every repository regardless of language.
+Set these on `main` with a GitHub ruleset or branch protection rule, or with Azure DevOps branch policies:
+
+- Require a pull request before merging. **No direct pushes to `main`**, including for administrators.
+- Require an approving review from a code owner, and two for platform, networking and identity repositories.
+- Require the status checks to pass on a branch that is up to date with `main`.
+- Dismiss approvals when new commits are pushed.
+- Require conversations to be resolved.
+- Squash merge.
+
+The `CODEOWNERS` file and the Terraform plan check are in [Terraform Standards - Code Review & Merge Gates](/docs/documents/terraform-standards#code-review--merge-gates).
 
 ---
 
-## Secure SDLC (DevSecOps)
+## Security checks
 
-Security checks live inside the pipeline and run on every pull request, so problems are found by the engineer who introduced them while the change is cheap to fix. All security gates **fail closed**: a HIGH/CRITICAL finding blocks the merge and is never a warning to be clicked past.
+The checks run on every pull request, so the engineer who introduced a problem finds it while the change is cheap to fix. They all **fail closed**: a HIGH/CRITICAL finding blocks the merge and is never a warning to be clicked past.
 
 ### Secret scanning & git-leak prevention
 
-Leaked credentials are the highest-frequency, highest-impact failure. Defend in depth, at three points:
+Stop secrets at three points:
 
-1. **Pre-commit** - run a secret scanner locally before the commit is even created, so secrets never enter history.
-2. **CI on every PR** - scan the diff (and full history on a schedule) and fail the build on any finding.
-3. **Platform push protection** - enable GitHub **Secret Scanning + Push Protection** (or the equivalent) so the forge itself rejects a push containing a known secret pattern.
+1. **Pre-commit** - run a secret scanner on your own machine before the commit is created, so the secret never enters history.
+2. **CI on every pull request** - run `gitleaks` (or `trufflehog`) over every commit on every branch and fail the build on any finding. Set `fetch-depth: 0`: a scanner that only sees the latest commit misses secrets buried earlier in the branch.
+3. **Push protection** - turn on GitHub **Secret Scanning with Push Protection** (or the equivalent) on every repository, so a push containing a known secret pattern is rejected.
 
 ```yaml
 # .github/workflows/security.yml - gitleaks on every PR
@@ -106,17 +99,23 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
   gitleaks:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0          # full history so the scan sees every commit
       - name: Scan for secrets (gitleaks)
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # the CLI: gitleaks-action needs a licence key when an organisation owns the repository
+        run: |
+          docker run --rm -v "$PWD:/repo" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git --redact --verbose /repo
 ```
 
 ```yaml
@@ -128,19 +127,24 @@ repos:
       - id: gitleaks
 ```
 
-> **Rule:** Enable GitHub Secret Scanning with Push Protection on every repository, and run `gitleaks` (or `trufflehog`) in CI with `fetch-depth: 0`. A scanner that only sees the latest commit misses secrets buried earlier in the branch.
+`fetch-depth: 0` also fetches every branch and gitleaks scans them all, so a secret on one branch fails the check on every pull request. Rotate the secret, then delete that branch or add the finding's fingerprint to `.gitleaksignore` in the root of the repository.
 
-> **Rule:** A leaked secret is compromised the moment it is pushed, even if later removed. **Rotate it immediately** - rewriting history does not un-leak it. This is exactly why OIDC (no stored long-lived secrets) is mandatory; see Identity below.
+Secret scanning, push protection and CodeQL are free on public repositories. For its private and internal ones, an organisation has to buy [GitHub Secret Protection and GitHub Code Security](https://docs.github.com/en/get-started/learning-about-github/about-github-advanced-security), and be on GitHub Team or Enterprise. Without them, use gitleaks for secrets and Semgrep for SAST.
+
+> **Rule:** A leaked secret is compromised the moment it is pushed, even if later removed. **Rotate it immediately** - rewriting history does not un-leak it.
 
 ### Static analysis (SAST)
 
-Scan source for insecure patterns (injection, unsafe deserialisation, hard-coded crypto) on every PR. **CodeQL** is the default for GitHub-hosted repos; **Semgrep** is a strong language-agnostic alternative.
+Scan source for insecure patterns (injection, unsafe deserialisation, hard-coded crypto). **CodeQL** is the default for GitHub-hosted repos; **Semgrep** is a language-agnostic alternative.
 
 ```yaml
   codeql:
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     permissions:
       security-events: write
+      contents: read     # private repositories need this and the next line
+      actions: read
     steps:
       - uses: actions/checkout@v7
       - uses: github/codeql-action/init@v4
@@ -149,36 +153,42 @@ Scan source for insecure patterns (injection, unsafe deserialisation, hard-coded
       - uses: github/codeql-action/analyze@v4
 ```
 
+The `codeql` job passes even when it finds something. A separate code scanning results check on the pull request is what fails, on an error, high or critical alert. To block the merge, add a branch ruleset with [Require code scanning results](https://docs.github.com/en/code-security/how-tos/find-and-fix-code-vulnerabilities/manage-your-configuration/set-merge-protection) for CodeQL, with security alerts set to **High or higher**.
+
 ### Dependency / supply-chain scanning (SCA)
 
-Most code is third-party. Scan dependencies for known vulnerabilities and keep them current:
+Most code is third-party. Scan it for known vulnerabilities and keep it current:
 
-- **Dependabot** (or Renovate) for automated update PRs - patches land continuously, not in a quarterly scramble.
-- Per-ecosystem audit in CI: `pip-audit` / `uv` for Python, `npm audit --audit-level=high` for Node, `trivy fs` for general/lockfile scanning, `trivy config`/`checkov` for IaC.
-- Fail the build on HIGH/CRITICAL with a known fix.
+- **Dependabot** (or Renovate) raises the update PRs.
+- Run an audit in CI: `pip-audit` for Python (`uv audit` is still experimental), `npm audit --audit-level=high` for Node, `trivy fs` for general and lockfile scanning, `trivy config`/`checkov` for IaC.
+- Fail the build on HIGH/CRITICAL with a known fix. `pip-audit` has no severity setting, so it fails on every known vulnerability.
+- Record an exception for one finding at a time, with the reason: `--ignore-vuln <ID>` for `pip-audit`, a `.gitleaksignore` entry or a `gitleaks:allow` comment for gitleaks, a dismissed alert for CodeQL. Never `continue-on-error`.
 
 ### Supply-chain hardening
 
-The pipeline itself is an attack surface. Harden it:
+The pipeline can be attacked too:
 
-- **Pin third-party actions to a full commit SHA**, not a tag - a tag can be silently repointed at malicious code.
+- **Pin third-party actions to a full commit SHA**, not a tag - a tag can be silently repointed at malicious code. Third-party means anything outside GitHub's own `actions/*` and `github/*`.
 
   ```yaml
-  # good - immutable
-  - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1   # v7.0.1
-  # risky - a tag is mutable
-  - uses: actions/checkout@v7
+  # good - a commit cannot be moved
+  - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e   # v3.1.1
+  # risky - a major tag moves with each release
+  - uses: azure/login@v3
   ```
+- **Or lock them all with a [workflow lockfile](https://docs.github.com/en/actions/concepts/security/workflow-dependency-lockfiles)** - `gh extension install github/gh-actions-lock`, then `gh actions-lock`. It writes `.github/workflows/actions.lock`, which pins every action to a commit, including the actions those actions call. A reusable workflow is not covered: pin that by SHA.
 - **Least-privilege `GITHUB_TOKEN`** - set `permissions: { contents: read }` at the top level and widen only per-job where needed.
-- **Generate an SBOM** (e.g. Syft / `anchore/sbom-action`) and, for released artifacts, **sign them and emit provenance** (Cosign + SLSA provenance) so consumers can verify origin.
-- **Untrusted input never reaches a shell** - never interpolate `${{ github.event.* }}` (PR titles, branch names) directly into `run:`; pass it through `env:` and quote it. See [GitHub Actions - Security Hardening](/docs/cheatsheets/github-actions-cheatsheet#security-hardening-).
-- **Track posture with OpenSSF Scorecard** as a scheduled job to catch regressions in repo hygiene.
+- **Generate an SBOM** (Trivy, or Syft through `anchore/sbom-action`) and, for released artifacts, **attest the build and the SBOM** with [`actions/attest`](https://github.com/actions/attest), so anyone who uses them can check where they came from with `gh attestation verify`. On private and internal repositories attestations need GitHub Enterprise Cloud. Without it, use Cosign and SLSA provenance.
+- **Untrusted input never reaches a shell** - do not put `${{ github.event.* }}` (PR titles, branch names) straight into `run:`. Pass it through `env:` and quote it. See [GitHub Actions - Security Hardening](/docs/cheatsheets/github-actions-cheatsheet#security-hardening-).
+- **Pull request code never runs with secrets in scope** - no `pull_request_target` job that checks out the pull request head, and no self-hosted runner on a public repository.
+- **Set `timeout-minutes` on every job** (the default is 360; a job that calls a reusable workflow cannot take it, so set it inside that workflow) and a `concurrency` group that cancels a superseded pull request run, never a deploy.
+- **Run OpenSSF Scorecard** as a scheduled job, to catch regressions in how the repository is set up.
 
 ---
 
 ## Identity & secrets in the pipeline
 
-> **Rule:** No long-lived cloud credentials in CI. Authenticate with **OIDC / Workload Identity Federation** so every job receives a short-lived, per-run token and there is no secret to leak or rotate.
+> **Rule:** No long-lived cloud credentials in CI. Authenticate with **OIDC / Workload Identity Federation** so every job gets a short-lived token of its own and there is no secret to leak or rotate.
 
 ```yaml
 permissions:
@@ -186,41 +196,42 @@ permissions:
   contents: read
 
 steps:
-  - uses: azure/login@v3
+  - uses: azure/login@dd104cccd42cbd608de2c6d3d0c5822097a29b4e   # v3.1.1
     with:
       client-id:       ${{ vars.AZURE_CLIENT_ID }}   # non-secret - store as a var
       tenant-id:       ${{ vars.AZURE_TENANT_ID }}
       subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 ```
 
-Rules for what few secrets remain:
+For that identity, and the few secrets that remain:
 
-- Application/runtime secrets live in a **secret store** (Azure Key Vault), fetched at deploy time - not in pipeline variables.
+- Keep application and runtime secrets in a **secret store** (Azure Key Vault) and fetch them at deploy time. They do not go in pipeline variables.
 - Scope the deploying identity to **least privilege**: the roles its environment needs, on that environment's scope, never tenant-wide Owner.
 - Use a **distinct identity per environment** so a dev credential cannot touch production.
+- Publish packages without an upload token where the registry supports it, such as [PyPI trusted publishing](https://docs.pypi.org/trusted-publishers/).
 
-The same model is `azure/login` here, a Workload Identity Federation service connection on Azure DevOps, and `id_tokens` on GitLab. See [GitHub Actions - OIDC Cloud Authentication](/docs/cheatsheets/github-actions-cheatsheet#oidc-cloud-authentication-) and [Azure DevOps - Service Connections](/docs/cheatsheets/azure-devops-cheatsheet#service-connections--authentication).
+See [GitHub Actions - OIDC Cloud Authentication](/docs/cheatsheets/github-actions-cheatsheet#oidc-cloud-authentication-) and [Azure DevOps - Service Connections](/docs/cheatsheets/azure-devops-cheatsheet#service-connections--authentication).
 
 ---
 
-## Per-language build & test (the part that differs)
-
-Only the build and test steps change per language; every other stage is identical. Keep these in a reusable workflow so the security gates are defined once and inherited.
+## Build and test by language
 
 | Language | Lint / format | Test | Build artifact |
 |:--|:--|:--|:--|
-| **Terraform** | `terraform fmt -check`, `tflint` | `terraform test`, `terraform validate` | `terraform plan -out` (the plan is the artifact) |
+| **[Terraform](/docs/documents/terraform-standards#pipelines)** | `terraform fmt -check`, `tflint` | `terraform test`, `terraform validate` | `terraform plan -out` (the plan is the artifact) |
 | **[Terraform policy](/docs/documents/terraform-policy-standards)** | `Invoke-LdoTfPolicyLint` | `tfpolicy validate`, `tfpolicy test` | The policy folder at a release tag |
-| **Python** | `ruff check`, `ruff format --check` | `pytest`, `mypy --strict` | wheel / container via `uv build` |
-| **TypeScript/Node** | `eslint`, `prettier --check` | `vitest`/`jest`, `tsc --noEmit` | bundle / container via `npm run build` |
+| **[Python](/docs/documents/python-standards#cicd)** | `ruff check`, `ruff format --check` | `pytest`, `mypy --strict` | wheel and sdist via `uv build`, or a container |
+| **[Bash](/docs/documents/bash-standards#cicd)** | `shellcheck`, `shfmt -d` | `bats` | none |
+| **[PowerShell](/docs/documents/powershell-standards#cicd)** | `Invoke-ScriptAnalyzer` | `Invoke-Pester` | module, published with `Publish-PSResource` |
+| **TypeScript/Node** | `eslint`, `prettier --check` | `vitest`/`jest`, `tsc --noEmit` | bundle via `npm run build`, or a container |
 | **.NET** | `dotnet format --verify-no-changes` | `dotnet test` | `dotnet publish` / container |
 | **Container** | `hadolint` | structure tests | `docker build` + `trivy image` |
 
-> **Rule:** Define the security and deploy gates **once** in a reusable workflow (`workflow_call`) or an `extends` template, and have every repo call it. Copy-pasted pipeline YAML drifts; a central reusable workflow is patched in one place. See [GitHub Actions - Reusable Workflows](/docs/cheatsheets/github-actions-cheatsheet#reusable-workflows--composite-actions).
+> **Rule:** Define the security and deploy gates **once** in a reusable workflow (`workflow_call`) or an `extends` template, and have every repo call it. Copy-pasted YAML drifts, and each copy has to be patched on its own. See [GitHub Actions - Reusable Workflows](/docs/cheatsheets/github-actions-cheatsheet#reusable-workflows--composite-actions).
 
 ### Worked example - a Python service pipeline
 
-The stages assembled for a Python service. The security gates (secret scan, SAST, dependency audit) are the same ones defined above; the Python-specific part is only lint/format, type-check, test, and build. The commands match the [Python Standards](/docs/documents/python-standards) - `uv` for everything, `ruff` for lint and format, `mypy --strict` for types, `pytest` with a coverage floor.
+The commands are the ones in the [Python Standards](/docs/documents/python-standards). `mypy src` runs in strict mode because `pyproject.toml` there sets `strict = true`.
 
 ```yaml
 # .github/workflows/python-ci.yml
@@ -233,25 +244,31 @@ on:
 permissions:
   contents: read          # least privilege - widen per-job only if needed
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   ci:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0                  # full history so the secret scan sees every commit
 
       - name: Secret scan (git-leak prevention)
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e  # v3.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          docker run --rm -v "$PWD:/repo" \
+            ghcr.io/gitleaks/gitleaks:v8.30.1@sha256:c00b6bd0aeb3071cbcb79009cb16a60dd9e0a7c60e2be9ab65d25e6bc8abbb7f \
+            git --redact --verbose /repo
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2 (third-party: pin the SHA)
         with:
           enable-cache: true
 
       - name: Install (locked, reproducible)
-        run: uv sync --locked --extra dev # hash-pinned; fails on any lockfile drift
+        run: uv sync --locked # hash-pinned; fails on any lockfile drift
 
       - name: Lint
         run: uv run ruff check --output-format=github .
@@ -263,64 +280,77 @@ jobs:
         run: uv run mypy src
 
       - name: Test (coverage gate)
-        run: uv run pytest --cov --cov-fail-under=85
+        run: uv run pytest --cov-fail-under=85
 
       - name: Dependency audit (SCA)
-        # audit the exported lockfile - a bare `uvx pip-audit` audits pip-audit's own throwaway env
+        # audit the lockfile, dev tools included - a bare `uvx pip-audit` only audits itself
         run: |
-          uv export --format requirements.txt --no-emit-project -o requirements.lock.txt
-          uvx pip-audit --disable-pip -r requirements.lock.txt
+          uv export --locked --all-extras --format requirements.txt --no-emit-project -o "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit --disable-pip -r "$RUNNER_TEMP/requirements.txt"
 
       - name: Build once (versioned artifact)
         run: uv build                     # wheel + sdist into dist/, promoted unchanged
+
+      - name: Keep the build for the deploy jobs
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+          if-no-files-found: error
 ```
 
-CodeQL/SAST runs as a separate workflow with `security-events: write` (see [Static analysis](#static-analysis-sast)), and Dependabot keeps the lockfile current. Note the ordering: the **secret scan runs first**, and the install uses **`uv sync --locked`** so a tampered or drifted lockfile fails the build before any code executes.
+CodeQL runs as a separate workflow with `security-events: write` (see [Static analysis](#static-analysis-sast)), and Dependabot keeps the lockfile current.
 
-> **Rule:** In CI, install with `uv sync --locked` and gate coverage with `--cov-fail-under`. A reproducible, hash-pinned install plus an enforced coverage floor is what makes a Python build trustworthy enough to promote unchanged through environments. See [Python Standards - Supply chain](/docs/documents/python-standards#supply-chain---lock-hash-and-audit-dependencies).
+> **Rule:** In CI, install with `uv sync --locked`, which fails if the lockfile no longer matches `pyproject.toml` or a package does not match its locked hash. Gate coverage with `--cov-fail-under`. See [Python Standards - Supply chain](/docs/documents/python-standards#supply-chain---lock-hash-and-audit-dependencies).
 
 ---
 
 ## Artifacts, versioning & releases
 
-- **Semantic versioning** for released artifacts; derive the version from a git tag, not a hand-edited file.
-- **Immutable, addressable artifacts** - push to a registry (GitHub Packages, ACR) or artifact store; never overwrite a published version.
-- **The artifact reviewed and tested is the artifact deployed** - deployment consumes the build output, it does not rebuild from source.
+- **Semantic versioning** for released artifacts. A release starts from a git tag. Where the package file also holds a version (`pyproject.toml`, a `.psd1` manifest), the pipeline fails if the two do not match.
+- **Immutable artifacts** - push each one under its own version to a registry (GitHub Packages, ACR) or artifact store, and never overwrite a published version.
 
 ---
 
 ## Environments & deployment gates
 
-Promote one artifact through ordered environments with increasing protection:
-
-- **dev** - automatic on merge to `main`; fast feedback.
-- **staging** - automatic; mirrors production for integration and smoke tests.
+- **dev** - automatic on merge to `main`.
+- **staging** - automatic. It mirrors production, for integration and smoke tests.
 - **production** - **manual approval gate** via a protected environment (GitHub Environments / Azure DevOps environment checks), restricted to authorised approvers, plus a deployment window if required.
+
+On GitHub Free, Pro and Team, [required reviewers](https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#required-reviewers) only work on public repositories. A private repository needs GitHub Enterprise: without it, `environment: production` runs with no approval.
 
 ```yaml
 deploy-prod:
   needs: deploy-staging
   runs-on: ubuntu-latest
-  environment: production      # required reviewers + protected branches enforced here
+  environment: production      # reviewers and branch rules come from this environment's settings
   if: github.ref == 'refs/heads/main'
+  timeout-minutes: 30
   steps:
-    - run: ./deploy.sh prod    # deploys the artifact built earlier, not a rebuild
+    - uses: actions/checkout@v7            # for deploy.sh
+    - uses: actions/download-artifact@v8   # the build kept earlier in this run
+      with:
+        name: dist
+        path: dist/
+    - run: ./deploy.sh prod                # deploys dist/, not a rebuild
 ```
 
-For higher-risk services, layer **progressive delivery** (canary or blue-green) and automated rollback on failed post-deploy health checks. Keep it proportional - not every service needs canary, but every production deploy needs an approval gate and a rollback path.
+For higher-risk services, add **progressive delivery** (canary or blue-green) and an automatic rollback when the health checks after a deploy fail. Not every service needs canary, but every production deploy needs an approval gate and a rollback path.
 
 ---
 
 ## Anti-patterns
 
-- 🚨 **Long-lived cloud secrets in CI variables** - a stored `ARM_CLIENT_SECRET` or cloud key is a standing liability. Use OIDC/WIF; there is nothing to leak.
-- 🚨 **Security scans as non-blocking warnings** - a `continue-on-error` secret or SAST scan is theatre. Gates fail closed or they do not exist.
-- 🚨 **Secret scanning that only sees the latest commit** - without `fetch-depth: 0`, secrets earlier in the branch slip through. And once leaked, rotate - do not just delete.
-- ⚠️ **Rebuilding per environment** - building separately for staging and prod means prod runs an artifact that was never tested. Build once, promote the same artifact.
-- ⚠️ **Floating action tags** - `uses: action@v4` can be repointed at malicious code. Pin to a full commit SHA for third-party actions.
-- ⚠️ **Wide-open `GITHUB_TOKEN`** - the default token should be `contents: read`; widen per-job only where required.
-- ⚠️ **Copy-pasted pipeline YAML across repos** - it drifts and the weakest copy sets your security floor. Centralise in a reusable workflow.
-- 🔬 **No production approval gate** - auto-deploying to prod with no human checkpoint removes the last chance to stop a bad change. Gate prod behind a protected environment.
+- 🚨 **Long-lived cloud secrets in CI variables** - a stored `ARM_CLIENT_SECRET` or cloud key. [Use OIDC](#identity--secrets-in-the-pipeline).
+- 🚨 **Security scans as non-blocking warnings** - a `continue-on-error` secret or SAST scan is theatre. Make it block the merge.
+- 🚨 **Secret scanning that only sees the latest commit** - [set `fetch-depth: 0`](#secret-scanning--git-leak-prevention).
+- ⚠️ **Rebuilding per environment** - prod runs an artifact that was never tested. [Build once](#pipeline-stages).
+- ⚠️ **Third-party actions on a tag** - `uses: action@v4`. [Pin the commit SHA](#supply-chain-hardening).
+- ⚠️ **Wide-open `GITHUB_TOKEN`** - start at `contents: read` and widen it in the job that needs more.
+- ⚠️ **Copy-pasted pipeline YAML across repos** - [call one reusable workflow](#build-and-test-by-language).
+- 🔬 **No production approval gate** - deploying to prod with nobody checking removes the last chance to stop a bad change. [Put prod behind a protected environment](#environments--deployment-gates).
 
 ---
 
@@ -330,9 +360,5 @@ For higher-risk services, layer **progressive delivery** (canary or blue-green) 
 - [Azure DevOps Cheatsheet](/docs/cheatsheets/azure-devops-cheatsheet) - YAML pipelines, WIF service connections, environment checks
 - [Terraform Standards - Code Review & Merge Gates](/docs/documents/terraform-standards#code-review--merge-gates) - branch protection, CODEOWNERS, the PR workflow
 - [GitLab Cheatsheet](/docs/cheatsheets/gitlab-cheatsheet) - the same model on GitLab CI/CD
-- [OWASP DevSecOps Guideline](https://owasp.org/www-project-devsecops-guideline/)
-- [SLSA supply-chain security framework](https://slsa.dev/)
-- [NIST Secure Software Development Framework (SP 800-218)](https://csrc.nist.gov/pubs/sp/800/218/final)
-- [OpenSSF Scorecard](https://securityscorecards.dev/)
 - [gitleaks](https://github.com/gitleaks/gitleaks) - secret scanning
 - [CodeQL](https://codeql.github.com/) - static analysis

@@ -1,11 +1,11 @@
 ---
 title: Git Cheatsheet
-description: Git configuration, core operations, branching, remotes, undoing changes, and automation scripts for GitHub and Azure DevOps. Assumes Git 2.40+ / gh CLI 2.x.
+description: Day-to-day Git commands, undo and reflog recovery, worktrees, GPG and SSH commit signing, a .gitconfig, and clone-all scripts for GitHub and Azure DevOps.
 ---
 
 # Git Cheat Sheet
 
-A practical reference covering day-to-day Git usage, config templates, and bulk automation scripts for GitHub and Azure DevOps.
+Day-to-day Git commands, commit signing, a `.gitconfig` for WSL and Windows, and two scripts that clone every repo in a GitHub org or an Azure DevOps project.
 
 > **Versions:** Git 2.40+ · gh CLI 2.x
 >
@@ -15,155 +15,15 @@ A practical reference covering day-to-day Git usage, config templates, and bulk 
 
 ## Setup & Configuration
 
-### Linux / WSL `.gitconfig` 🏠 Personal config
-
-Place this at `~/.gitconfig`. The credential helper paths assume `gh` CLI is installed at `/usr/bin/gh` - adjust if your install location differs.
-
-```ini
-[alias]
-    a = add --all
-    c = commit
-    p = push
-
-[core]
-    editor = nano
-    longpaths = true
-
-[credential]
-    helper = /mnt/c/Users/<you>/scoop/apps/git/current/mingw64/bin/git-credential-manager.exe
-    useHttpPath = true
-    azreposCredentialType = oauth
-
-[user]
-    name = Your Name
-    email = you@example.com
-
-[filter "lfs"]
-    process = git-lfs filter-process
-    required = true
-    clean  = git-lfs clean -- %f
-    smudge = git-lfs smudge -- %f
-
-[credential "https://github.com"]
-    helper =
-    helper = !/usr/bin/gh auth git-credential
-
-[credential "https://gist.github.com"]
-    helper =
-    helper = !/usr/bin/gh auth git-credential
-```
-
-### Windows `.gitconfig` 🏠 Personal config
-
-Place this at `%USERPROFILE%\.gitconfig`. The `gh.exe` path assumes Scoop - adjust to your package manager.
-
-```ini
-[alias]
-    a = add --all
-    c = commit
-    p = push
-
-[core]
-    editor = nano
-    longpaths = true
-
-[credential]
-    useHttpPath = true
-    azreposCredentialType = oauth
-
-[user]
-    name = Your Name
-    email = you@example.com
-
-[filter "lfs"]
-    process = git-lfs filter-process
-    required = true
-    clean  = git-lfs clean -- %f
-    smudge = git-lfs smudge -- %f
-
-[credential "https://github.com"]
-    helper =
-    helper = !'C:\Users\<you>\scoop\apps\gh\current\bin\gh.exe' auth git-credential
-
-[credential "https://gist.github.com"]
-    helper =
-    helper = !'C:\Users\<you>\scoop\apps\gh\current\bin\gh.exe' auth git-credential
-```
-
-### Useful global config one-liners
-
-Quick commands to configure Git globally without editing the file manually.
-
 ```bash
 git config --global user.name "Your Name"
 git config --global user.email "you@example.com"
 git config --global core.editor nano
 git config --global init.defaultBranch main
 git config --global pull.rebase false        # merge on pull (safe default)
-git config --global core.autocrlf input      # LF on commit, leave checkouts alone (Linux/macOS)
-git config --global core.autocrlf true       # CRLF on checkout, LF on commit (Windows)
+git config --global core.autocrlf input      # Linux/macOS/WSL: LF on commit, leave checkouts alone
+# git config --global core.autocrlf true     # Windows instead: CRLF on checkout, LF on commit
 ```
-
-### Signing commits (GPG) ✅
-
-Signed commits prove authorship and integrity - GitHub shows a **Verified** badge and branch protection can *require* signatures. Use the **same email** for the key, your Git config, and your verified account identity, or verification fails.
-
-**1. Generate a key**
-
-```bash
-# Linux / WSL / macOS (gnupg is usually preinstalled; else `sudo apt install gnupg`)
-gpg --full-generate-key
-# Choose: (1) RSA and RSA · 4096 bits · expiry to taste · your name + commit email
-```
-
-```powershell
-# Windows - install Gpg4win (bundles gpg + Kleopatra), then generate the key
-winget install GnuPG.Gpg4win      # or: scoop install extras/gpg4win
-gpg --full-generate-key
-```
-
-**2. Find the key ID and export the public key**
-
-```bash
-# Key ID is the hex after the algorithm, e.g. rsa4096/ABCD1234EF567890
-gpg --list-secret-keys --keyid-format=long
-
-KEYID=ABCD1234EF567890                              # substitute yours (PowerShell: $KEYID="...")
-
-gpg --armor --export "$KEYID"                       # PUBLIC key - paste into the platform
-gpg --armor --export "$KEYID" > public-key.asc
-gpg --armor --export-secret-keys "$KEYID" > private-key.asc   # PRIVATE key - back up securely, never commit
-```
-
-**3. Add the public key to the platform**
-
-- **GitHub:** Settings → SSH and GPG keys → New GPG key (paste the block), or `gh gpg-key add public-key.asc`.
-- **Azure DevOps (Azure Repos):** no GPG key upload or Verified badge - the signature is still embedded in the commit and checkable locally with `git verify-commit`.
-
-**4. Sign automatically**
-
-```bash
-git config --global user.signingkey "$KEYID"
-git config --global commit.gpgsign true             # sign every commit
-git config --global tag.gpgsign true                # sign every annotated tag
-
-# Windows: point Git at the gpg binary if it isn't auto-detected (Git for Windows bundles its own gpg)
-# Gpg4win 5.x is 64-bit and installs to Program Files; 4.x used "C:/Program Files (x86)/GnuPG/bin/gpg.exe"
-git config --global gpg.program "C:/Program Files/GnuPG/bin/gpg.exe"
-
-# WSL / headless: let gpg prompt for the passphrase
-echo 'export GPG_TTY=$(tty)' >> ~/.bashrc
-```
-
-**5. Verify**
-
-```bash
-git commit -S -m "signed commit"   # -S is implicit once commit.gpgsign=true
-git log --show-signature -1         # expect "Good signature"
-git verify-commit HEAD
-```
-
-> **Lighter alternative - SSH signing.** Git 2.34+ can sign with an existing SSH key (no GPG): `git config --global gpg.format ssh` and `git config --global user.signingkey ~/.ssh/id_ed25519.pub`, then add it to GitHub as a **Signing** key. To verify SSH signatures locally (`git verify-commit`, `git log --show-signature`), also point `gpg.ssh.allowedSignersFile` at a file of `email key` lines, or Git refuses. Simpler to manage; reach for GPG when you need keyservers, X.509/S-MIME, or a hardware token (YubiKey).
 
 ---
 
@@ -181,6 +41,7 @@ git add -p                          # interactively stage hunks
 
 git commit -m "your message"
 git commit --amend --no-edit        # add staged changes to last commit (unpushed only)
+git commit --amend -m "new message" # reword the last commit (unpushed only)
 
 git push
 git push -u origin main             # push and set upstream on first push
@@ -209,6 +70,7 @@ git switch -c feature/my-feature    # create and switch in one step
 
 git merge feature/my-feature        # merge into current branch
 git merge --no-ff feature/my-feature  # always create a merge commit
+git merge --abort                   # give up on a conflicted merge
 
 git branch -d feature/my-feature    # delete merged branch
 git branch -D feature/my-feature    # force delete (even if unmerged)
@@ -224,6 +86,26 @@ git rebase --abort                  # bail out of an in-progress rebase
 git rebase --continue               # continue after resolving a conflict
 ```
 
+### Cherry-pick a commit from another branch
+
+```bash
+git cherry-pick abc1234             # apply a single commit to the current branch
+git cherry-pick abc1234^..def5678   # apply a range inclusive of abc1234 through def5678
+git cherry-pick --no-commit abc1234 # apply changes without committing
+```
+
+### Work on multiple branches at once (`git worktree`)
+
+A worktree checks another branch out into a separate directory that shares the same `.git` - no stashing, no second clone. Use one to review a PR or hotfix `main` while a long build or test run holds your main checkout.
+
+```bash
+git worktree add ../app-hotfix main      # check out main into a sibling directory (fails if main is already checked out)
+git worktree add -b fix/bug ../app-bug   # create and check out a new branch there
+git worktree list                        # show all linked worktrees
+git worktree remove ../app-hotfix        # remove when done
+git worktree prune                       # clean up stale entries (manually deleted dirs)
+```
+
 ---
 
 ## Remote Operations
@@ -234,10 +116,12 @@ git remote add origin https://github.com/org/repo.git
 git remote set-url origin https://github.com/org/new-repo.git
 
 git fetch origin                    # download without merging
+git fetch --prune                   # also drop remote-tracking branches deleted on the remote
 git fetch --all                     # fetch all remotes
 git pull origin main
 git push origin main
-git push --force-with-lease         # ✅ safer force push - fails if remote has moved since last fetch
+git push --force-with-lease --force-if-includes   # ✅ safer force push - fails if the remote has commits you have not integrated
+gh pr create --fill                 # open a pull request from the current branch
 ```
 
 ---
@@ -248,8 +132,10 @@ git push --force-with-lease         # ✅ safer force push - fails if remote has
 
 ```bash
 git restore file.txt                # discard unstaged changes to a file
-git restore .                       # discard ALL unstaged changes
-git clean -fd                       # delete untracked files and directories
+git restore --source main file.txt  # take one file from another branch or commit
+git restore .                       # discard ALL unstaged changes (cannot be undone)
+git clean -nd                       # preview what clean would delete
+git clean -fd                       # delete untracked files and directories (cannot be undone)
 ```
 
 ### Unstage files
@@ -270,17 +156,17 @@ git reset --hard HEAD~1             # 🚨 undo last commit and discard all chan
 
 ### Recover lost commits (`git reflog`) ✅
 
-`reflog` records every move of `HEAD` - including commits "lost" to a hard reset, a botched rebase, or a deleted branch. It is the primary *undo-almost-anything* tool. Entries are local-only and expire (≈90 days for reachable, 30 for unreachable), so recover sooner rather than later.
+`reflog` records every move of `HEAD`, including commits lost to a hard reset, a botched rebase or a deleted branch. Entries are local only and expire (about 90 days for reachable commits, 30 for unreachable).
 
 ```bash
 git reflog                          # every position HEAD has held, newest first
 git reflog show feature/my-feature  # reflog for a specific branch
 
-# Undo a bad reset/rebase - move HEAD back to where it was N moves ago
-git reset --hard HEAD@{1}
+# Undo a bad reset or rebase - @{1} is where the current branch was before it
+git reset --hard "@{1}"
 
 # Recover a specific dropped commit onto a fresh branch (non-destructive)
-git checkout -b recovered HEAD@{2}
+git switch -c recovered "HEAD@{2}"
 
 # Restore an accidentally deleted branch: find its old tip, then recreate it
 git reflog | grep "branch-name"
@@ -296,6 +182,10 @@ git log                             # full commit history
 git log --oneline --graph --all     # visual branch graph
 git log --oneline -20               # last 20 commits, one line each
 git log -- path/to/file             # history for a specific file
+git log -S "function myFunction" --oneline   # commits that added or removed a string
+
+# Every commit that touched a file, on any branch, deleted files too
+git log --all --full-history -- ":(glob)**/my-file.ts"
 
 git show HEAD                       # show last commit diff
 git show abc1234                    # show a specific commit
@@ -304,7 +194,11 @@ git diff main..feature/my-feature   # diff between two branches
 git diff HEAD~2 HEAD                # diff between commits
 
 git blame file.txt                  # annotate each line with its last commit
-git bisect start                    # binary search for a bug-introducing commit
+git bisect start                    # binary search for the commit that broke something
+git bisect bad                      # the current commit is broken
+git bisect good v1.0.0              # a tag or SHA that worked
+git bisect run ./test.sh            # optional: let a script judge each step (exit 0 = good)
+git bisect reset                    # finish and go back to where you started
 ```
 
 ---
@@ -313,11 +207,12 @@ git bisect start                    # binary search for a bug-introducing commit
 
 ```bash
 git stash                           # stash current changes
+git stash -u                        # include untracked files
 git stash push -m "wip: my description"
 git stash list                      # list all stashes
 git stash pop                       # apply latest stash and drop it
-git stash apply stash@{2}           # apply a specific stash without dropping
-git stash drop stash@{0}            # delete a specific stash
+git stash apply "stash@{2}"         # apply a specific stash without dropping
+git stash drop "stash@{0}"          # delete a specific stash
 git stash clear                     # delete all stashes
 ```
 
@@ -327,7 +222,7 @@ git stash clear                     # delete all stashes
 
 ```bash
 git tag                             # list tags
-git tag v1.0.0                      # create lightweight tag on HEAD
+git tag v1.0.0                      # create lightweight tag on HEAD (add --no-sign if tag.gpgsign is on)
 git tag -a v1.0.0 -m "Release 1.0.0"  # annotated tag with message
 git push origin v1.0.0              # push a specific tag
 git push origin --tags              # push all tags
@@ -337,12 +232,141 @@ git push origin --delete v1.0.0    # delete remote tag
 
 ---
 
+## Signing commits
+
+Signed commits prove authorship and integrity - GitHub shows a **Verified** badge and branch protection can *require* signatures.
+
+### Sign with an SSH key
+
+SSH is the simpler way: Git 2.34+ signs with an SSH key you already have. Add the public key to GitHub again as a **Signing** key: Settings → SSH and GPG keys → New SSH key, or `gh ssh-key add ~/.ssh/id_ed25519.pub --type signing` (the first time, grant the scope with `gh auth refresh -s write:ssh_signing_key`).
+
+```bash
+git config --global gpg.format ssh
+git config --global user.signingkey ~/.ssh/id_ed25519.pub
+git config --global commit.gpgsign true             # sign every commit
+
+# Local checks (git verify-commit, git log --show-signature) need a file of "email key" lines
+echo "$(git config user.email) $(cat ~/.ssh/id_ed25519.pub)" >> ~/.ssh/allowed_signers
+git config --global gpg.ssh.allowedSignersFile ~/.ssh/allowed_signers
+```
+
+A hardware token (YubiKey) can hold an SSH key too: create it with `ssh-keygen -t ed25519-sk`.
+
+### Sign with a GPG key
+
+GPG takes more setup than SSH. Use it when you need keyservers, or a key that can expire or be revoked. X.509/S-MIME is a separate format (`gpg.format x509`).
+
+Use the **same email** for the key, your Git config, and your verified account identity, or verification fails.
+
+**1. Generate a key**
+
+```bash
+# Linux / WSL: usually preinstalled, else `sudo apt install gnupg`. macOS: `brew install gnupg`
+gpg --full-generate-key
+# Choose: (1) RSA and RSA · 4096 bits · expiry to taste · your name + commit email
+```
+
+```powershell
+# Windows - install Gpg4win (bundles gpg + Kleopatra), then generate the key
+winget install GnuPG.Gpg4win      # or: scoop install extras/gpg4win
+gpg --full-generate-key
+```
+
+**2. Find the key ID and export the public key**
+
+```bash
+# Key ID is the hex after the algorithm, e.g. rsa4096/ABCD1234EF567890
+gpg --list-secret-keys --keyid-format=long
+
+KEYID=ABCD1234EF567890                              # substitute yours (PowerShell: $KEYID="...")
+
+gpg --armor --export "$KEYID"                       # PUBLIC key - paste into the platform
+gpg --armor --output public-key.asc --export "$KEYID"
+gpg --armor --output "$HOME/private-key.asc" --export-secret-keys "$KEYID"   # PRIVATE key - back up securely, never commit
+```
+
+**3. Add the public key to the platform**
+
+- **GitHub:** Settings → SSH and GPG keys → New GPG key (paste the block), or `gh auth refresh -s write:gpg_key` once and then `gh gpg-key add public-key.asc`.
+- **Azure DevOps (Azure Repos):** no GPG key upload or Verified badge - the signature is still embedded in the commit and checkable locally with `git verify-commit`.
+
+**4. Sign automatically**
+
+```bash
+git config --global gpg.format openpgp              # the default: only needed if you set it to ssh
+git config --global user.signingkey "$KEYID"
+git config --global commit.gpgsign true             # sign every commit
+git config --global tag.gpgsign true                # sign every tag: a plain `git tag v1.0.0` then asks for a message
+```
+
+On Windows, Git signs with the `gpg` bundled in Git for Windows (keyring in `~/.gnupg`), not Gpg4win's (keyring in `%APPDATA%\gnupg`). If you made the key with Gpg4win, point Git at Gpg4win's `gpg`, or signing fails with "No secret key".
+
+```powershell
+# Gpg4win 5.x is 64-bit and installs to Program Files; 4.x used "C:/Program Files (x86)/GnuPG/bin/gpg.exe"
+git config --global gpg.program "C:/Program Files/GnuPG/bin/gpg.exe"
+```
+
+On WSL or a headless machine, let `gpg` prompt for the passphrase:
+
+```bash
+echo 'export GPG_TTY=$(tty)' >> ~/.bashrc
+```
+
+**5. Verify**
+
+```bash
+git commit -S -m "signed commit"   # -S is implicit once commit.gpgsign=true
+git log --show-signature -1         # expect "Good signature"
+git verify-commit HEAD
+```
+
+---
+
+## Personal `.gitconfig` 🏠
+
+The same file works on Linux and WSL (`~/.gitconfig`) and on Windows (`%USERPROFILE%\.gitconfig`).
+
+```ini
+[alias]
+    a = add --all
+    c = commit
+    p = push
+
+[core]
+    editor = nano
+    longpaths = true        # Git for Windows only, ignored elsewhere
+
+[credential]
+    useHttpPath = true
+    azreposCredentialType = oauth
+
+[user]
+    name = Your Name
+    email = you@example.com
+```
+
+Let the tools write the rest, so the paths are right on each machine:
+
+```bash
+gh auth login          # first time only: setup-git fails when you are not signed in
+gh auth setup-git      # the [credential] sections for github.com and gist.github.com
+git lfs install        # the [filter "lfs"] section
+```
+
+On WSL, use [Git Credential Manager](https://github.com/git-ecosystem/git-credential-manager/blob/main/docs/wsl.md) from Git for Windows for everything else. This path assumes a Scoop install; Git for Windows 2.55 and earlier have `mingw64` in place of `ucrt64`.
+
+```bash
+git config --global credential.helper "/mnt/c/Users/<you>/scoop/apps/git/current/ucrt64/bin/git-credential-manager.exe"
+```
+
+---
+
 ## `.gitignore` Reference
 
-A general-purpose `.gitignore` covering Python projects, Terraform, and common IDE artefacts.
+A starting `.gitignore` for Python and Terraform repos, with the usual IDE, Jupyter and macOS entries.
 
 ```gitignore
-# IDE
+# IDE (agree with the team before ignoring all of .idea/)
 .idea/
 .vscode/
 
@@ -371,12 +395,9 @@ htmlcov/
 .dmypy.json
 dmypy.json
 .pyre/
-.python-version
 .env
 .venv
-env/
 venv/
-ENV/
 
 # Terraform
 **/.terraform/*
@@ -386,6 +407,9 @@ crash.log
 crash.*.log
 *.tfvars
 *.tfvars.json
+# env/<name>.tfvars holds non-sensitive values and is committed
+!**/env/*.tfvars
+*tfplan*
 override.tf
 override.tf.json
 *_override.tf
@@ -400,7 +424,26 @@ terraform.rc
 .DS_Store
 ```
 
+`.gitignore` does nothing for a file that is already tracked. Take it out of the index first:
+
+```bash
+git rm --cached file.txt            # stop tracking the file, keep it on disk
+git check-ignore -v file.txt        # show which rule ignores a file
+```
+
 > **See also:** [Security - Git Secret Hunting](/docs/cheatsheets/security-cheatsheet#git---secret-hunting) for scanning history and detecting credentials that slipped through.
+
+### `.gitattributes`
+
+Commit this and line endings stop depending on each machine's `core.autocrlf`.
+
+```text
+# LF in the repository and in every checkout
+* text=auto eol=lf
+# Windows batch files need CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+```
 
 ---
 
@@ -412,20 +455,24 @@ Uses the `gh` CLI - run `gh auth login` first.
 
 ```bash
 #!/usr/bin/env bash
+set -Eeuo pipefail
 
 org="libre-devops"
 
 gh repo list "${org}" --limit 1000 | while read -r repo _; do
-  gh repo clone "$repo" "$repo"
+  [[ -d "${repo}" ]] || gh repo clone "${repo}" "${repo}"
 done
 ```
 
 ### Clone all repos in an Azure DevOps project 🏠 Personal workflow helper
 
-Uses the `az` CLI with the `azure-devops` extension. The script logs in if needed and skips repos that are already cloned locally.
+Uses the `az` CLI with the `azure-devops` extension. The script signs in if needed and skips repos that are already cloned locally.
 
 ```powershell
 #!/usr/bin/env pwsh
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
 
 $Org  = "https://dev.azure.com/your_org"
 $Proj = "your_project"
@@ -434,8 +481,8 @@ if ($Org -notmatch '^https?://dev\.azure\.com/[\w-]+') {
     $Org = "https://dev.azure.com/$Org"
 }
 
-$AccountInfo = az account show 2>&1
 try {
+    $AccountInfo = az account show 2>&1
     $AccountInfo = $AccountInfo | ConvertFrom-Json -ErrorAction Stop
 } catch {
     az login --allow-no-subscriptions
@@ -449,21 +496,23 @@ if ($null -eq $DevOpsExtension) {
 $Repos = az repos list --organization $Org --project $Proj | ConvertFrom-Json
 foreach ($Repo in $Repos) {
     if (-not (Test-Path -Path $Repo.name -PathType Container)) {
-        Write-Warning "Cloning $Proj\$($Repo.name)"
+        Write-Information "Cloning $Proj/$($Repo.name)" -InformationAction Continue
         git clone $Repo.webUrl
     }
 }
 ```
 
-> **See also:** [Bash](/docs/cheatsheets/bash-cheatsheet) for scripting bulk Git operations. [Azure - Azure DevOps CLI](/docs/cheatsheets/azure-cheatsheet#azure-devops-cli) for `az repos` equivalents when working with Azure DevOps instead of GitHub.
+> **See also:** [Azure DevOps - CLI & Basics](/docs/cheatsheets/azure-devops-cheatsheet#cli--basics) for installing and signing in to the `azure-devops` extension. [Azure - Azure DevOps CLI](/docs/cheatsheets/azure-cheatsheet#azure-devops-cli) for more `az repos` commands.
 
 ---
 
-## Advanced
+## Reset git history to a single initial commit 🚨
 
-### Reset git history to a single initial commit 🚨
+Replaces the history of `main` with one commit. **This is destructive and rewrites remote history** - only use it on repos where you control all forks or there are none.
 
-Rewrites the entire branch history to a single commit. Useful for sanitising a repo before making it public. **This is destructive and rewrites remote history** - only use it on repos where you control all forks or there are none.
+**It does not make a repo safe to publish.** Other branches, tags, pull requests and forks keep the old commits, and GitHub can still serve them by SHA. If the history holds secrets, rotate them, change the last line to `git push <new-repo-url> main` with the URL of a new, empty repository, and make that one public. See [Removing sensitive data from a repository](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository).
+
+`git add -A` commits untracked files too, so start from a clean `git status`.
 
 ```bash
 git checkout --orphan temp_branch \
@@ -471,44 +520,32 @@ git checkout --orphan temp_branch \
   && git commit -m "Initial commit" \
   && git branch -D main \
   && git branch -m main \
-  && git push -f origin main
-```
-
-### Find which commit introduced a string
-
-```bash
-git log -S "function myFunction" --oneline
-git log --all --full-history -- "**/my-file.ts"
-```
-
-### Cherry-pick a commit from another branch
-
-```bash
-git cherry-pick abc1234             # apply a single commit to the current branch
-git cherry-pick abc1234^..def5678   # apply a range inclusive of abc1234 through def5678
-git cherry-pick --no-commit abc1234 # apply changes without committing
-```
-
-### Work on multiple branches at once (`git worktree`)
-
-A worktree checks another branch out into a separate directory that shares the same `.git` - no stashing, no second clone. Ideal for reviewing a PR or hotfixing `main` while a long build or test run holds your main checkout.
-
-```bash
-git worktree add ../app-hotfix main      # check out main into a sibling directory
-git worktree add -b fix/bug ../app-bug   # create and check out a new branch there
-git worktree list                        # show all linked worktrees
-git worktree remove ../app-hotfix        # remove when done
-git worktree prune                       # clean up stale entries (manually deleted dirs)
+  && git push --force-with-lease origin main
 ```
 
 ---
 
 ## Anti-patterns
 
-- 🚨 **`git push --force` without `--lease`** - can overwrite commits pushed by others since your last fetch. Always use `--force-with-lease`, which fails if the remote has moved.
+- 🚨 **Plain `git push --force`** - can overwrite commits pushed by others. Use `git push --force-with-lease --force-if-includes`: the first flag fails if the remote has moved since your last fetch, the second also fails when an editor fetched in the background and you have not integrated what it brought in.
 - ⚠️ **Amending or rebasing already-pushed commits** - rewrites history that others may have fetched; causes divergence and requires force-pushing. Only rewrite commits that have never left your machine.
 - 🚨 **Committing secrets or credentials** - once pushed, they're in history forever (and likely cached by forks/mirrors). Use environment variables or a vault, and rotate immediately if leaked.
 - ⚠️ **Committing directly to `main`/`master`** - bypasses review and CI. Use short-lived feature branches and PRs even for solo projects; it preserves a clean audit trail.
 - 🔬 **`git stash` as long-term storage** - stashes are local and unnamed by default; easy to lose track of or apply to the wrong branch. Use a WIP branch instead for anything lasting more than a few minutes.
-- 🚨 **`git clean -fd` without `-n` (dry-run) first** - irreversibly deletes untracked files and directories including build artefacts you might want. Always run `-n` to preview first.
-- 🚨 **`git reset --hard` with uncommitted work** - permanently discards all changes with no recovery path. Stash or commit first.
+- 🚨 **`git clean -fd` without `-n` (dry-run) first** - irreversibly deletes untracked files and directories, including new work you have not added yet. With `-x` it also deletes ignored files such as build output and `.env`. Always run `git clean -nd` first to preview.
+- 🚨 **`git reset --hard` with uncommitted work** - discards every change to tracked files, and `git reflog` cannot bring back what was never committed. Stash or commit first.
+
+---
+
+## References
+
+- [Git reference manual](https://git-scm.com/docs) - every command
+- [git-config](https://git-scm.com/docs/git-config) - every config key
+- [git-push](https://git-scm.com/docs/git-push) - what `--force-with-lease` does and does not protect
+- [git-reflog](https://git-scm.com/docs/git-reflog) - what is recorded and when it expires
+- [About commit signature verification](https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification) - GPG, SSH and S/MIME on GitHub
+- [Telling Git about your signing key](https://docs.github.com/en/authentication/managing-commit-signature-verification/telling-git-about-your-signing-key) - setup for each type
+- [Gpg4win 5](https://www.gpg4win.org/version5.html) - now 64-bit, so the path to `gpg` changed
+- [Git Credential Manager on WSL](https://github.com/git-ecosystem/git-credential-manager/blob/main/docs/wsl.md) - helper path for each Git for Windows version
+- [gh auth setup-git](https://cli.github.com/manual/gh_auth_setup-git) - `gh` as the credential helper
+- [Removing sensitive data from a repository](https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/removing-sensitive-data-from-a-repository) - why a force push is not enough
