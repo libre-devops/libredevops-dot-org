@@ -1,13 +1,13 @@
 ---
 title: Bicep Cheatsheet
-description: Production Bicep reference for Azure - tooling, parameters, modules, private registries, loops, scopes, user-defined types, Key Vault secrets, deployment stacks, what-if, and CI/CD. Assumes Bicep CLI 0.30+ and Azure CLI 2.60+.
+description: "Bicep for Azure: CLI commands, parameters, modules, private registries, loops, scopes, types, Key Vault secrets, what-if, deployment stacks and CI/CD."
 ---
 
 # Bicep Cheat Sheet
 
-Production Bicep patterns for Azure infrastructure. Covers the language, module and private-registry workflows, deployment scopes, secret handling, and the operational concerns around `what-if`, deployment stacks, and CI/CD.
+Bicep syntax, commands and pipeline samples for deploying to Azure, with the mistakes to avoid.
 
-> **Versions:** Bicep CLI 0.30+ (current release 0.49) / Azure CLI 2.60+ / Az PowerShell 12+. User-defined types require 0.21+, compile-time imports 0.25+, user-defined functions 0.26+, `.bicepparam` files 0.18+; deployment stacks (`az stack`) reached GA in 2024. Features are called out inline where a minimum version matters.
+> **Versions:** Bicep CLI 0.30+ (current release 0.50), Azure CLI 2.60+, Az PowerShell 12+. A feature with its own minimum version says so next to it.
 >
 > **Last reviewed:** December 2026
 
@@ -15,7 +15,7 @@ Production Bicep patterns for Azure infrastructure. Covers the language, module 
 
 ## Tooling & CLI
 
-Bicep ships inside the Azure CLI. There is no separate install for normal use.
+The Azure CLI downloads its own copy of the Bicep CLI the first time a command needs it. On a machine with no internet access, download the release binary elsewhere and save it as `~/.azure/bin/bicep`.
 
 ```bash
 # Install / upgrade the Bicep CLI via Azure CLI (manages its own binary)
@@ -51,17 +51,17 @@ az bicep lint --file main.bicep
 az bicep generate-params --file main.bicep --output-format bicepparam
 ```
 
-> **Rule:** Deploy `.bicep` files directly. `az deployment` transpiles in memory - you do not need to commit generated ARM JSON. Keep `main.json` out of source control unless a downstream tool genuinely needs it.
+> **Rule:** Deploy `.bicep` files directly. `az deployment` compiles them in memory. Keep the generated `main.json` out of source control unless a downstream tool needs it: it goes out of date and doubles what there is to review.
 
 ### VS Code
 
-Install the official **Bicep** extension (`ms-azuretools.vscode-bicep`). It provides IntelliSense over the full resource schema, inline linting, `what-if` previews, and the visualiser. This is the single biggest productivity win - the language is designed around it.
+Install the official **Bicep** extension (`ms-azuretools.vscode-bicep`). It gives you IntelliSense over the full resource schema, inline linting, `what-if` previews and the visualiser.
 
 ---
 
 ## File Structure
 
-A Bicep file is declarative and order-independent. The compiler resolves the dependency graph from symbolic references, so declarations can appear in any order. Conventional layout top to bottom:
+Declarations can go in any order: the compiler works out the dependency graph from symbolic references. The usual layout, top to bottom:
 
 ```bicep
 // 1. Target scope (defaults to resourceGroup if omitted)
@@ -78,7 +78,7 @@ param env string
 var namePrefix = 'app-${env}'
 
 // 4. Resources
-resource sa 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+resource sa 'Microsoft.Storage/storageAccounts@2026-04-01' = {
   name: 'st${uniqueString(resourceGroup().id)}'
   location: location
   sku: { name: 'Standard_LRS' }
@@ -89,7 +89,7 @@ resource sa 'Microsoft.Storage/storageAccounts@2023-05-01' = {
 output storageId string = sa.id
 ```
 
-> **Rule:** Always pin the API version (`@2023-05-01`), never float it. Use the latest stable (non-preview) version the resource supports and bump it deliberately. The VS Code extension autocompletes available versions.
+> **Rule:** Pin the API version (`@2026-04-01`) to the latest stable (non-preview) one the resource supports, and bump it on purpose. If versions drift, a resource schema can change under you between deploys. The VS Code extension autocompletes the available versions.
 
 ---
 
@@ -113,11 +113,11 @@ param tags object = {}
 @description('Allowed inbound CIDR ranges.')
 param allowedCidrs array = [ '10.0.0.0/8' ]
 
-@description('Admin password - never stored in outputs or logs.')
+@description('Admin password.')
 @secure()
 param adminPassword string
 
-@description('SKU name with constrained length.')
+@description('Storage account name (3 to 24 characters).')
 @minLength(3)
 @maxLength(24)
 param storageName string
@@ -129,14 +129,14 @@ param storageName string
 | `@allowed([...])` | Restricts to an explicit value set |
 | `@minValue` / `@maxValue` | Integer bounds |
 | `@minLength` / `@maxLength` | String or array length bounds |
-| `@secure()` | Marks a string or object secret - redacted from logs, history, and outputs |
+| `@secure()` | Marks a string or object as secret: its value is not saved in the deployment history. Also valid on outputs (Bicep 0.35.1+) |
 | `@metadata({...})` | Arbitrary extra metadata |
 
-> **Rule:** Mark every password, key, connection string, or token `@secure()`. A `@secure()` value is never written to deployment history or `what-if` output. Plain string params are visible in the portal deployment record.
+> **Rule:** Mark every password, key, connection string and token `@secure()`. A plain param or output is written to the deployment history and shows in the portal. A secure param can still leak through a plain `output`, a string built from the secret, a non-secure resource property or `--debug`.
 
 ### `.bicepparam` files - typed parameter files ✅ Preferred (Bicep 0.18+)
 
-`.bicepparam` replaces JSON parameter files. It is itself Bicep, so it gets type checking, IntelliSense, expressions, and Key Vault references.
+`.bicepparam` replaces JSON parameter files. It is Bicep, so you get type checking, IntelliSense, expressions and Key Vault references.
 
 ```bicep
 // prod.bicepparam
@@ -161,16 +161,9 @@ param adminPassword = az.getSecret(
 )
 ```
 
-Deploy with a `.bicepparam` file:
+Pass it to the deployment with `--parameters prod.bicepparam` (see [Deployment Commands](#deployment-commands)).
 
-```bash
-az deployment group create \
-  --resource-group rg-app-prd \
-  --template-file main.bicep \
-  --parameters prod.bicepparam
-```
-
-### Reading environment variables into params (Bicep 0.28+)
+### Reading environment variables into params (Bicep 0.18+)
 
 ```bicep
 // env.bicepparam
@@ -184,7 +177,7 @@ param clientId = readEnvironmentVariable('ARM_CLIENT_ID')
 
 ## Variables & Expressions
 
-Variables are computed at compile time (or from parameter inputs) and cannot be `@secure()`.
+Azure Resource Manager evaluates variables when the deployment starts, or during it if they read a runtime property of a resource. They cannot be `@secure()`.
 
 ```bicep
 var location = resourceGroup().location
@@ -207,7 +200,7 @@ var subnetNames = [ 'app', 'data', 'mgmt' ]
 ```bicep
 // Deterministic unique strings (seeded - same inputs give same output)
 uniqueString(resourceGroup().id)            // stable per RG
-guid(subscription().subscriptionId, env)    // deterministic GUID (role assignment names)
+guid(sa.id, principalId, roleDefinitionId)  // deterministic GUID (role assignment: scope, principal, role)
 newGuid()                                    // non-deterministic - only in param defaults
 
 // Scope / context
@@ -234,11 +227,13 @@ split(s, '/') / join(arr, ',')
 padLeft(string(i), 2, '0')   // "01", "02"
 format('{0}-{1:00}', prefix, i)
 
-// Safe access (Bicep 0.21+) - returns null instead of erroring
+// Safe access (Bicep 0.15+) - returns null instead of erroring
 obj.?optionalProperty ?? 'fallback'
 ```
 
-> **Rule:** Use `uniqueString()` for globally-unique resource names (storage, key vault) so redeploys are idempotent. Use `guid()` for deterministic role-assignment names so re-running the deployment does not create duplicate assignments.
+> **Rule:** Use `uniqueString()` for names that must be globally unique (storage, key vault), so a redeploy gets the same name.
+>
+> Name a role assignment with `guid()` over its scope, principal ID and role definition ID. A re-run then updates the same assignment, and no two assignments share a name. Bicep 0.48+ also has `getRoleAssignmentName()` for new assignments. Do not switch existing ones to it: the name can change and the deployment fails with `RoleAssignmentExists`.
 
 ---
 
@@ -247,7 +242,7 @@ obj.?optionalProperty ?? 'fallback'
 ### Declaration and child resources
 
 ```bicep
-resource vnet 'Microsoft.Network/virtualNetworks@2023-11-01' = {
+resource vnet 'Microsoft.Network/virtualNetworks@2025-07-01' = {
   name: 'vnet-${prefix}'
   location: location
   tags: commonTags
@@ -256,7 +251,7 @@ resource vnet 'Microsoft.Network/virtualNetworks@2023-11-01' = {
   }
 
   // Nested child resource - parent inferred, no dependsOn needed
-  resource appSubnet 'subnets@2023-11-01' = {
+  resource appSubnet 'subnets@2025-07-01' = {
     name: 'snet-app'
     properties: { addressPrefix: '10.0.1.0/24' }
   }
@@ -266,13 +261,14 @@ resource vnet 'Microsoft.Network/virtualNetworks@2023-11-01' = {
 output appSubnetId string = vnet::appSubnet.id
 ```
 
-Child resources can also be declared at the top level with the `parent` property - preferred when the parent is large or the children are looped:
+You can also declare a child at the top level with the `parent` property. Do that when the parent is large or the children are looped:
 
 ```bicep
-resource dataSubnet 'Microsoft.Network/virtualNetworks/subnets@2023-11-01' = {
+resource dataSubnet 'Microsoft.Network/virtualNetworks/subnets@2025-07-01' = {
   parent: vnet
   name: 'snet-data'
   properties: { addressPrefix: '10.0.2.0/24' }
+  dependsOn: [ vnet::appSubnet ]   // one subnet write at a time per VNet
 }
 ```
 
@@ -280,7 +276,7 @@ resource dataSubnet 'Microsoft.Network/virtualNetworks/subnets@2023-11-01' = {
 
 ```bicep
 // Read an existing resource without managing or modifying it
-resource kv 'Microsoft.KeyVault/vaults@2023-07-01' existing = {
+resource kv 'Microsoft.KeyVault/vaults@2025-05-01' existing = {
   name: 'kv-shared-prd-001'
   scope: resourceGroup('rg-shared-prd')   // optional cross-RG scope
 }
@@ -291,7 +287,7 @@ output vaultUri string = kv.properties.vaultUri
 
 ### Dependencies
 
-Bicep infers `dependsOn` automatically from symbolic references (`sa.id`, `vnet::appSubnet.id`). Only declare it explicitly when there is a hidden ordering requirement with no reference between the resources.
+Bicep infers `dependsOn` from symbolic references (`sa.id`, `vnet::appSubnet.id`). Only write it yourself when one resource has to wait for another it does not reference.
 
 ```bicep
 resource roleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
@@ -300,7 +296,7 @@ resource roleAssignment 'Microsoft.Authorization/roleAssignments@2022-04-01' = {
 }
 ```
 
-> **Rule:** Do not add `dependsOn` for resources you already reference by symbolic name. Redundant `dependsOn` entries are a lint warning and obscure the real graph.
+> **Rule:** Do not add `dependsOn` for a resource you already reference by symbolic name. It is a lint warning and it hides the real graph.
 
 ---
 
@@ -314,7 +310,9 @@ param subnets array = [
   { name: 'data', prefix: '10.0.2.0/24' }
 ]
 
-resource snet 'Microsoft.Network/virtualNetworks/subnets@2023-11-01' = [
+// One at a time: parallel subnet writes can fail with AnotherOperationInProgress
+@batchSize(1)
+resource snet 'Microsoft.Network/virtualNetworks/subnets@2025-07-01' = [
   for subnet in subnets: {
     parent: vnet
     name: subnet.name
@@ -326,7 +324,7 @@ resource snet 'Microsoft.Network/virtualNetworks/subnets@2023-11-01' = [
 ### Loop with index
 
 ```bicep
-resource nic 'Microsoft.Network/networkInterfaces@2023-11-01' = [
+resource nic 'Microsoft.Network/networkInterfaces@2025-07-01' = [
   for i in range(0, instanceCount): {
     name: 'nic-${prefix}-${padLeft(string(i + 1), 2, '0')}'   // nic-app-01, nic-app-02
     location: location
@@ -343,7 +341,8 @@ param subnetMap object = {
   data: { prefix: '10.0.2.0/24' }
 }
 
-resource snet 'Microsoft.Network/virtualNetworks/subnets@2023-11-01' = [
+@batchSize(1)   // one subnet write at a time per VNet
+resource snet 'Microsoft.Network/virtualNetworks/subnets@2025-07-01' = [
   for item in items(subnetMap): {
     parent: vnet
     name: item.key
@@ -368,7 +367,7 @@ output allNicIds array = [ for i in range(0, instanceCount): nic[i].id ]
 @description('Deploy a bastion host only in production.')
 param deployBastion bool = false
 
-resource bastion 'Microsoft.Network/bastionHosts@2023-11-01' = if (deployBastion) {
+resource bastion 'Microsoft.Network/bastionHosts@2025-07-01' = if (deployBastion) {
   name: 'bas-${prefix}'
   location: location
   // ...
@@ -378,7 +377,7 @@ resource bastion 'Microsoft.Network/bastionHosts@2023-11-01' = if (deployBastion
 ### Ternary for conditional property values
 
 ```bicep
-resource sa 'Microsoft.Storage/storageAccounts@2023-05-01' = {
+resource sa 'Microsoft.Storage/storageAccounts@2026-04-01' = {
   name: saName
   location: location
   sku: { name: env == 'prd' ? 'Standard_GRS' : 'Standard_LRS' }
@@ -391,19 +390,19 @@ resource sa 'Microsoft.Storage/storageAccounts@2023-05-01' = {
 }
 ```
 
-> **Rule:** Combine `if` with a loop by guarding the loop body: `[for x in items: if(x.enabled) { ... }]`. A conditional looped resource must still be referenced safely - guard downstream references with the same condition.
+> **Rule:** To combine `if` with a loop, put the condition in the loop body: `[for x in items: if(x.enabled) { ... }]`. Guard anything that references the result with the same condition.
 
 ---
 
 ## Modules
 
-Modules are reusable Bicep files invoked with the `module` keyword. Each module deploys at its own scope and returns outputs.
+A module is a Bicep file you call from another one with the `module` keyword. Each module deploys at its own scope and returns outputs.
 
 ### Local module
 
 ```bicep
 module networking './modules/networking.bicep' = {
-  name: 'networking-deploy'   // nested deployment name (optional - Bicep generates one if omitted)
+  name: 'networking-deploy'   // nested deployment name (optional from Bicep 0.34, which generates one if omitted)
   params: {
     location: location
     vnetCidr: '10.0.0.0/16'
@@ -413,7 +412,7 @@ module networking './modules/networking.bicep' = {
 }
 
 // Consume a module output
-resource pe 'Microsoft.Network/privateEndpoints@2023-11-01' = {
+resource pe 'Microsoft.Network/privateEndpoints@2025-07-01' = {
   // ...
   properties: {
     subnet: { id: networking.outputs.privateEndpointSubnetId }
@@ -424,7 +423,7 @@ resource pe 'Microsoft.Network/privateEndpoints@2023-11-01' = {
 ### Module at a different scope
 
 ```bicep
-// Deploy a module into a different resource group (parent must target subscription)
+// Deploy modules at other scopes (the deploying identity needs rights at each one)
 module spokeRg './modules/resource-group.bicep' = {
   name: 'spoke-rg'
   scope: subscription()
@@ -453,13 +452,13 @@ module envStack './modules/env.bicep' = [
 ]
 ```
 
-> **Rule:** The module `name` is the Azure deployment name at the target scope and must be unique. It is optional in current Bicep (a unique name is generated when you leave it out), but if you set it, suffix it with the loop variable in loops (`'env-${envName}'`) or Azure will collide concurrent deployments.
+> **Rule:** The module `name` is the Azure deployment name at the target scope and must be unique. If you set it in a loop, add the loop variable (`'env-${envName}'`) or concurrent deployments collide.
 
 ---
 
 ## Private Bicep Registry (Azure Container Registry)
 
-Bicep modules can be published to and consumed from a private **OCI registry** - in Azure that is an **Azure Container Registry (ACR)**. This is the production pattern for sharing versioned, governed modules across teams instead of copying `.bicep` files around or relying on a public registry.
+Publish shared modules to a private OCI registry, which in Azure is an **Azure Container Registry (ACR)**. Each team then pins a version, and nobody copies `.bicep` files around.
 
 ### One-time ACR setup
 
@@ -470,7 +469,8 @@ az acr create \
   --name acrlibredevops \
   --sku Basic
 
-# The publishing identity needs AcrPush; consumers need AcrPull
+# The publishing identity needs AcrPush; consumers need AcrPull. A registry in rbac-abac mode ignores
+# both: use "Container Registry Repository Writer" and "Container Registry Repository Reader"
 az role assignment create \
   --assignee <publisher-object-id> \
   --role AcrPush \
@@ -485,12 +485,12 @@ az bicep publish \
   --file ./modules/key-vault/main.bicep \
   --target br:acrlibredevops.azurecr.io/bicep/modules/key-vault:1.2.0
 
-# Optional: attach a docs link and embed the source for decompile/debug (--with-source, Bicep 0.23+).
+# Optional: attach a docs link and embed the source, so F12 in VS Code opens it (--with-source, Bicep 0.27+).
 # --force overwrites an existing tag (avoid for released versions)
 az bicep publish \
   --file ./modules/key-vault/main.bicep \
   --target br:acrlibredevops.azurecr.io/bicep/modules/key-vault:1.2.0 \
-  --documentation-uri https://github.com/libre-devops/bicep-modules \
+  --documentation-uri https://github.com/<your-org>/bicep-modules \
   --with-source
 ```
 
@@ -512,7 +512,7 @@ module kv 'br:acrlibredevops.azurecr.io/bicep/modules/key-vault:1.2.0' = {
 
 ### Registry aliases in `bicepconfig.json` ✅ Recommended
 
-Hard-coding the registry FQDN everywhere is brittle. Define an alias once in `bicepconfig.json` at the repo root and reference modules with the short `br/<alias>:` form.
+Define an alias in `bicepconfig.json` at the repo root and the registry name and path live in one place.
 
 ```json
 {
@@ -527,7 +527,7 @@ Hard-coding the registry FQDN everywhere is brittle. Define an alias once in `bi
 }
 ```
 
-Now modules resolve through the alias - the registry and path live in one place:
+Modules then use the short `br/<alias>:` form:
 
 ```bicep
 module kv 'br/LibreDevOps:key-vault:1.2.0' = {
@@ -550,15 +550,17 @@ az login
 az acr login --name acrlibredevops   # only needed for docker-style ops, not module pull
 ```
 
-> **Rule:** Treat published module tags as immutable. Publish `1.2.0`, `1.2.1`, ... and pin consumers to an exact version. Use `--force` only to fix a broken publish before anyone consumes it. The public Microsoft registry equivalent is `br/public:avm/res/...` (Azure Verified Modules) - the same mechanism, hosted by Microsoft.
+> **Rule:** Treat published module tags as immutable. Publish `1.2.0`, then `1.2.1`, and pin consumers to an exact version. Publishing `1.2.0` again with `--force` silently changes the deployment of everyone pinned to it, so only do it to fix a broken publish before anyone uses it.
 
-> **See also:** [Terraform - Modules](/docs/cheatsheets/terraform) for the registry-module equivalent in HCL, and [Azure - Auth & Context](/docs/cheatsheets/azure-cheatsheet) for ACR role assignment and `az acr` commands.
+The public Microsoft registry works the same way: `br/public:avm/res/...` (Azure Verified Modules).
+
+> **See also:** [Terraform - Modules](/docs/cheatsheets/terraform) for registry modules in HCL, and [Azure - Auth & Context](/docs/cheatsheets/azure-cheatsheet) for ACR role assignment and `az acr` commands.
 
 ---
 
 ## Deployment Scopes
 
-Every Bicep file declares a `targetScope`. The default is `resourceGroup`.
+`targetScope` sets where the file deploys. Leave it out and you get `resourceGroup`.
 
 ```bicep
 targetScope = 'resourceGroup'    // default - deploys into one RG
@@ -575,7 +577,7 @@ targetScope = 'subscription'
 param location string = 'uksouth'
 param env string
 
-resource rg 'Microsoft.Resources/resourceGroups@2024-03-01' = {
+resource rg 'Microsoft.Resources/resourceGroups@2025-04-01' = {
   name: 'rg-app-${env}'
   location: location
 }
@@ -598,7 +600,7 @@ scope: managementGroup('mg-platform')                  // a management group
 scope: tenant()                                         // tenant root
 ```
 
-> **Rule:** Match the deploy command to the `targetScope`. A `targetScope = 'subscription'` file deploys with `az deployment sub create` (not `group`). Mismatched scope is the most common first-deploy error.
+> **Rule:** Match the deploy command to the `targetScope`. A `targetScope = 'subscription'` file needs `az deployment sub create`. If they do not match, the Azure CLI stops with `The target scope ... does not match the deployment scope`.
 
 ---
 
@@ -606,7 +608,7 @@ scope: tenant()                                         // tenant root
 
 ### User-defined types ✅ (Bicep 0.21+)
 
-Define reusable, strongly-typed parameter shapes instead of loose `object`.
+A loose `object` param accepts anything and fails at deploy time. Give it a `type` and the error shows in the editor, at compile time.
 
 ```bicep
 @description('Subnet definition.')
@@ -659,10 +661,12 @@ var kvName = buildName('kv', 'shared', env)   // "kv-shared-prd"
 
 ### Reference a secret at deploy time without exposing it
 
-The `getSecret()` function on an `existing` Key Vault passes the secret straight to a `@secure()` module parameter. The value never appears in templates, outputs, logs, or deployment history.
+`getSecret()` on an `existing` Key Vault passes the secret straight to a `@secure()` module parameter. The compiled template holds only a Key Vault reference, and the value is not saved in the deployment history.
+
+The vault must have `enabledForTemplateDeployment: true`, and the deploying identity needs `Microsoft.KeyVault/vaults/deploy/action` on it (Owner and Contributor include it, Key Vault Secrets User does not). The same goes for `az.getSecret()` in a `.bicepparam` file (example under [Parameters](#parameters)).
 
 ```bicep
-resource kv 'Microsoft.KeyVault/vaults@2023-07-01' existing = {
+resource kv 'Microsoft.KeyVault/vaults@2025-05-01' existing = {
   name: 'kv-shared-prd-001'
   scope: resourceGroup('rg-shared-prd')
 }
@@ -684,22 +688,9 @@ The receiving module parameter must be `@secure()`:
 param adminPassword string
 ```
 
-### In `.bicepparam` files
+> **Rule:** Never put a secret in a plain `output`, `param` or `var`. The safe paths are `@secure()` params, `kv.getSecret()` into a module and `az.getSecret()` in `.bicepparam`. If a module has to return a secret, mark the output `@secure()` too (Bicep 0.35.1+, string or object only).
 
-```bicep
-using './main.bicep'
-
-param adminPassword = az.getSecret(
-  '00000000-0000-0000-0000-000000000000',   // vault subscription ID - subscription() isn't available here
-  'rg-shared-prd',
-  'kv-shared-prd-001',
-  'sql-admin-password'
-)
-```
-
-> **Rule:** Never output a secret. Never store a secret in a plain `param` or `var`. The only sanctioned paths are `@secure()` params, `kv.getSecret()` passthrough, and `az.getSecret()` in `.bicepparam`. Anything `@secure()` is stripped from the deployment record.
-
-> **See also:** [Terraform - Ephemeral Values & Write-Only Arguments](/docs/cheatsheets/terraform) for the equivalent "secret never lands in state" pattern in HCL.
+> **See also:** [Terraform - Ephemeral Values & Write-Only Arguments](/docs/cheatsheets/terraform) for keeping secrets out of state in HCL.
 
 ---
 
@@ -751,7 +742,9 @@ az deployment group create \
   --confirm-with-what-if
 ```
 
-`what-if` change types: `Create`, `Delete`, `Modify`, `Deploy`, `NoChange`, `Ignore`. Note that some provider behaviours produce noisy `Modify` lines (properties the API normalises) - treat it as a strong signal, not gospel.
+`what-if` change types for a resource: `Create`, `Modify`, `Deploy`, `NoChange`, `Ignore`, `Unsupported` and `Delete`. `Delete` only appears with `--mode Complete`: in a normal deployment, a resource you removed from the template shows as `Ignore` and stays in Azure. `Unsupported` means what-if could not evaluate it.
+
+Some `Modify` lines are noise: the API normalises a property and what-if reports it as a change. Check the property before you act on it.
 
 ### PowerShell equivalents
 
@@ -768,11 +761,14 @@ New-AzResourceGroupDeployment `
 
 ## Deployment Stacks
 
-A **deployment stack** manages a set of resources as one lifecycle unit. The stack tracks every resource it deploys, so removing a resource from the template can **delete** it (true reconciliation - closer to Terraform's behaviour than a plain deployment, which never deletes).
+A **deployment stack** manages a set of resources as one unit. It tracks everything it deploys, so when you take a resource out of the template the stack can delete it, much as Terraform would. Stacks need Azure CLI 2.61+ and reached GA in 2024.
+
+A plain `az deployment` leaves a resource you stopped declaring in place, unless it runs with `--mode Complete`. That mode deletes what is in the resource group but not in the template. It is being phased out in favour of stacks, so do not use it.
 
 ```bash
-# Preview first (recent Azure CLI): stack what-if stores a result resource showing what
+# Preview first (Azure CLI 2.89+): stack what-if stores a result resource showing what
 # would be created, changed, detached or deleted. The stack does not need to exist yet.
+# --retention-interval is how long the result is kept, from 1 to 30 days.
 az stack-whatif group create \
   --name whatif-app-prd \
   --resource-group rg-app-prd \
@@ -781,7 +777,7 @@ az stack-whatif group create \
   --parameters prod.bicepparam \
   --action-on-unmanage deleteResources \
   --deny-settings-mode denyDelete \
-  --retention-interval PT3H
+  --retention-interval P1D
 
 # Create or update a stack at resource-group scope.
 #   --action-on-unmanage deleteResources : delete resources removed from the template
@@ -818,7 +814,11 @@ az stack group delete \
 | `denyWriteAndDelete` | Block writes and deletes outside the stack |
 | `none` | No protection |
 
-> **Rule:** Use deployment stacks (not plain `az deployment`) when you want reconciliation and drift protection. Plain deployments are additive - they never remove a resource you stopped declaring. Stacks `detach` vs `delete` is the single most important flag to get right; start with `detachAll` until you trust the blast radius, and run stack what-if before any change that could delete. Deployment stacks are also Microsoft's recommended replacement for Azure Blueprints, which retires on 31 January 2027.
+Any mode other than `none` needs Owner or Azure Deployment Stack Owner: Contributor cannot manage deny settings. A stack at resource-group scope does not protect the resource group itself, so deleting the group deletes the stack and the resources it manages. To protect the group, use `az stack sub create` and declare the resource group in the template.
+
+> **Rule:** Use a stack when you want reconciliation and drift protection. `--action-on-unmanage` is the flag to get right: start with `detachAll` until you trust the blast radius, and run stack what-if before any change that could delete.
+
+Stacks are also the recommended replacement for Azure Blueprints, which retires on 31 January 2027.
 
 ---
 
@@ -828,6 +828,10 @@ az stack group delete \
 
 ```yaml
 # .github/workflows/bicep.yml
+on:
+  push:
+    branches: [ main ]
+
 permissions:
   id-token: write       # required for OIDC
   contents: read
@@ -873,6 +877,7 @@ steps:
       scriptType: bash
       scriptLocation: inlineScript
       inlineScript: |
+        set -euo pipefail   # stop before the deploy if lint or what-if fails
         az bicep lint --file main.bicep
         az deployment group what-if \
           --resource-group rg-app-prd \
@@ -884,13 +889,13 @@ steps:
           --parameters prod.bicepparam
 ```
 
-> **See also:** [GitHub Actions](/docs/cheatsheets/github-actions-cheatsheet) and [Azure DevOps](/docs/cheatsheets/azure-devops-cheatsheet) for OIDC / Workload Identity Federation setup detail.
+> **See also:** [GitHub Actions](/docs/cheatsheets/github-actions-cheatsheet) and [Azure DevOps](/docs/cheatsheets/azure-devops-cheatsheet) for setting up OIDC and Workload Identity Federation.
 
 ---
 
 ## Linting & Governance
 
-Configure the linter and module aliases in `bicepconfig.json` at the repo root. Bicep walks up the directory tree to find it.
+Configure the linter and module aliases in `bicepconfig.json` at the repo root. Bicep looks up the directory tree until it finds one.
 
 ```json
 {
@@ -918,9 +923,11 @@ Configure the linter and module aliases in `bicepconfig.json` at the repo root. 
 }
 ```
 
+To keep the results as SARIF, use the standalone `bicep` CLI. When lint finds an error, `az bicep lint` puts the SARIF in its error message and the redirected file is empty.
+
 ```bash
-# Fail CI on any lint error
-az bicep lint --file main.bicep --diagnostics-format sarif > bicep.sarif
+# Fail CI on any lint error and save the SARIF log
+bicep lint main.bicep --diagnostics-format sarif > bicep.sarif
 ```
 
 ---
@@ -931,30 +938,17 @@ az bicep lint --file main.bicep --diagnostics-format sarif > bicep.sarif
 |---|---|---|---|
 | Syntax | Concise DSL | Verbose JSON | HCL |
 | State file | None (uses Azure as source of truth) | None | Explicit `.tfstate` |
-| Drift / delete on remove | Only via deployment stacks | No | Yes (core behaviour) |
+| Drift / delete on remove | Via deployment stacks | Via deployment stacks | Yes (core behaviour) |
 | Multi-cloud | Azure only | Azure only | Any provider |
 | Preview changes | `what-if` | `what-if` | `plan` |
 | Module registry | ACR (OCI) / public AVM | Template specs | Registry / OCI |
 | Secret handling | `@secure()`, `getSecret()` | `securestring` | ephemeral / write-only args |
 
-Bicep is the right default for Azure-only estates that want zero state-file maintenance; Terraform wins for multi-cloud, explicit-state reconciliation, and a larger ecosystem. Many teams run both.
+Bicep manages Azure Resource Manager resources (`Microsoft.*`) and, through the Microsoft Graph Bicep extension, Entra ID. The Graph extension has two gaps: `what-if` does not preview Graph resources, and deployment stacks do not support them. Terraform covers the same ground, with `azurerm` and `azapi` for ARM and `azuread` and `msgraph` for Entra and Microsoft Graph. Many teams run both.
 
-> **Rule:** Bicep handles Azure Resource Manager resources (`Microsoft.*`) and, via the Microsoft Graph Bicep extension, Entra ID. Terraform can manage all of the same ground - ARM through `azurerm` and `azapi`, and Entra/Microsoft Graph through the dedicated `msgraph` provider, `azapi`, and `azurerm` (with `azuread` still available for directory objects) - so this is not a capability Bicep has uniquely. The deciding factor is extensibility, not whether the target is Azure. **If a deployment will only ever manage Azure and Entra resources, Bicep is a fine choice.** The moment there is any chance of needing resources beyond that boundary - GitHub (repos, teams, branch protection), GitLab (projects, runners, variables), Databricks (workspaces, clusters, jobs), Cloudflare, Datadog, or anything multi-cloud - **Terraform is the preferred tool at Libre DevOps**, because Bicep's provider model cannot grow to cover those third-party systems. For in-guest and OS-level configuration (installing packages, templating config, running services), use **Ansible** rather than `deploymentScripts` hacks. Note that Terraform has a first-class [Ansible provider](/docs/cheatsheets/terraform) (inventory plus playbook execution via Terraform actions), so a Terraform estate wires Ansible in natively - the shell-out workaround is a Bicep-only compromise that Terraform does not need. The clean split: Bicep only when the scope is permanently limited to Azure/Entra, Terraform whenever future extensibility (non-Azure or multi-cloud providers) is on the table, Ansible for configuration management inside the machines.
+**If a deployment will only ever manage Azure and Entra resources, Bicep is a fine choice**, and there is no state file to look after. If there is any chance it will also need GitHub (repos, teams, branch protection), GitLab (projects, runners, variables), Databricks (workspaces, clusters, jobs), Cloudflare, Datadog, another cloud or anything else outside Azure and Entra, **Terraform is the preferred tool at Libre DevOps**. Bicep has no supported extension for those third-party systems (`localDeploy`, which can run a GitHub extension, is still experimental). Calling a CLI from `deploymentScripts` to fake it is fragile, and you cannot audit it.
 
----
-
-## Anti-patterns
-
-- 🚨 **Secrets in plain parameters or outputs** - any non-`@secure()` param value is written to the deployment history and visible in the portal. Outputs are never redacted even if sourced from a secure value. Use `@secure()` params and `getSecret()`; never `output adminPassword`.
-- ⚠️ **Floating API versions or always-latest** - pin `@2023-05-01` explicitly. Letting versions drift means a resource schema can change under you between deploys.
-- ⚠️ **Committing generated ARM JSON** - deploy `.bicep` directly. Generated `main.json` rots out of sync and doubles review noise.
-- 🚨 **Mutable module tags in the private registry** - re-publishing `1.2.0` with `--force` after consumers pin to it silently changes their deployment. Publish a new version instead.
-- ⚠️ **Redundant `dependsOn`** - if you reference `sa.id`, the dependency already exists. Manual `dependsOn` on referenced resources is a lint warning and hides the real graph.
-- ⚠️ **`object` everywhere instead of user-defined types** - loose `object` params accept anything and fail at deploy time. Define `type` shapes so errors surface at compile time in the editor.
-- 🚨 **Plain deployments when you need reconciliation** - `az deployment group create` never deletes a resource you stopped declaring, so orphans accumulate. Use a deployment stack with `--action-on-unmanage` for true lifecycle management.
-- 🔬 **Deploying without `what-if`** - always run `az deployment group what-if` (or `--confirm-with-what-if`) first. It is the closest Bicep equivalent to `terraform plan`.
-- ⚠️ **Hard-coding the ACR FQDN in every module reference** - define a `moduleAliases` entry in `bicepconfig.json` and use `br/<alias>:` so the registry lives in one place.
-- 🚨 **Choosing Bicep when the scope might grow beyond Azure** - Bicep manages ARM (`Microsoft.*`) and, via the Microsoft Graph extension, Entra ID, but it cannot grow to GitHub, GitLab, Databricks, Cloudflare, or any other third-party provider, and `deploymentScripts` shelling out to a CLI to fake it is fragile and unauditable. Terraform covers the same Azure and Entra/Microsoft Graph ground (`azurerm` and `azapi` for ARM; the `msgraph` provider, `azapi`, and `azurerm` for Graph, plus `azuread`) and extends to those providers, so pick Bicep only when the scope is permanently Azure/Entra. Use Terraform whenever future extensibility is in play (the preferred tool at Libre DevOps), and Ansible for in-guest OS configuration - Terraform even has a native Ansible provider, so the shell-out hack is a Bicep-only limitation.
+For anything inside the machine (installing packages, templating config, running services), use **Ansible**, never `deploymentScripts`. Terraform has an [Ansible provider](/docs/cheatsheets/terraform) that holds the inventory and runs playbooks through Terraform actions. With Bicep you are left shelling out.
 
 ---
 

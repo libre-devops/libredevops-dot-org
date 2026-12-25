@@ -1,17 +1,17 @@
 ---
 title: Terraform Cheatsheet
-description: Advanced Terraform reference for Azure - provider auth, state, lifecycle, expressions, modules, testing, and CI/CD patterns. Assumes Terraform 1.9+ / AzureRM provider 5.x.
+description: Terraform commands and HCL samples for Azure, covering auth, state, modules, secrets, tests and CI/CD on Terraform 1.9+ and AzureRM 5.x.
 ---
 
 # Terraform Cheat Sheet
 
-Advanced Terraform patterns for Azure infrastructure. Covers the language deeply, common Azure-specific idioms, and real operational concerns around state and CI/CD.
+HCL and commands to copy when you run Terraform against Azure. It assumes you already know what a resource, a plan and a state file are.
 
-> **Versions:** Terraform 1.9+ / AzureRM provider 5.x / random 3.6+ / Kubernetes and Helm providers 3.x. Ephemeral values require 1.10+, write-only arguments require 1.11+, Terraform Actions require 1.14+ (destroy-time action events 1.16+). These are called out inline where they apply. Current releases at review time: Terraform 1.17, OpenTofu 1.13, AzureRM 5.16.
+> **Versions:** Terraform 1.9+ / AzureRM provider 5.x / random 3.6+ / Kubernetes and Helm providers 3.x. Ephemeral values require 1.10+, write-only arguments require 1.11+, Terraform Actions require 1.14+ (destroy-time action events 1.16+). Current releases at review time: Terraform 1.17, OpenTofu 1.13, AzureRM 5.16.
 >
 > **Last reviewed:** December 2026
 
-> **Portability:** The examples use Azure (`azurerm`), but the language patterns - `for_each`, dynamic blocks, expressions, lifecycle, state, testing - are provider-agnostic and apply just as well to `aws`, `google`, or any other provider. They also apply unchanged to **OpenTofu** (the open-source fork) and to orchestrators such as **Terragrunt** and **Atmos** - same HCL, same rules. Where a snippet is version-gated, use the equivalent OpenTofu release (ephemeral values and write-only arguments arrived in OpenTofu 1.11). Two exceptions: OpenTofu has no equivalent of Terraform Actions, and `cidrcontains()` exists only in OpenTofu.
+> **Portability:** The examples use `azurerm`, but the language is the same for `aws`, `google` or any other provider, in **OpenTofu** (the open-source fork), and under orchestrators such as **Terragrunt** and **Atmos**. Where a snippet needs a minimum version, use the equivalent OpenTofu release (ephemeral values and write-only arguments arrived in OpenTofu 1.11). The main differences: OpenTofu has no equivalent of Terraform Actions, `cidrcontains()` exists only in OpenTofu, and OpenTofu 1.8+ allows variables in a backend block.
 
 ---
 
@@ -19,7 +19,7 @@ Advanced Terraform patterns for Azure infrastructure. Covers the language deeply
 
 ### AzureRM provider - minimal required block
 
-The `features {}` block is mandatory even if empty. `subscription_id` is required in v4+.
+The `features {}` block is mandatory even if empty. Set `subscription_id` (or `ARM_SUBSCRIPTION_ID`) every time: without it, a run signed in with the Azure CLI uses whichever subscription `az` has selected, and any other sign-in method fails.
 
 ```hcl
 terraform {
@@ -38,13 +38,13 @@ provider "azurerm" {
 }
 ```
 
-> **AzureRM 5.0 (July 2026):** the provider no longer registers Resource Providers by default (`resource_provider_registrations` now defaults to `none`). List the ones you need in `resource_providers_to_register`, or set `resource_provider_registrations = "legacy"` to keep the 4.x behaviour. 5.0 also removed many long-deprecated arguments - the snippets below use the 5.x names. See the [5.0 upgrade guide](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/guides/5.0-upgrade-guide).
+> **AzureRM 5.0 (July 2026):** the provider no longer registers Resource Providers by default (`resource_provider_registrations` now defaults to `none`). List the ones you need in `resource_providers_to_register`, or set `resource_provider_registrations = "legacy"` to keep the 4.x behaviour. 5.0 also removed many long-deprecated arguments. The snippets below use the 5.x names. See the [5.0 upgrade guide](https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/guides/5.0-upgrade-guide).
 
 ### Authentication options
 
 #### OIDC / Workload Identity Federation ✅ Current preferred CI/CD auth pattern (as of 2026)
 
-No secrets stored. Configure a federated credential on the service principal in Entra ID.
+There is no secret to store. Add a federated credential to the app registration in Entra ID, or to a user-assigned managed identity.
 
 ```hcl
 provider "azurerm" {
@@ -64,12 +64,15 @@ export ARM_CLIENT_ID="..."
 export ARM_SUBSCRIPTION_ID="..."
 ```
 
+GitHub Actions also needs `id-token: write` (see the [workflow below](#github-actions---oidc-auth-with-azurerm)). In Azure Pipelines, run Terraform in an `AzureCLI@2` task that uses the service connection, and set `ARM_ADO_PIPELINE_SERVICE_CONNECTION_ID` and `SYSTEM_ACCESSTOKEN: $(System.AccessToken)` in its `env`.
+
 #### Managed Identity ✅ Current preferred auth for self-hosted runners (as of 2026)
 
 ```hcl
 provider "azurerm" {
   subscription_id = var.subscription_id
   use_msi         = true
+  # client_id     = var.client_id  # user-assigned identity only (or ARM_CLIENT_ID)
   features {}
 }
 ```
@@ -83,7 +86,7 @@ export ARM_TENANT_ID="..."
 export ARM_SUBSCRIPTION_ID="..."
 ```
 
-No `client_id`/`client_secret` in HCL - keep secrets out of source control.
+The provider reads these variables, so leave `client_id` and `client_secret` out of the HCL. A secret in HCL ends up in source control.
 
 ### Multi-subscription with provider aliases
 
@@ -107,15 +110,7 @@ resource "azurerm_resource_group" "spoke_rg" {
 }
 ```
 
-Pass the alias into a module:
-```hcl
-module "networking" {
-  source = "./modules/networking"
-  providers = {
-    azurerm = azurerm.spoke
-  }
-}
-```
+To hand an alias to a module, see [Passing a provider alias into a module](#passing-a-provider-alias-into-a-module).
 
 ### Useful `features {}` options
 
@@ -138,7 +133,7 @@ provider "azurerm" {
 }
 ```
 
-> **See also:** [Azure - Auth & Context](/docs/cheatsheets/azure-cheatsheet) for SPN creation and role assignment commands. [AWS - Authentication & Credentials](/docs/cheatsheets/aws-cheatsheet) for named profiles and OIDC setup used with the AWS provider.
+> **See also:** [Azure - Auth & Context](/docs/cheatsheets/azure-cheatsheet) for the commands that create an SPN and assign roles. [AWS - Authentication & Credentials](/docs/cheatsheets/aws-cheatsheet) for named profiles and OIDC with the AWS provider.
 
 ---
 
@@ -158,19 +153,20 @@ terraform {
 }
 ```
 
-Backend values cannot use variables - pass them via `-backend-config` for reuse:
+A Terraform backend block cannot use variables. To reuse one, leave the block empty (`backend "azurerm" {}`) and pass the values at init:
 
 ```bash
 terraform init \
   -backend-config="resource_group_name=rg-tfstate-prod" \
   -backend-config="storage_account_name=sttfstateprod001" \
   -backend-config="container_name=tfstate" \
-  -backend-config="key=myapp/prod/terraform.tfstate"
+  -backend-config="key=myapp/prod/terraform.tfstate" \
+  -backend-config="use_azuread_auth=true"
 ```
 
 ### `override.tf` - swap backend for local dev
 
-Add to `.gitignore`. Terraform merges it over the main config at runtime.
+Terraform merges `override.tf` over the main config. Add it and `*.tfstate*` to `.gitignore`. Run `terraform init -reconfigure` after adding or removing it. Do not use `-migrate-state` here: it copies state between the two backends.
 
 ```hcl
 terraform {
@@ -275,8 +271,8 @@ variable "vm_name" {
 variable "subnet_cidr" {
   type = string
   validation {
-    condition     = can(cidrnetmask(var.subnet_cidr))
-    error_message = "subnet_cidr must be a valid CIDR block."
+    condition     = can(cidrnetmask(var.subnet_cidr)) # IPv4 only: can(cidrhost(var.subnet_cidr, 0)) takes IPv6 too
+    error_message = "subnet_cidr must be a valid IPv4 CIDR block."
   }
 }
 ```
@@ -311,14 +307,32 @@ locals {
     CostCentre  = var.cost_centre
   }
   tags = merge(var.tags, local.mandatory_tags)
+}
+```
 
-  # Region lookup - safe fallback if shorthand not in map
+### Region name lookup
+
+`local.location` in the other examples comes from here. An unknown short code becomes UK South with no error.
+
+```hcl
+variable "loc" {
+  type        = string
+  description = "Shorthand location - e.g. uks, euw."
+  default     = "uks"
+}
+
+locals {
   region_map = {
-    uks = "UK South"
-    ukw = "UK West"
-    eus = "East US"
-    euw = "West Europe"
-    aus = "Australia East"
+    uks  = "UK South"
+    ukw  = "UK West"
+    eus  = "East US"
+    eus2 = "East US 2"
+    wus  = "West US"
+    wus2 = "West US 2"
+    euw  = "West Europe"
+    eun  = "North Europe"
+    seau = "Southeast Asia"
+    aus  = "Australia East"
   }
   location = lookup(local.region_map, var.loc, "UK South")
 }
@@ -376,7 +390,7 @@ data "azurerm_key_vault" "shared" {
   resource_group_name = "rg-shared-prod"
 }
 
-# Read a secret from Key Vault (service principal needs Secret User)
+# Read a secret (needs the Key Vault Secrets User role). It is stored in state: prefer the ephemeral block below
 data "azurerm_key_vault_secret" "db_password" {
   name         = "db-password"
   key_vault_id = data.azurerm_key_vault.shared.id
@@ -389,7 +403,7 @@ data "azurerm_log_analytics_workspace" "law" {
 }
 ```
 
-Use the current client's tenant and object IDs directly:
+`azurerm_client_config` gives you the tenant and object IDs of whoever is running Terraform. This vault uses access policies, which are legacy. For a new vault use RBAC: see [Key Vault](#key-vault---create-configure-rbac-write-secrets).
 
 ```hcl
 resource "azurerm_key_vault" "kv" {
@@ -401,7 +415,7 @@ resource "azurerm_key_vault" "kv" {
     tenant_id = data.azurerm_client_config.current.tenant_id
     object_id = data.azurerm_client_config.current.object_id
     # grant the deploying identity permissions
-    secret_permissions = ["Get", "List", "Set", "Delete"]
+    secret_permissions = ["Get", "List", "Set", "Delete", "Recover", "Purge"] # the provider recovers and purges by default
   }
 }
 ```
@@ -424,7 +438,7 @@ resource "azurerm_availability_set" "avset" {
 }
 ```
 
-`count` produces a list - reference by index: `azurerm_availability_set.avset[0].id`
+`count` makes a list, so refer to each one by its index: `azurerm_availability_set.avset[0].id`
 
 ### `for_each` with a map - preferred for stable keys
 
@@ -477,7 +491,7 @@ resource "azurerm_resource_group" "rgs" {
 
 ### `setproduct` - cross-product deployments
 
-Create every combination of two lists (e.g., deploy a resource in every region × environment pair):
+One resource for every region and environment pair:
 
 ```hcl
 locals {
@@ -501,9 +515,9 @@ resource "azurerm_resource_group" "multi" {
 }
 ```
 
-### Conditional `for_each` with regex filter
+### Conditional `for_each` with an `if` filter
 
-Only create resources where a map value matches a pattern:
+This creates a resource only for the map entries that pass the test. To match a pattern, use `if can(regex("^prod_", k))`:
 
 ```hcl
 locals {
@@ -613,7 +627,7 @@ resource "azurerm_network_security_group" "nsg" {
 
 ### Managed identity - all three types
 
-One resource, three mutually exclusive cases. Only one block emits per run.
+Only one of the three blocks is ever rendered.
 
 ```hcl
 variable "identity_type" {
@@ -755,7 +769,7 @@ locals {
 
 ### `try()` - safe attribute access
 
-Use when a value might be null or a nested attribute might not exist:
+For a value that might be null, or a nested attribute that might not exist:
 
 ```hcl
 locals {
@@ -769,15 +783,7 @@ locals {
 
 ### `can()` - validate that an expression succeeds
 
-```hcl
-variable "cidr" {
-  type = string
-  validation {
-    condition     = can(cidrnetmask(var.cidr))
-    error_message = "Must be a valid CIDR block."
-  }
-}
-```
+Returns `true` if the expression evaluates without an error, `false` if it does not. The [validation examples](#variable-validation) use it with `regex()` and `cidrnetmask()`.
 
 ### `one()` - extract exactly one item or null
 
@@ -793,7 +799,7 @@ locals {
 ```hcl
 locals {
   # merge - later maps win on key conflicts
-  all_tags = merge(var.default_tags, var.extra_tags, { DeployedAt = timestamp() })
+  all_tags = merge(var.default_tags, var.extra_tags, { ManagedBy = "Terraform" })
 
   # concat - join lists
   all_ips = concat(var.office_ips, var.vpn_ips, ["10.0.0.0/8"])
@@ -860,8 +866,8 @@ locals {
   app_subnet     = cidrsubnet(local.vnet_cidr, 8, 1)   # 10.0.1.0/24
   db_subnet      = cidrsubnet(local.vnet_cidr, 8, 2)   # 10.0.2.0/24
 
-  # Get the host count for a CIDR
-  host_count     = pow(2, 32 - parseint(split("/", local.app_subnet)[1], 10)) - 2
+  # Usable addresses in an Azure subnet: Azure reserves 5 (a /24 gives 251)
+  host_count     = pow(2, 32 - parseint(split("/", local.app_subnet)[1], 10)) - 5
 
   # Validate an IP is in a range - Terraform has no cidrcontains() (that is OpenTofu 1.7+),
   # so compare network addresses instead
@@ -902,32 +908,49 @@ resource "azurerm_key_vault" "kv" {
     # Ignore drift on access_policy (managed externally or via separate resource)
     ignore_changes = [access_policy, tags["LastModified"]]
 
+    # Fail any plan that destroys or replaces the vault (no protection once this block is deleted)
+    prevent_destroy = true
+  }
+}
+
+resource "azurerm_container_group" "job" {
+  name = "ci-job-${var.release}" # old and new exist together, so the name has to change
+  # ...
+
+  lifecycle {
     # Create new resource first, then destroy old - avoids downtime on replacement
     create_before_destroy = true
+  }
+}
 
-    # Block accidental deletion (requires explicit remove from state first)
-    prevent_destroy = true
+resource "terraform_data" "setup_version" {
+  input = var.setup_version
+}
 
+resource "azurerm_virtual_machine_extension" "setup" {
+  # ...
+
+  lifecycle {
     # Trigger replacement when a related resource changes
-    replace_triggered_by = [azurerm_resource_group.rg.name]
+    replace_triggered_by = [terraform_data.setup_version]
   }
 }
 ```
 
 ### Explicit dependency
 
-Use only when a dependency isn't expressed through attribute references:
+Only for a dependency that no attribute reference shows:
 
 ```hcl
-resource "azurerm_role_assignment" "deployer" {
+resource "azurerm_key_vault_secret" "db_password" {
   # ...
-  depends_on = [azurerm_key_vault.kv]  # wait for KV before assigning roles
+  depends_on = [azurerm_role_assignment.kv_secrets_officer]  # the write needs the role, but nothing here refers to it
 }
 ```
 
 ### `precondition` and `postcondition` (Terraform 1.2+)
 
-Encode invariants that must hold before or after an apply:
+A failed condition stops the run:
 
 ```hcl
 resource "azurerm_virtual_machine_extension" "ama" {
@@ -936,7 +959,7 @@ resource "azurerm_virtual_machine_extension" "ama" {
   lifecycle {
     precondition {
       condition     = var.vm_sku != "Standard_B1s"
-      error_message = "Azure Monitor Agent is not supported on Standard_B1s - choose a larger SKU."
+      error_message = "Standard_B1s has only 1 GiB of memory - choose a larger size to run the Azure Monitor Agent."
     }
 
     postcondition {
@@ -949,9 +972,7 @@ resource "azurerm_virtual_machine_extension" "ama" {
 
 ### `check` blocks - ambient assertions 🧪 Terraform 1.5+
 
-`check` blocks run on every plan and apply and emit **warnings**, not errors - the operation continues regardless. Use them for compliance drift detection, runtime health assertions, and anything you want visible in CI without being a hard gate.
-
-Each `check` block can contain one optional inline `data` source and any number of `assert` blocks.
+A failed `check` is a **warning** and the run carries on. Use one for anything you want to see in CI without blocking it. Each block takes one optional `data` source and any number of `assert` blocks.
 
 #### Single assertion - blob public access
 
@@ -984,8 +1005,8 @@ check "key_vault_hardening" {
   }
 
   assert {
-    condition     = data.azurerm_key_vault.kv.soft_delete_retention_days >= 90
-    error_message = "Key Vault soft delete retention is ${data.azurerm_key_vault.kv.soft_delete_retention_days} days - must be at least 90."
+    condition     = azurerm_key_vault.kv.soft_delete_retention_days >= 90 # the data source does not export this
+    error_message = "Key Vault soft delete retention is ${azurerm_key_vault.kv.soft_delete_retention_days} days - must be at least 90."
   }
 
   assert {
@@ -1023,7 +1044,7 @@ check "api_health" {
 
 #### Safe assertion using `try()` - attribute may not exist yet
 
-NSG flow logs can no longer be created (since 30 June 2025) and retire on 30 September 2027, so assert on virtual network flow logs instead:
+NSG flow logs can no longer be created (since 30 June 2025) and retire on 30 September 2027, so check for virtual network flow logs:
 
 ```hcl
 check "vnet_flow_logs_enabled" {
@@ -1040,64 +1061,83 @@ check "vnet_flow_logs_enabled" {
 |---|---|---|
 | Failure action | Warning - plan/apply continues | Error - plan/apply aborts |
 | Runs on | Every plan and apply | Before/after a specific resource |
-| Can use data sources | Yes (inline `data` block) | No - only references in current scope |
-| Best for | Compliance drift, health checks, informational guards | Hard invariants that must hold to proceed safely |
+| Can use data sources | Yes, including a `data` block nested inside it | Yes, any in the module, but it cannot nest one |
+| Best for | Compliance drift, health checks | Anything that must be true before the run goes on |
+
+### Stable timestamps for tags (avoids perpetual diff)
+
+`timestamp()` changes on every plan, so a tag that uses it always shows a diff. An `external` data source does not fix this, because data sources are read on every plan too. Use `time_static` from the `hashicorp/time` provider: it records the time once in state and only moves when one of its `triggers` changes.
+
+```hcl
+resource "time_static" "deployed" {
+  # A new timestamp is recorded only when a trigger value changes
+  triggers = {
+    image_version = var.image_version
+  }
+}
+
+locals {
+  tags = merge(var.tags, {
+    ManagedBy   = "Terraform"
+    Environment = var.environment
+    LastUpdated = time_static.deployed.rfc3339
+  })
+}
+```
 
 ---
 
 ## Ephemeral Values & Write-Only Arguments 🧪 Terraform 1.10+ (ephemeral) / 1.11+ (write-only)
 
-Plan and state files persist on disk and in the remote backend - any secret stored there leaks. Terraform 1.10 introduced **ephemeral resources** (values that live only for the duration of one operation), and 1.11 added **write-only arguments** (`*_wo`) on resources so secrets can be sent to the provider without ever being recorded. Key Vault secrets are the canonical example.
+A secret in a plan or state file can be read by anyone who gets hold of the file, on disk or in the remote backend. Terraform 1.10 added **ephemeral resources**, whose values last for one operation. 1.11 added **write-only arguments** (`*_wo`), which send a secret to the provider and never record it.
 
 ### Ephemeral resources - read a secret without persisting it
 
-`ephemeral` blocks behave like `data` blocks but the result is discarded at the end of the operation. The value is never written to state, plan, or any output.
+An `ephemeral` block reads like a `data` block, but the value is never written to state, the plan or a root module output.
 
 ```hcl
 ephemeral "azurerm_key_vault_secret" "admin_password" {
   name         = "vm-admin-password"
   key_vault_id = data.azurerm_key_vault.shared.id
 }
-
-# The value can be referenced anywhere a normal data source can - but only
-# inside arguments that themselves accept ephemeral values (write-only args,
-# provider config, other ephemeral blocks, locals marked ephemeral, etc.)
 ```
 
-Differences vs. `data "azurerm_key_vault_secret"`:
+You can use the value only where Terraform accepts an ephemeral one: write-only arguments, `provider` blocks, other `ephemeral` blocks, `locals`, ephemeral variables and outputs of child modules, and `provisioner` and `connection` blocks.
+
+Compared with `data "azurerm_key_vault_secret"`:
 
 | | `data` source | `ephemeral` source |
 |---|---|---|
 | Stored in state | Yes (encrypted at rest only if backend supports it) | No |
-| Visible in plan output | Yes (as sensitive) | No - shown as `(ephemeral)` |
+| Visible in plan output | Yes (as sensitive) | No - a write-only argument set from it shows `(write-only attribute)` |
 | Refreshes on every plan | Yes | Yes |
 | Usable as resource argument | Anywhere | Only in write-only / ephemeral-accepting fields |
 
 ### Write-only arguments - set a secret without persisting it
 
-Write-only attributes are paired arguments: `<name>_wo` carries the value, `<name>_wo_version` is a user-controlled version number that tells Terraform when to push a new value (since it can't compare the old value - it isn't stored).
+They come in pairs. `<name>_wo` carries the value and `<name>_wo_version` is a number you control. The old value isn't stored, so Terraform has nothing to compare with and goes by the version number.
 
 ```hcl
 resource "azurerm_key_vault_secret" "db_pass" {
   name         = "db-password"
   key_vault_id = azurerm_key_vault.kv.id
 
-  # New write-only pattern - the plaintext never lands in state
-  value_wo         = ephemeral.azurerm_key_vault_secret.bootstrap.value
+  # The plain text never lands in state
+  value_wo         = var.db_password # an ephemeral variable, declared below
   value_wo_version = 1   # bump this integer to force a rewrite
 }
 ```
 
-Bumping `value_wo_version` (e.g. `1` → `2`) is the **only** way Terraform knows the value has changed. Without it, the secret is written exactly once and ignored thereafter - so this also replaces the older `lifecycle { ignore_changes = [value] }` idiom.
+Raising `value_wo_version` (`1` to `2`) is the **only** way Terraform knows the value has changed. Leave it alone and the secret is written once and then ignored, so you no longer need `lifecycle { ignore_changes = [value] }` for that.
 
 ### Ephemeral variables and locals
 
-Variables and outputs (in nested modules) can be marked `ephemeral`. Trying to assign them to a non-ephemeral context will fail validation.
+You can mark variables `ephemeral`, and outputs too in a child module. Using one where Terraform does not accept an ephemeral value fails validation.
 
 ```hcl
 variable "db_password" {
   type      = string
-  ephemeral = true   # callers must pass it via -var or TF_VAR_, never via tfvars committed to git
+  ephemeral = true   # not in the plan file: set TF_VAR_db_password for both plan and apply, never in a committed tfvars file
   sensitive = true
 }
 
@@ -1109,7 +1149,7 @@ locals {
 
 ### End-to-end pattern - bootstrap a database admin password from Key Vault, never persist it
 
-Write-only support is per resource: in AzureRM 5.x it covers `azurerm_key_vault_secret`, the MySQL and PostgreSQL flexible servers, `azurerm_mssql_server` and a few others, but **not** the virtual machine resources (`admin_password` on `azurerm_linux_virtual_machine` is still stored in state). Check the provider docs for a `*_wo` argument before relying on this pattern.
+Write-only support is per resource: in AzureRM 5.x it covers `azurerm_key_vault_secret`, the MySQL and PostgreSQL flexible servers, `azurerm_mssql_server` and a few others, but **not** the virtual machine resources (`admin_password` on `azurerm_linux_virtual_machine` is still stored in state). Check the provider docs for a `*_wo` argument first.
 
 ```hcl
 # 1. Read the bootstrap value ephemerally (not stored in state)
@@ -1137,11 +1177,11 @@ resource "azurerm_postgresql_flexible_server" "pg" {
 #    and updating the secret in Key Vault out-of-band (or via a separate apply).
 ```
 
-After `terraform apply`, `terraform show` will display the server resource but the password field will be absent from state entirely - not redacted, **absent**. The same plan applied against a backend dump or a leaked `.tfstate` will not expose the credential.
+After `terraform apply`, `terraform show` prints `administrator_password_wo = (write-only attribute)`, and the value in the state file is `null`. The password is not in the plan file either.
 
-### Read-only / computed-only attributes - patterns to be aware of
+### Read-only / computed-only attributes
 
-Some attributes are marked read-only by the provider schema: they're populated after creation and cannot be set. Common Azure examples:
+The API fills these in after creation and you cannot set them:
 
 ```hcl
 azurerm_key_vault.kv.vault_uri              # set by API after create
@@ -1149,7 +1189,7 @@ azurerm_linux_virtual_machine.vm.private_ip_address
 azurerm_storage_account.sa.primary_blob_endpoint
 ```
 
-If a value is computed *and* sensitive (connection strings, primary keys), pair it with `sensitive = true` on any output that consumes it, and prefer an ephemeral data source if a downstream resource only needs to read it transiently. To keep Terraform from churning on provider-rewritten values, use `lifecycle.ignore_changes`:
+If a computed value is sensitive (a connection string, a primary key), set `sensitive = true` on any output that uses it. If it is only needed during the run, read it with an `ephemeral` block. When something outside Terraform rewrites a value, use `lifecycle.ignore_changes` to stop Terraform changing it back:
 
 ```hcl
 resource "azurerm_key_vault_secret" "external_managed" {
@@ -1163,13 +1203,15 @@ resource "azurerm_key_vault_secret" "external_managed" {
 }
 ```
 
-When to use which:
+`ignore_changes` only stops Terraform writing the value. Every refresh still reads the current secret from Key Vault into state in plain text. To keep the rotated value out of state, set the placeholder with `value_wo` and `value_wo_version` instead.
+
+Which one to use:
 
 | Goal | Use |
 |---|---|
-| Read a secret only during this run, no state record | `ephemeral` data source |
+| Read a secret only during this run, no state record | `ephemeral` block |
 | Write a secret to a resource without persisting plaintext | `*_wo` + `*_wo_version` |
-| Tolerate provider/external mutation of an existing attribute | `lifecycle.ignore_changes` |
+| Leave an attribute alone when the provider or something else changes it | `lifecycle.ignore_changes` |
 | Hide a value from plan/apply output but keep it in state | `sensitive = true` |
 
 ---
@@ -1178,18 +1220,20 @@ When to use which:
 
 ### Force-unlock a stuck state
 
+Check `Who`, `Operation` and `Created` in the lock error first. If that run is still going, unlocking lets two runs write the same state.
+
 ```bash
-# Bash - extract lock ID from plan output and release
-lock_id=$(terraform plan 2>&1 | grep -oP 'ID:\s+\K[\w-]+')
-terraform force-unlock -force "$lock_id"
+# Bash - show who holds the lock
+terraform plan -no-color 2>&1 | grep -A7 'Lock Info:'
+
+# Asks for confirmation (-force skips it)
+terraform force-unlock "<lock-id>"
 ```
 
 ```powershell
 # PowerShell
-$lockId = (terraform plan 2>&1 |
-  Select-String -Pattern 'ID:\s+([\w-]+)' |
-  ForEach-Object { $_.Matches.Groups[1].Value })
-terraform force-unlock -force $lockId
+terraform plan -no-color 2>&1 | Select-String -Pattern 'Lock Info:' -Context 0, 7
+terraform force-unlock "<lock-id>"
 ```
 
 ### `moved` block - rename resources without destroying them (Terraform 1.1+)
@@ -1216,7 +1260,7 @@ moved {
 
 ### `import` block - bring existing resources under management (Terraform 1.5+)
 
-Preferred over `terraform import` CLI because it's code-reviewable and plan-visible:
+Use this over the `terraform import` command: it goes through code review and shows up in the plan.
 
 ```hcl
 import {
@@ -1230,9 +1274,23 @@ import {
 }
 ```
 
-Generate a starter resource block from an import:
+Generate a starter resource block for an import that has none yet. This works in the root module only (write the block yourself for a `module.` address), and the output file must not exist:
 ```bash
 terraform plan -generate-config-out=generated.tf
+```
+
+### `removed` block - stop managing a resource without destroying it (Terraform 1.7+)
+
+Delete the resource block and add this. Without the `lifecycle` block, Terraform destroys the resource.
+
+```hcl
+removed {
+  from = azurerm_virtual_network.old
+
+  lifecycle {
+    destroy = false
+  }
+}
 ```
 
 ### State surgery - CLI operations
@@ -1244,16 +1302,18 @@ terraform state list
 # Show details of a specific resource
 terraform state show azurerm_virtual_network.hub
 
-# Remove a resource from state (without destroying it)
+# Remove a resource from state without destroying it (delete its block too, or the next plan creates it again)
 terraform state rm azurerm_virtual_network.old
 
 # Move a resource to a new address in state
 terraform state mv azurerm_virtual_network.vnet module.networking.azurerm_virtual_network.vnet
 
-# Pull current state to a local file
+# Pull the current state and keep a backup
 terraform state pull > current.tfstate
+cp current.tfstate backup.tfstate
 
-# Push a modified state file (dangerous - always backup first)
+# Push an edited state file (dangerous). Raise "serial" by 1 in it first, or the push is refused
+# Do not use -force to get round that: it also skips the lineage check
 terraform state push current.tfstate
 ```
 
@@ -1306,20 +1366,22 @@ output "vnet_id" {
 
 ```hcl
 module "key_vault" {
-  source  = "libre-devops/key-vault/azurerm"
-  version = "~> 1.2"
+  source  = "libre-devops/keyvault/azurerm"
+  version = "~> 5.0"
 
-  kv_name             = "kv-${local.prefix}-001"
-  resource_group_name = azurerm_resource_group.rg.name
-  location            = local.location
-  tenant_id           = data.azurerm_client_config.current.tenant_id
-  tags                = local.tags
+  resource_group_id = azurerm_resource_group.rg.id
+  location          = local.location
+  tags              = local.tags
+
+  key_vaults = {
+    "kv-${local.prefix}-001" = {} # defaults: RBAC, purge protection, deny-by-default firewall
+  }
 }
 ```
 
 ### Passing a provider alias into a module
 
-Define which alias the module should use - child modules cannot create aliases themselves.
+A child module inherits the default provider configuration. An aliased one has to be passed in the `providers` map. A child module needs only its `required_providers`. Keep `provider` blocks out of it: a module that has its own cannot be used with `count`, `for_each` or `depends_on`. If a module needs two configurations of one provider, it declares them in `required_providers` with `configuration_aliases = [azurerm.hub, azurerm.spoke]`.
 
 ```hcl
 # Root
@@ -1355,7 +1417,7 @@ output "subnet_ids" {
 
 # Root - consume the map
 resource "azurerm_private_endpoint" "pe" {
-  subnet_id = module.networking.subnet_ids["private-endpoints"]
+  subnet_id = module.networking.subnet_ids["private_endpoints"]
   # ...
 }
 ```
@@ -1422,31 +1484,33 @@ resource "azurerm_key_vault" "kv" {
   rbac_authorization_enabled    = true # use RBAC rather than access policies (required in 5.x)
   purge_protection_enabled      = true
   soft_delete_retention_days    = 90
-  public_network_access_enabled = false
+  public_network_access_enabled = false # private endpoint only: apply from inside the network, or the secret write fails
   tags                          = local.tags
 }
 
 # Grant the deploying identity permissions to write secrets during apply
-resource "azurerm_role_assignment" "kv_admin" {
+resource "azurerm_role_assignment" "kv_secrets_officer" {
   scope                = azurerm_key_vault.kv.id
-  role_definition_name = "Key Vault Administrator"
+  role_definition_name = "Key Vault Secrets Officer"
   principal_id         = data.azurerm_client_config.current.object_id
-  depends_on           = [azurerm_key_vault.kv]
+}
+
+# A new role assignment can take minutes to work (hashicorp/time provider)
+resource "time_sleep" "kv_rbac" {
+  create_duration = "180s"
+  depends_on      = [azurerm_role_assignment.kv_secrets_officer]
 }
 
 resource "azurerm_key_vault_secret" "db_pass" {
-  name         = "db-password"
-  value        = var.db_password
-  key_vault_id = azurerm_key_vault.kv.id
-  depends_on   = [azurerm_role_assignment.kv_admin]
-
-  lifecycle {
-    ignore_changes = [value]  # don't overwrite after initial creation
-  }
+  name             = "db-password"
+  value_wo         = var.db_password # an ephemeral variable, so the secret stays out of state (Terraform 1.11+)
+  value_wo_version = 1               # written once: raise this to write a new value
+  key_vault_id     = azurerm_key_vault.kv.id
+  depends_on       = [time_sleep.kv_rbac]
 }
 ```
 
-### Inject a Key Vault secret into a VM's cloud-init or extension
+### Set a VM admin password from Key Vault
 
 ```hcl
 data "azurerm_key_vault_secret" "admin_password" {
@@ -1460,6 +1524,8 @@ resource "azurerm_linux_virtual_machine" "vm" {
   # ...
 }
 ```
+
+The password ends up in state in plain text twice, from the data source and from the VM. Use `admin_ssh_key` where you can. If the VM needs a secret at run time, give it a managed identity and let it read Key Vault itself.
 
 ### Virtual network with subnets - composable pattern
 
@@ -1479,8 +1545,13 @@ locals {
       service_endpoints = ["Microsoft.Storage", "Microsoft.KeyVault"]
       delegations       = []
     }
-    aks = {
+    aks_nodes = {
       cidr              = cidrsubnet(var.vnet_cidr[0], 4, 1)
+      service_endpoints = []
+      delegations       = [] # AKS nodes cannot use a delegated subnet
+    }
+    aks_api_server = { # only for API Server VNet Integration, /28 or larger
+      cidr              = cidrsubnet(var.vnet_cidr[0], 12, 176)
       service_endpoints = []
       delegations = [{
         name    = "aks-delegation"
@@ -1530,7 +1601,7 @@ resource "azurerm_private_endpoint" "kv_pe" {
   name                = "pe-kv-${local.prefix}"
   resource_group_name = azurerm_resource_group.rg.name
   location            = local.location
-  subnet_id           = azurerm_subnet.subnets["private-endpoints"].id
+  subnet_id           = azurerm_subnet.subnets["private_endpoints"].id
   tags                = local.tags
 
   private_service_connection {
@@ -1583,93 +1654,19 @@ data "http" "runner_ip" {
 }
 
 locals {
-  runner_ip_cidr = "${chomp(data.http.runner_ip.response_body)}/32"
+  runner_ip = chomp(data.http.runner_ip.response_body)
 }
 
 resource "azurerm_storage_account_network_rules" "sa_rules" {
   storage_account_id = azurerm_storage_account.sa.id
   default_action     = "Deny"
-  ip_rules           = [local.runner_ip_cidr]
+  ip_rules           = [local.runner_ip] # no prefix: storage rejects /31 and /32
 }
 ```
+
+IP rules have no effect on requests from the storage account's own Azure region. For a runner there, use a subnet rule or a private endpoint.
 
 > **See also:** [Azure](/docs/cheatsheets/azure-cheatsheet) - Az CLI commands for the resources being managed (Key Vault, AKS, networking). [PowerShell - Azure Resources](/docs/cheatsheets/powershell-cheatsheet) for Terraform pipeline helper functions and resource provider registration.
-
----
-
-## Region Name Lookup
-
-```hcl
-variable "loc" {
-  type        = string
-  description = "Shorthand location - e.g. uks, euw."
-  default     = "uks"
-}
-
-locals {
-  region_map = {
-    uks  = "UK South"
-    ukw  = "UK West"
-    eus  = "East US"
-    eus2 = "East US 2"
-    wus  = "West US"
-    wus2 = "West US 2"
-    euw  = "West Europe"
-    eun  = "North Europe"
-    seau = "Southeast Asia"
-    aus  = "Australia East"
-  }
-  location = lookup(local.region_map, var.loc, "UK South")
-}
-```
-
----
-
-## OS & Environment Detection
-
-### Detect runner OS for cross-platform scripts
-
-`data "external"` executes a process and reads its JSON output. On Linux, `printf` works inline; on Windows, use a `.cmd` shim.
-
-```bat
-:: printf.cmd - place at repo root for Windows runners
-@echo off
-echo {"os": "Windows"}
-```
-
-```hcl
-data "external" "os" {
-  working_dir = path.module
-  program     = ["printf", "{\"os\": \"Linux\"}"]
-}
-
-locals {
-  os       = data.external.os.result.os
-  is_win   = local.os == "Windows"
-  shell    = local.is_win ? "powershell" : "bash"
-}
-```
-
-### Stable timestamps for tags (avoids perpetual diff)
-
-`timestamp()` re-evaluates on every plan, causing an infinite drift loop. An `external` data source does not fix this - data sources are read on every plan too, so the value still changes on each run. Use `time_static` from the `hashicorp/time` provider instead: it records the time once in state and only moves when one of its `triggers` changes.
-
-```hcl
-resource "time_static" "deployed" {
-  # A new timestamp is recorded only when a trigger value changes
-  triggers = {
-    image_version = var.image_version
-  }
-}
-
-locals {
-  tags = merge(var.tags, {
-    ManagedBy   = "Terraform"
-    Environment = var.environment
-    LastUpdated = time_static.deployed.rfc3339
-  })
-}
-```
 
 ---
 
@@ -1683,14 +1680,19 @@ terraform workspace select prod || terraform workspace new prod
 terraform validate
 terraform fmt -recursive -check   # fail if formatting is wrong
 terraform plan -out tfplan.plan
-terraform show -json tfplan.plan > tfplan.json
+terraform show -json tfplan.plan > tfplan.json   # secrets are in plain text: never publish it
 terraform apply tfplan.plan
+rm -f tfplan.plan tfplan.json
 ```
 
 ### GitHub Actions - OIDC auth with AzureRM
 
 ```yaml
 # .github/workflows/terraform.yml
+on:
+  push:
+    branches: [main]
+
 permissions:
   id-token: write
   contents: read
@@ -1698,6 +1700,7 @@ permissions:
 jobs:
   terraform:
     runs-on: ubuntu-latest
+    environment: production   # needs required reviewers and a federated credential for this environment
     env:
       ARM_USE_OIDC:        "true"
       ARM_TENANT_ID:       ${{ secrets.AZURE_TENANT_ID }}
@@ -1706,7 +1709,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: hashicorp/setup-terraform@v4
+      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e   # v4.0.1
         with:
           terraform_version: "~1.17"
 
@@ -1731,11 +1734,13 @@ terraform_run() {
   terraform fmt -recursive -check && \
   terraform plan -out tfplan.plan && \
   terraform show -json tfplan.plan > tfplan.json && \
-  { ! command -v trivy   &>/dev/null || trivy config .; } && \
+  { ! command -v trivy   &>/dev/null || trivy config --exit-code 1 .; } && \
   { ! command -v checkov &>/dev/null || checkov -f tfplan.json; } && \
   echo "✓ All checks passed"
+  local rc=$?
 
   rm -f tfplan.plan tfplan.json
+  return "$rc"
 }
 ```
 
@@ -1755,8 +1760,8 @@ terraform apply \
   -compact-warnings \
   tfplan.plan
 
-# Destroy a single resource (use -target sparingly - it can leave state inconsistent)
-terraform destroy -target=azurerm_virtual_machine.vm
+# Destroy a resource and everything that depends on it (use -target sparingly, and read the plan before you approve)
+terraform destroy -target=azurerm_linux_virtual_machine.vm
 ```
 
 ### `.tfvars` file per environment
@@ -1777,13 +1782,34 @@ tags = {
 terraform plan -var-file="environments/prod.tfvars" -out tfplan.plan
 ```
 
+### Detect runner OS for cross-platform scripts
+
+`data "external"` runs a program and reads the JSON it prints. On Linux `printf` is enough. On Windows, add a `.cmd` file with the same name.
+
+```bat
+:: printf.cmd - place at repo root for Windows runners
+@echo off
+echo {"os": "Windows"}
+```
+
+```hcl
+data "external" "os" {
+  working_dir = path.module
+  program     = ["printf", "{\"os\": \"Linux\"}"]
+}
+
+locals {
+  os       = data.external.os.result.os
+  is_win   = local.os == "Windows"
+  shell    = local.is_win ? "powershell" : "bash"
+}
+```
+
 ---
 
 ## Testing
 
-> 🛠️ Deeper reference - covers the native `.tftest.hcl` framework: unit tests with mock providers, integration tests with real infrastructure, validation tests (`expect_failures`), and per-resource overrides. For quick command lookup, jump to "Commands".
-
-Terraform's native test framework uses `.tftest.hcl` files. Place them in a `tests/` subdirectory or the module root. Each file can contain `run` blocks that either plan or apply the module, then assert on the result.
+Put `.tftest.hcl` files in `tests/` or the module root. Each `run` block plans or applies the module, then asserts on the result.
 
 ```text
 module/
@@ -1798,7 +1824,7 @@ module/
 ### Commands
 
 ```bash
-# Run every test file discovered under the current directory
+# Run the test files in the current directory and in tests/ (subfolders are not searched)
 terraform test
 
 # Run a single file
@@ -1813,7 +1839,7 @@ terraform test -var="environment=test" -var-file="test.tfvars"
 
 ### Unit tests - mock providers, no real infrastructure (Terraform 1.7+)
 
-`mock_provider` intercepts all provider calls and returns synthetic values. No Azure credentials or real resources needed.
+`mock_provider` answers every provider call with made-up values, so you need no Azure credentials.
 
 ```hcl
 # tests/unit.tftest.hcl
@@ -1869,12 +1895,12 @@ run "vnet_cidr_is_within_allowed_range" {
 
 ### Testing that validation rejects bad inputs
 
-Use `expect_failures` to assert that a specific variable's validation rule fires. The run block passes if (and only if) the expected validation error occurs.
+With `expect_failures`, the run passes only if that variable's validation fails.
 
 ```hcl
 # tests/validation.tftest.hcl
 
-mock_provider "azurerm" {}
+mock_provider "azurerm" {} # add mock_data, as above, for any id or tenant_id read from a data source
 
 run "invalid_location_rejected" {
   command = plan
@@ -1909,7 +1935,7 @@ run "valid_inputs_accepted" {
 
 ### Integration tests - real apply against a test environment
 
-Integration tests actually create infrastructure. Use a dedicated test subscription and clean up with `destroy` in CI.
+These create real infrastructure, so use a dedicated test subscription. `terraform test` destroys what it created at the end of each file and keeps its state in memory, so a later `terraform destroy` has nothing to work from. If a teardown fails, the output lists what was left: delete those resources by hand.
 
 ```hcl
 # tests/integration.tftest.hcl
@@ -1948,7 +1974,7 @@ run "deploy_networking" {
   }
 }
 
-run "subnets_are_non_overlapping" {
+run "app_and_db_subnets_have_different_cidrs" {
   command = plan
 
   assert {
@@ -1956,14 +1982,14 @@ run "subnets_are_non_overlapping" {
       azurerm_subnet.subnets["app"].address_prefixes[0] !=
       azurerm_subnet.subnets["db"].address_prefixes[0]
     )
-    error_message = "App and DB subnets share the same CIDR - address ranges overlap."
+    error_message = "App and DB subnets have the same CIDR."
   }
 }
 ```
 
 ### Overriding specific resources or data sources mid-test (Terraform 1.7+)
 
-`override_resource` and `override_data` let you surgically replace individual lookups without mocking the whole provider - useful when most resources are real but one data source is unavailable in the test environment.
+`override_resource` and `override_data` replace one resource or lookup and leave the rest of the provider real. Use them when the test credentials cannot reach one data source.
 
 ```hcl
 # tests/partial_override.tftest.hcl
@@ -2025,7 +2051,7 @@ ldo terraform policy check policies --tests tests
 
 ### Declaring multiple providers
 
-All providers must appear in the `required_providers` block. Terraform initialises each independently.
+List every provider in `required_providers`. Terraform initialises each one separately.
 
 ```hcl
 terraform {
@@ -2053,7 +2079,7 @@ terraform {
 
 ### `random` - unique, stable suffixes for globally-namespaced resources
 
-Storage account names and Key Vault names must be globally unique. Use `random_string` so names stay consistent between plans (the value is stored in state).
+Storage account and Key Vault names must be globally unique. `random_string` is stored in state, so the name stays the same between plans.
 
 ```hcl
 resource "random_string" "suffix" {
@@ -2065,7 +2091,7 @@ resource "random_string" "suffix" {
 }
 
 resource "azurerm_storage_account" "sa" {
-  name                     = "st${local.short}${random_string.suffix.result}"
+  name                     = "st${var.short}${random_string.suffix.result}"
   resource_group_name      = azurerm_resource_group.rg.name
   location                 = local.location
   account_tier             = "Standard"
@@ -2086,7 +2112,7 @@ resource "azurerm_key_vault" "kv" {
 
 ### AKS then Kubernetes/Helm - provider chaining
 
-Spin up the cluster with `azurerm`, then configure workloads with `kubernetes` and `helm` in the same root module. The Kubernetes and Helm providers are initialised using outputs from the cluster resource.
+`azurerm` builds the cluster, then `kubernetes` and `helm` configure it from the same root module. A first run can fail: see [the execution order problem](#provider-chaining-the-execution-order-problem).
 
 ```hcl
 terraform {
@@ -2140,11 +2166,11 @@ provider "helm" {
 
 resource "helm_release" "cert_manager" {
   name             = "cert-manager"
-  repository       = "https://charts.jetstack.io"
+  repository       = "oci://quay.io/jetstack/charts"
   chart            = "cert-manager"
   namespace        = "cert-manager"
   create_namespace = true
-  version          = "v1.21.3"
+  version          = "v1.22.0"
 
   # Helm provider 3.x: set is a list of objects, not repeated set {} blocks
   set = [
@@ -2158,15 +2184,24 @@ resource "helm_release" "cert_manager" {
 }
 ```
 
-> The community `ingress-nginx` controller was retired in March 2026 (no further releases or security fixes). Don't deploy it in new clusters - the Kubernetes project points to Gateway API implementations instead.
+> The community `ingress-nginx` controller was retired in March 2026 (no further releases or security fixes). Don't deploy it in new clusters. The Kubernetes project points to Gateway API implementations.
+
+### Provider chaining: the execution order problem
+
+The Kubernetes and Helm providers above are configured from attributes of the cluster. Those values are unknown until the cluster exists, so planning the providers' resources in the same first run can fail. `-target` on the cluster does work, because Terraform leaves out a provider that nothing targeted needs, but every new environment then takes two applies.
+
+Two ways round it:
+
+- Split it into two root modules. The first creates AKS. The second reads the cluster with `data "azurerm_kubernetes_cluster"` and configures Kubernetes, with no access to the first module's state.
+- Create the cluster first with `-target`, then run again without it so the provider can resolve the real host.
 
 ### Ansible provider - inventory management + playbook execution via actions 🧪 Terraform 1.14+ (Actions)
 
-The `ansible/ansible` provider manages **Ansible inventory state** (registering hosts and groups). Playbook execution is now driven by **Terraform actions** (Terraform 1.14+; the provider ships an `ansible_playbook_run` action from 1.4) - a first-class imperative construct that replaces the old `terraform_data` + `local-exec` shim. Actions are declared at the top level, hooked into resource lifecycles via `action_trigger`, and can also be fired ad-hoc with `terraform apply -invoke`.
+The `ansible/ansible` provider keeps **Ansible inventory** (hosts and groups) in state. From 1.4 it also has an `ansible_playbook_run` action, which runs a playbook. A **Terraform action** (Terraform 1.14+) is a top-level block. An `action_trigger` in a resource's `lifecycle` fires it, or you fire it yourself with `terraform apply -invoke`.
 
 ```hcl
 terraform {
-  required_version = ">= 1.14"
+  required_version = ">= 1.16" # the caller symbol needs 1.16
   required_providers {
     azurerm = { source = "hashicorp/azurerm", version = "~> 5.0" }
     ansible = { source = "ansible/ansible", version = "~> 1.4" } # 1.4+ ships the ansible_playbook_run action
@@ -2252,12 +2287,14 @@ action "ansible_playbook_run" "configure_web" {
       vm_name = caller.name
     }
 
-    ssh_extra_args = "-o StrictHostKeyChecking=no"
+    ssh_extra_args = "-o StrictHostKeyChecking=accept-new" # accepts a new host, refuses a changed key
   }
 }
 ```
 
-`caller` is only available to actions fired by an `action_trigger`. Referencing the triggering resource by name instead still works, but Terraform warns that it can cause graph cycles.
+`caller` needs Terraform 1.16+ and is only available to actions fired by an `action_trigger`. Referencing the triggering resource by name instead also works on 1.14 and 1.15, but from 1.16 Terraform warns that it can cause graph cycles.
+
+The action does not read the `ansible_group` and `ansible_host` resources above: its host comes from `caller` and its variables from `extra_vars`, so `http_port` never reaches the playbook. Those resources feed the inventory plugin in the [`cloud.terraform` collection](https://github.com/ansible-collections/cloud.terraform). To give an action groups and group variables, build them with the `ansible_inventory` data source and pass its `json` to [`inventories`](https://registry.terraform.io/providers/ansible/ansible/latest/docs/actions/playbook_run).
 
 #### Lifecycle events that can trigger an action
 
@@ -2266,16 +2303,14 @@ action "ansible_playbook_run" "configure_web" {
 | `after_create` | Resource was just created |
 | `after_update` | Resource was updated in-place |
 | `before_create` / `before_update` | Run a pre-flight before the provider call |
-| `before_destroy` / `after_destroy` | Resource is about to be / was destroyed (good for drain / deregister) - Terraform 1.16+ |
+| `before_destroy` / `after_destroy` | Resource is about to be / was destroyed (use it to drain or deregister) - Terraform 1.16+ |
 
-Multiple events can be combined into one `action_trigger`, and a resource can have multiple `action_trigger` blocks for different actions/events. An `action_trigger` also accepts `condition` and `on_failure` (`halt` - the default, `continue`, or `taint`).
+One `action_trigger` can list several events, and a resource can have several `action_trigger` blocks. It also accepts `condition` and, from Terraform 1.16, `on_failure` (`halt` - the default, `continue`, or `taint`).
 
 #### Ad-hoc invocation - re-run a playbook without changing infra
 
-Because actions are top-level objects, they can be invoked without an associated resource change:
-
 ```bash
-# Re-run the configure_web playbook against the current inventory
+# Re-run the configure_web playbook against the VM that triggers it (or every VM, if several do)
 terraform apply -invoke=action.ansible_playbook_run.configure_web
 
 # Plan only the action - shows what would happen
@@ -2285,11 +2320,9 @@ terraform plan -invoke=action.ansible_playbook_run.configure_web
 terraform apply -invoke=action.ansible_playbook_run.configure_web -target=azurerm_linux_virtual_machine.vm
 ```
 
-This replaces the old "bump a trigger to force the playbook to re-run" hack.
-
 ### Running a playbook against multiple hosts
 
-When deploying several VMs with `for_each`, one action block is enough: each VM instance fires it, and `caller` resolves to that instance. (Actions also accept `count` and `for_each` when you genuinely need separate action instances.)
+For several VMs with `for_each`, one action block is enough: each VM fires it, and `caller` (1.16+) is that VM. Actions also accept `count` and `for_each` if you need separate ones.
 
 ```hcl
 resource "azurerm_linux_virtual_machine" "vms" {
@@ -2323,7 +2356,7 @@ action "ansible_playbook_run" "configure_vms" {
     private_key_file = pathexpand("~/.ssh/id_rsa")
     extra_vars       = { vm_name = caller.name }
 
-    ssh_extra_args = "-o StrictHostKeyChecking=no"
+    ssh_extra_args = "-o StrictHostKeyChecking=accept-new" # accepts a new host, refuses a changed key
   }
 }
 ```
@@ -2332,17 +2365,17 @@ action "ansible_playbook_run" "configure_vms" {
 
 | | `terraform_data` + `local-exec` | `action` |
 |---|---|---|
-| Execution model | Side-effect of a fake resource that lives in state | First-class, no state entry |
+| Execution model | Side effect of a fake resource that lives in state | A block of its own, no state entry |
 | Re-run without state churn | Requires bumping `triggers_replace` | `terraform apply -invoke=...` |
-| Pre-destroy hooks | Awkward (`when = destroy` provisioner) | Native `before_destroy` event (1.16+) |
-| Plan visibility | Shows as a resource replace | Shows as a discrete action call |
-| Provider-native config | None - shells out | Typed `config` block validated by the provider |
+| Pre-destroy hooks | Awkward (`when = destroy` provisioner) | `before_destroy` event (1.16+) |
+| Plan visibility | Shows as a resource replace | Shows as an action call |
+| Config | None, it shells out | Typed `config` block validated by the provider |
 
-`terraform_data` is still useful for one-off `local-exec` glue where no provider offers an action, but for Ansible/Kubernetes/scripted post-deploy steps the action model is the preferred pattern.
+Where a provider has no action of its own, the `local_command` action in `hashicorp/local` (2.6+) runs a script or a command such as `kubectl` (the Kubernetes and Helm providers have no actions yet). On Terraform older than 1.14, use `terraform_data` + `local-exec`.
 
 #### Pairing actions with ephemeral secrets
 
-Action `config` follows the same rule as resource arguments: an ephemeral value is accepted only by a **write-only** argument. `ansible_playbook_run` has none (as of provider 1.5), so passing `ephemeral.azurerm_key_vault_secret.x.value` into `extra_vars` fails validation with "Ephemeral values are not valid for extra_vars". Keep secrets out of the action config and let Ansible resolve them at run time - an Ansible Vault password file, or a Key Vault lookup inside the playbook using the runner's identity:
+As with a resource, an action's `config` accepts an ephemeral value only in a **write-only** argument. `ansible_playbook_run` has none (as of provider 1.5), so passing `ephemeral.azurerm_key_vault_secret.x.value` into `extra_vars` fails validation with "Ephemeral values are not valid for extra_vars". Keep secrets out of the action config and let Ansible fetch them at run time, from an Ansible Vault password file or a Key Vault lookup in the playbook that uses the runner's identity:
 
 ```hcl
 action "ansible_playbook_run" "configure_web" {
@@ -2355,44 +2388,17 @@ action "ansible_playbook_run" "configure_web" {
 }
 ```
 
-See [Ephemeral Values & Write-Only Arguments](#ephemeral-values--write-only-arguments--terraform-110-ephemeral--111-write-only) for the full secret-handling story.
-
-### Provider chaining: the execution order problem
-
-When a provider is configured using attributes of a resource (like the Kubernetes or Ansible examples), Terraform can't initialise the provider until that resource exists. This means you cannot use `-target` to deploy just the upstream resource, because the downstream provider won't initialise cleanly.
-
-The recommended patterns to handle this:
-
-```hcl
-# Option 1 - split into two root modules: one for infra, one for config
-# Module 1: creates AKS, stores kubeconfig in state
-# Module 2: reads kubeconfig via terraform_remote_state, configures Kubernetes
-
-# Option 2 - use a local file as an intermediary
-resource "local_file" "kubeconfig" {
-  content  = azurerm_kubernetes_cluster.aks.kube_config_raw
-  filename = "${path.module}/.kube/config"
-}
-
-provider "kubernetes" {
-  config_path = local_file.kubeconfig.filename
-}
-
-# Option 3 - use a null-initialised provider during first apply (advanced)
-# Set provider host to a dummy value; use -target to create the cluster first,
-# then re-run without -target so the provider can resolve the real host.
-```
-
+See [Ephemeral Values & Write-Only Arguments](#ephemeral-values--write-only-arguments--terraform-110-ephemeral--111-write-only) for which arguments take one.
 
 ---
 
 ## Anti-patterns
 
-- ⚠️ **Local state for team or production environments** - local `.tfstate` files can't be locked, can't be shared, and get lost. Use a remote backend (Azure Blob with `use_azuread_auth = true`) from day one.
-- 🚨 **Secrets in `.tfvars` files committed to git** - even `sensitive = true` variables end up in state. Use Key Vault data sources, ephemeral resources (TF 1.10+), or environment variables (`TF_VAR_name`) instead.
-- 🚨 **Using `sensitive = true` as a substitute for not storing secrets** - it redacts values from plan output but the plaintext is still written to the state file. Use ephemeral values or write-only arguments for secrets that must never land in state.
-- ⚠️ **`count` for resources that may be removed from the middle of a list** - removing index `0` re-numbers all remaining resources and forces replacement. Use `for_each` with stable string keys instead.
-- ⚠️ **`-target` as a normal workflow pattern** - it leaves state partially applied, diverges from what the code describes, and makes subsequent plans unpredictable. Use it only to unblock a stuck apply, then run a full plan immediately after.
-- 🚨 **`timestamp()` directly in resource tags** - it re-evaluates on every plan, creating a perpetual diff. Use a `time_static` resource (stored in state, changes only when its triggers do), or omit the timestamp from managed tags.
-- ⚠️ **Provider configuration in child modules** - providers should be declared and configured in the root module only. Child modules inherit them via the `providers` map. Provider config in a module makes it non-reusable.
-- 🔬 **Running `terraform apply` without reviewing the plan** - always `terraform plan -out tfplan.plan` first, then `terraform apply tfplan.plan`. Skipping the plan file means the apply re-plans with potentially different inputs.
+- ⚠️ **Local state for team or production environments** - a local `.tfstate` file is only locked on the machine it sits on, can't be shared, and gets lost. Use a remote backend (Azure Blob with `use_azuread_auth = true`) from day one.
+- 🚨 **Secrets in `.tfvars` files committed to git** - anyone who can read the repository has them, and they stay in the git history. Use an [ephemeral resource with a write-only argument](#ephemeral-values--write-only-arguments--terraform-110-ephemeral--111-write-only). A Key Vault data source or an environment variable (`TF_VAR_name`) only keeps the secret out of git: the data source always writes the value to state, and so does an ordinary argument that takes the variable.
+- 🚨 **`sensitive = true` as a way to protect a secret** - it hides the value in plan output, but the plain text is still in the state file. Use an ephemeral value or a write-only argument to keep it out.
+- ⚠️ **`count` for resources that may be removed from the middle of a list** - removing index `0` renumbers everything after it and forces replacement. Use `for_each` with stable string keys.
+- ⚠️ **`-target` as the normal way of working** - it leaves state partially applied and no longer matching the code, and you can't predict the next plan. Use it only to unblock a stuck apply, then run a full plan straight after.
+- 🚨 **`timestamp()` directly in resource tags** - a diff on every plan. Use [`time_static`](#stable-timestamps-for-tags-avoids-perpetual-diff), or leave the timestamp out.
+- ⚠️ **Provider configuration in child modules** - a module with its own can't be called with `count`, `for_each` or `depends_on`. Configure providers in the root module only and [pass aliases in](#passing-a-provider-alias-into-a-module).
+- 🔬 **Running `terraform apply` without reviewing the plan** - run `terraform plan -out tfplan.plan`, read it, then `terraform apply tfplan.plan`. Without the plan file, apply plans again and the inputs may have changed.

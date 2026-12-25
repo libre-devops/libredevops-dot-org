@@ -1,20 +1,20 @@
 ---
 title: Libre DevOps CLI & PowerShell Helpers Cheatsheet
-description: The ldo CLI (Python, signs in as you, reads unless given --write) and the LibreDevOpsHelpers PowerShell module - install, sign-in and profiles, exit codes, and worked recipes for change-day device checks, SOC triage, device timelines, detection-as-code testing in the Kusto emulator, Sentinel ingestion health, PIM reviews, Logic Apps, Terraform pipelines, temporary firewall rules, and OpenTelemetry logging.
+description: Install, sign-in, options, exit codes and recipes for the ldo command line and the LibreDevOpsHelpers PowerShell module.
 ---
 
 # Libre DevOps CLI & PowerShell Helpers Cheat Sheet
 
-Two tools from the same project, built to agree with each other:
+Commands and recipes for two Libre DevOps tools:
 
-- **`ldo`** - a fast command line (and importable Python library) for day-to-day security and platform work across Entra ID, Defender XDR, Sentinel, Intune, Azure, Graph, PIM, Logic Apps, ServiceNow, Jira and Confluence. It signs in **as you** (through the Azure CLI by default) and can do only what you can. It **reads unless told otherwise**: the few commands that change a tenant or a Jira site only say what they would do until they are given `--write`.
-- **`LibreDevOpsHelpers`** - a PowerShell 7 module of `Ldo`-prefixed functions for the **pipeline** side: Terraform end to end, scanners (Checkov, Trivy, TFLint, Conftest), Packer, Docker, temporary firewall rules, Graph with retries, detection-rule gates, Logic App checks, and OpenTelemetry logging.
+- **`ldo`** is a command line and Python library for security and platform work in Entra ID, Defender XDR, Sentinel, Intune, Azure, Graph, PIM, Logic Apps, ServiceNow, Jira and Confluence. It signs in as you (through the Azure CLI by default) and can do only what you can. It reads by default. The few commands that change a tenant, a Jira site or a ServiceNow instance only say what they would do until you add `--write`.
+- **`LibreDevOpsHelpers`** is a PowerShell 7 module of `Ldo`-prefixed functions for pipelines: Terraform from init to destroy, scanners (Checkov, Trivy, TFLint, Conftest), Packer, Docker, temporary firewall rules, Graph with retries, detection-rule gates, Logic App checks and OpenTelemetry logging.
 
 Where they overlap (JSON and YAML checks, detection-rule checks, Logic App checks, log format) they share test cases, so `ldo yaml check` and `Test-LdoYaml` find the same problems at the same line and column.
 
-> **Source of truth:** the GitHub repositories - [libre-devops/ldo-cli](https://github.com/libre-devops/ldo-cli) (docs under `docs/`) and [libre-devops/powershell-helpers](https://github.com/libre-devops/powershell-helpers) (`Get-Help <Command> -Full` for every function). This page is a field guide to what they are useful for; when the two disagree, the repo wins.
+> **Source of truth:** [libre-devops/ldo-cli](https://github.com/libre-devops/ldo-cli) and its [docs](https://github.com/libre-devops/ldo-cli/tree/main/docs), and [libre-devops/powershell-helpers](https://github.com/libre-devops/powershell-helpers) (`Get-Help <Command> -Full` for every function). If this page disagrees with a repo, the repo wins.
 >
-> **Versions:** `ldo` 0.21.1 (PyPI `libre-devops-helpers`, Python 3.11+) · `LibreDevOpsHelpers` 3.8.1 (PowerShell Gallery, PowerShell 7.2+)
+> **Versions:** `ldo` 0.21.1 (PyPI `libre-devops-helpers`, Python 3.11+) · `LibreDevOpsHelpers` 3.8.1 ([PowerShell Gallery](https://www.powershellgallery.com/packages/LibreDevOpsHelpers), PowerShell 7.2+)
 >
 > **Last reviewed:** December 2026
 
@@ -22,18 +22,18 @@ Where they overlap (JSON and YAML checks, detection-rule checks, Logic App check
 
 ## Which one when
 
-| You want to... | Reach for | Why |
+| You want to | Use | Why |
 |---|---|---|
 | Ask "is this list of servers in Entra, onboarded to Defender, in the right groups?" | `ldo devices check` / `watch` | One pass in parallel, reads a column of a spreadsheet, exits 3 on a shortfall |
 | Triage the morning queue (Defender + Sentinel incidents) | `ldo xdr incidents` | Reads the unified queue, Sentinel's included |
 | Hunt, or pull a device's timeline, from a terminal | `ldo xdr hunt`, `ldo xdr timeline` | KQL from an argument, file or stdin; CSV/JSON/HTML out |
-| Gate custom detection rules in CI | both - `ldo xdr detections check` / `test`, `Invoke-LdoDetectionGate` | Offline checks; `ldo` runs each rule's test cases in the Kusto emulator |
+| Gate custom detection rules in CI | Both: `ldo xdr detections check` / `test`, `Invoke-LdoDetectionGate` | Offline checks; `ldo` runs each rule's test cases in the Kusto emulator |
 | Run Terraform plan, scan and apply in a pipeline | `LibreDevOpsHelpers` | `Invoke-LdoTerraform*`, `Invoke-LdoCheckov`, `Invoke-LdoTrivy`, findings summary |
 | Open a Key Vault / storage firewall for one run and close it again | `LibreDevOpsHelpers` | `Add-Ldo*CurrentIpRule` / `Remove-Ldo*CurrentIpRule` |
-| Check a Logic App definition before Azure rejects it | both - `ldo logicapp check`, `Test-LdoLogicAppDefinition` | Same findings, same places |
-| Check Terraform policies and their tests | both - `ldo terraform policy check`, `Invoke-LdoTfPolicyCheck` | Same rules, same places; a condition that no test covers is a finding |
+| Check a Logic App definition before Azure rejects it | Both: `ldo logicapp check`, `Test-LdoLogicAppDefinition` | Same findings, same places |
+| Check Terraform policies and their tests | Both: `ldo terraform policy check`, `Invoke-LdoTfPolicyCheck` | Same rules, same places; a condition that no test covers is a finding |
 | Tidy a Terraform module's variables, outputs and README | `ldo terraform sort` / `docs` | With `ldo terraform policy fmt`, the only commands that change your Terraform files |
-| Structured logs a collector can ingest | both - `LDO_LOG_FORMAT=otlp` | One env var drives both tools |
+| Structured logs a collector can ingest | Both: `LDO_LOG_FORMAT=otlp` | One env var drives both tools |
 
 ---
 
@@ -59,11 +59,11 @@ ldo devices check web01,web02              # in Entra and onboarded to Defender?
 ldo xdr alerts --since 24h --severity high
 ```
 
-> 🔬 Add the `keychain` extra (`uv tool install "libre-devops-helpers[keychain]"`) to keep interactive sign-ins in the macOS Keychain or Linux Secret Service instead of a file.
+> 🔬 An `interactive` or `device-code` profile keeps its sign-in in a file only your account can read. To use the macOS Keychain or Linux Secret Service instead, set `token_cache = "keychain"` on the profile and install the `keychain` extra (`uv tool install "libre-devops-helpers[keychain]"`).
 
 ### Profiles
 
-Optional, but worth it once you work in more than one tenant. `ldo config init` writes the template to `~/.config/ldo/config.toml` (`%APPDATA%\ldo` on Windows); unknown keys are rejected and the file never holds a secret.
+Optional, but worth it once you work in more than one tenant. `ldo config init` writes the template to `~/.config/ldo/config.toml` (`%APPDATA%\ldo` on Windows). Unknown keys are rejected, and the file never holds a secret.
 
 ```toml
 # proxy = "127.0.0.1:3128"             # behind a corporate proxy (cntlm, Px)
@@ -90,23 +90,23 @@ ldo entra token graph        # get a token and check which ldo features it cover
 
 | `auth` | Use it for |
 |---|---|
-| `azure-cli` (default) | Almost everything - reuses `az login` |
-| `interactive` / `device-code` | Incidents, Graph hunting, Entra/group PIM, Message Center, Planner - scopes the Azure CLI token never has. Needs [your own public client app](https://github.com/libre-devops/ldo-cli/blob/main/docs/authentication.md#your-own-app-registration) |
+| `azure-cli` (default) | Almost everything. Reuses `az login` |
+| `interactive` / `device-code` | Incidents, Graph hunting, custom detection rules, Intune, Entra/group PIM, Message Center, adding Planner tasks: the Azure CLI token does not have their scopes. Needs [your own public client app](https://github.com/libre-devops/ldo-cli/blob/main/docs/authentication.md#your-own-app-registration): the Terraform there makes one that only reads. A change made with `--write` needs its area in `write_areas`, such as `messages` for Planner tasks |
 | `client-secret` | An unattended job with an app registration (`AZURE_CLIENT_SECRET`) |
 | `workload-identity` | CI and Kubernetes with no secret (GitHub Actions OIDC or `AZURE_FEDERATED_TOKEN_FILE`) |
 | `managed-identity` | Code on an Azure host |
 
-### Options every command takes
+### Common options
 
 | Option | Meaning |
 |---|---|
 | `-p NAME` | Profile (or `LDO_PROFILE`) |
-| `-o table\|json\|csv\|tsv\|html` | Data to stdout, notes to stderr - so `-o csv > file.csv` is clean. `html` writes a self-contained, offline page with sortable columns and a filter box |
+| `-o table\|json\|csv\|tsv\|html` | Data goes to stdout and notes to stderr, so `-o csv > file.csv` is clean. `html` writes one self-contained page that works offline, with sortable columns and a filter box |
 | `--sort COL[:desc]` | Sorts numbers, versions, severities and dates as such; repeatable |
 | `--unique COL` | First row per value, after `--sort` (`--sort "last seen:desc" --unique device` = newest per device) |
 | `-f FILE --column COL [--sheet TAB]` | Names from a text file, CSV or Excel column; `-` reads stdin |
 | `--where "COL=VALUE"` | Filter spreadsheet rows: `today`, `tomorrow`, `last 7d`, `2026-09-01..2026-09-14`, `COL!=` |
-| `-v`, `-vv`, `--log-format otlp` | Logging on stderr; OTLP/JSON lines for a collector |
+| `ldo -v`, `ldo -vv`, `ldo --log-format otlp` | Logging on stderr; OTLP/JSON lines for a collector. These go before the command: `ldo -v devices check web01` |
 
 ### Exit codes
 
@@ -115,10 +115,10 @@ ldo entra token graph        # get a token and check which ldo features it cover
 | 0 | Success |
 | 1 | Error (or a token check failed) |
 | 2 | Usage error |
-| **3** | **It ran and found something that needs attention** - a device short of an expectation, a watch that timed out, a credential near expiry, a stale signature, a quiet table, a failing test case |
+| **3** | **It ran and found something that needs attention**: a device short of an expectation, a watch that timed out, a credential near expiry, a stale signature, a quiet table, a failing test case |
 | 130 | Ctrl-C |
 
-> 🔬 Exit code **3 is the point**: a scheduled job can alert on findings while still failing loudly on real errors. Branch on it rather than treating every non-zero as a crash.
+> 🔬 In a scheduled job, alert on 3 and fail on 1 and 2. Do not treat every non-zero as a crash.
 
 ---
 
@@ -126,7 +126,7 @@ ldo entra token graph        # get a token and check which ldo features it cover
 
 ### Change day: are the servers in this plan onboarded?
 
-The plan lives in a spreadsheet. Check today's rows once, then watch until every server is in Entra, onboarded to Defender, and in both Entra groups:
+The plan is a spreadsheet. Check today's rows once, then watch until every server is in Entra, onboarded to Defender and in both Entra groups:
 
 ```bash
 ldo devices check -f plan.xlsx --sheet "Ring 1" --column FQDN --where "Scheduled Date=today" \
@@ -138,8 +138,9 @@ ldo devices watch -f plan.xlsx --sheet "Ring 1" --column FQDN --where "Scheduled
 # Share the result in the change record or a call
 ldo devices check -f plan.xlsx --column FQDN --where "Scheduled Date=today" -o html
 
-# Defender Antivirus versions across the same list, flagging old signatures
-ldo devices av-signature -f plan.xlsx --column FQDN --at-least 1.419.120.0
+# Defender Antivirus versions across the same list, flagging old signatures.
+# Latest version: https://www.microsoft.com/en-us/wdsi/defenderupdates
+ldo devices av-signature -f plan.xlsx --column FQDN --at-least 1.467.0.0 --endpoint   # Azure CLI sign-in is enough
 ```
 
 | Expectation flag | Meaning |
@@ -150,7 +151,7 @@ ldo devices av-signature -f plan.xlsx --column FQDN --at-least 1.419.120.0
 | `--group NAME_OR_ID` | Entra group membership (repeat: must be in all) |
 | `--intune`, `--compliant` | Enrolled in Intune, and compliant |
 
-`watch` exits 0 when everything is met, 3 if `--timeout` wins, and survives a lapsed sign-in by offering to sign the Azure CLI back in between passes.
+`watch` exits 0 when everything is met and 3 if it reaches `--timeout`. If the Azure CLI sign-in lapses, it offers to sign you back in between passes.
 
 ### Morning SOC triage
 
@@ -164,7 +165,7 @@ ldo xdr incidents show 12345 -p me                   # alerts, devices, users, p
 ldo news messages --security --since 7d -p me        # this week's Message Center posts for security
 ```
 
-> ⚠️ Incidents need `SecurityIncident.Read.All`, which the Azure CLI token never has - hence the `-p me` profile on your own app registration. A Sentinel workspace **not** onboarded to the Defender portal keeps its incidents to itself: read its `SecurityIncident` table with `ldo logs query`.
+> ⚠️ Incidents need `SecurityIncident.Read.All`, which the Azure CLI token never has, so these commands use `-p me`, the profile on your own app registration. Incidents from a Sentinel workspace that is **not** onboarded to the Defender portal do not show up here: read its `SecurityIncident` table with `ldo logs query`.
 
 ### Investigate one device
 
@@ -173,12 +174,12 @@ ldo devices show web01.corp.example.com              # Entra, Defender (and --in
 ldo xdr machines web01 --all-records                 # onboarding, health, last seen, tags, device group
 ldo xdr alerts --device web01 --include-resolved
 ldo xdr vulns web01 --sort severity:desc --sort cvss:desc
-ldo xdr timeline web01 --since 6h                    # every event type, newest first
-ldo xdr timeline web01 --today --type process,network --endpoint
+ldo xdr timeline web01 --since 6h -p me              # every event type, newest first
+ldo xdr timeline web01 --today --type process,network --endpoint   # Azure CLI sign-in is enough, but no alerts
 ldo xdr timeline web01 --type logon --show-query     # print the KQL to run or change yourself
 ```
 
-> 🔬 Defender has **no public API for the device timeline** (the portal uses an undocumented internal service). `ldo xdr timeline` rebuilds it from Advanced Hunting's device tables instead - so it reaches back 30 days, returns the newest 1,000 events by default, and every query counts against the tenant's hunting quota. Narrow `--type` and the window before raising `--limit`.
+> 🔬 Defender has **no public API for the device timeline** (the portal uses an undocumented internal service). `ldo xdr timeline` rebuilds it from Advanced Hunting's device tables, so do not expect it to match the portal: it reaches back 30 days, has none of the portal's grouping and flags, and returns the newest 1,000 events by default. Every query counts against the tenant's hunting quota, so narrow `--type` and the window before you raise `--limit`.
 
 ### Hunt from files and pipes
 
@@ -190,16 +191,16 @@ ldo json get rule.json query | ldo xdr hunt -p me    # a value out of a rule fil
 ldo yaml get hunts/endpoint/rare-parent-of-shell.yaml query | ldo xdr hunt -p me
 ```
 
-`xdr hunt` goes through Graph (`ThreatHunting.Read.All`) and covers every Defender XDR table; `--endpoint` uses the Defender for Endpoint API and only needs your Defender role.
+`xdr hunt` goes through Graph (`ThreatHunting.Read.All`) and covers every Defender XDR table. `--endpoint` uses the Defender for Endpoint API and only needs your Defender role.
 
 ### Detection-as-code: export, check, test offline
 
 The loop behind [libre-devops/xdr-detections](https://github.com/libre-devops/xdr-detections) and the [terraform-msgraph-xdr-custom-detection-rules](https://github.com/libre-devops/terraform-msgraph-xdr-custom-detection-rules) module:
 
 ```bash
-# 1. Pull what is in the tenant into the module's YAML layout (TACTIC/RULE-NAME.yaml)
+# 1. Pull what is in the tenant into the module's YAML layout (TACTIC/RULE-NAME.yaml); needs CustomDetection.Read.All
 ldo xdr detections list --status autoDisabled -p me    # rules Defender switched off itself
-ldo xdr detections export ./custom-detections -p me
+ldo xdr detections export ./rules -p me
 
 # 2. Check offline: continuous-rule limits, real ActionType values, exclusions, schema
 curl -fsSo action-types.json https://xdrinternals.com/ActionTypeSchema-latest.json
@@ -207,12 +208,12 @@ ldo xdr detections check rules hunts --action-types action-types.json --exclusio
 ldo yaml check rules --strict --schema custom-detection.schema.json
 
 # 3. Prove each rule fires (and stays quiet) in Microsoft's Kusto emulator - no tenant needed
-docker run -d -e ACCEPT_EULA=Y -p 8080:8080 mcr.microsoft.com/azuredataexplorer/kustainer-linux:latest
+docker run -d -e ACCEPT_EULA=Y -p 127.0.0.1:8080:8080 mcr.microsoft.com/azuredataexplorer/kustainer-linux:latest   # this machine only: it has no sign-in
 ldo xdr detections test rules --tests tests --exclusions exclusions
 ldo xdr hunts test hunts --tests tests/hunts
 ```
 
-A test file sits beside each rule under `tests/` and holds cases with rows per table:
+Each rule needs a test file of the same name anywhere under `tests/`, with cases that give rows per table. A rule with no tests fails.
 
 ```yaml
 cases:
@@ -236,11 +237,11 @@ cases:
           ProcessCommandLine: pwsh -enc SQBFAFgA
 ```
 
-What `check` catches that a green test suite will not:
+`check` finds things that passing tests will not:
 
-- 🚨 **ActionType typos** - `"SID History changed"` never matches; Defender writes `"SID-History changed"`. Tests written by the same hand as the query pass anyway; `--action-types` does not.
-- ⚠️ **Continuous (NRT) rules outside the limits** - one table, read first; only `where`/`extend`/`project`/`parse`/`parse-kv`/`project-away`/`project-rename`; no `summarize`, `join`, `has_any`, `in~` or comments. Each error names the line, the column and what to write instead.
-- ⚠️ **Exclusions past their date** - an error once expired, a warning within 30 days, so they get renewed or dropped on purpose.
+- 🚨 **ActionType typos** - `"SID History changed"` never matches, because Defender writes `"SID-History changed"`. If you wrote the query and its tests, the same typo can be in both and the tests still pass. Run `check --action-types` as well: it compares each value with the published list. That list lacks some values Defender does write: keep those in a file of your own and repeat the option (`--action-types action-types.json --action-types ours.yaml`).
+- ⚠️ **Continuous (NRT) rules outside the limits** - one table, read first, and only `where`/`extend`/`project`/`parse`/`parse-kv`/`project-away`/`project-rename`. No `summarize`, `join`, `has_any`, `in~` or comments. Each error gives the line, the column and what to write instead.
+- ⚠️ **Exclusions past their date** - an error once expired and a warning within 30 days, so somebody has to renew or drop them.
 
 ### Sentinel workspace and credential hygiene (scheduled)
 
@@ -253,7 +254,7 @@ ldo entra app-credentials --expiring 30d --service-principals
 ldo xdr stale --older-than 30d                       # machines Defender has not seen lately
 ```
 
-A nightly wrapper that alerts on findings (exit 3) but fails on errors:
+A nightly wrapper that exits 3 on findings and 1 on errors:
 
 ```bash
 #!/usr/bin/env bash
@@ -283,7 +284,7 @@ run stale       ldo xdr stale --older-than 30d
 exit 0
 ```
 
-> ⚠️ `ldo logs ingestion` reads the workspace's `Usage` table: cheap and accurate to the hour, but a table that received **nothing** in the whole window is not listed at all, and `Usage` lags, so under a couple of hours of quiet means nothing.
+> ⚠️ `ldo logs ingestion` reads the workspace's `Usage` table, which is cheap and accurate to the hour. A table that received **nothing** in the whole window is not listed at all. `Usage` also lags, so under a couple of hours of quiet means nothing.
 
 ### Azure, Automation and PIM reads
 
@@ -293,12 +294,12 @@ ldo azure resource-graph "resources | summarize count() by type | order by count
 az resource list --query "[].id" -o tsv | ldo azure parse-id - -o csv > resources.csv   # offline
 ldo azure automation logs aa-ops --runbook Rotate-Keys --stream error --full
 ldo azure secure-score --controls
-ldo pim active --permanent-only                      # standing access: active roles with no end date
+ldo pim active --permanent-only -p me                # your own standing access: active roles with no end date (--user for someone else's)
 ldo pim eligible --azure --user ana@example.com
-ldo pim settings "Global Administrator"              # max activation, MFA, approval, approvers
+ldo pim settings "Global Administrator" -p me        # max activation, MFA, approval, approvers
 ```
 
-`parse-id -o json` returns the same keys as Terraform's `provider::azurerm::parse_resource_id`, so it slots straight into scripts that already speak that shape.
+`parse-id -o json` returns the same keys as Terraform's `provider::azurerm::parse_resource_id`, so scripts that already read those keys can use it.
 
 ### Logic Apps (Consumption and Sentinel playbooks)
 
@@ -311,7 +312,7 @@ ldo logicapp export -g rg-soc-uks-dev-01 --out raw/
 ldo logicapp validate export.json -g rg-soc-uks-dev-01     # Azure's verdict; nothing deployed
 ```
 
-`eval` runs a definition offline against a trigger body and mocked action outputs - the fastest way to see what an expression really produces before a deploy.
+`eval` runs a definition offline against a trigger body and mocked action outputs, so you can see what an expression produces before you deploy it.
 
 ### Terraform module upkeep
 
@@ -324,7 +325,7 @@ ldo terraform policy check policies --tests tests   # lint, validate, test and f
 ldo terraform policy fmt policies --tests tests     # terraform fmt passes over policy files, this does not
 ```
 
-`validate`, `test` and `check` need [tfpolicy](https://releases.hashicorp.com/tfpolicy/) on the PATH, and no policy command needs credentials. [Terraform Policy Standards](/docs/documents/terraform-policy-standards) says how to write policies.
+`validate`, `test` and `check` need [tfpolicy](https://releases.hashicorp.com/tfpolicy/) on the PATH; `fmt` and `check` need `terraform` or `tofu`. No policy command needs credentials, but tfpolicy asks the provider registry about the providers on each run. [Terraform Policy Standards](/docs/documents/terraform-policy-standards) says how to write policies.
 
 ### JSON and YAML wrangling
 
@@ -334,7 +335,7 @@ pbpaste | ldo json show --repair                     # nearly-JSON fixed, each f
 ldo json get export.json properties.definition --expand
 ldo json merge base.json prod.json --changes         # what each overlay changed
 ldo yaml show pipeline.yml                           # anchors and merges filled in
-ldo yaml check .github/workflows --strict            # what Terraform/YAML 1.1 reads differently (on:, yes, dates)
+ldo yaml check .github/workflows                     # what Terraform/YAML 1.1 reads differently (on:, yes, dates); --strict fails on these
 ```
 
 ### Behind a corporate proxy
@@ -373,14 +374,13 @@ with (
 ```powershell
 Install-Module -Name LibreDevOpsHelpers -Scope CurrentUser
 Import-Module LibreDevOpsHelpers                       # nested modules load with it
-Import-Module LibreDevOpsHelpers.Terraform             # or just one nested module
 Get-Command -Module LibreDevOpsHelpers* -Noun Ldo*     # everything it exports
 Get-Help Invoke-LdoTerraformInit -Full                 # every function has comment-based help
 ```
 
-- Every public function uses the `Ldo` prefix and an approved verb, so nothing clashes with built-ins or other modules.
-- Functions **throw** on failure (never `exit`), and check the exit code of every native CLI they run - safe to call from a larger script.
-- Logging goes through `Write-LdoLog` on non-output streams, so it never pollutes a return value.
+- Every public function has the `Ldo` prefix and an approved verb, so nothing clashes with built-ins or other modules.
+- Functions **throw** on failure (never `exit`) and check the exit codes of the CLIs they run, so you can call them from a larger script. Two exceptions: the `Remove-` commands for temporary network rules can miss a failed removal, and `Invoke-LdoCheckov` does not throw on findings.
+- `Write-LdoLog` writes to non-output streams, so logging never ends up in a return value.
 - External tools (`terraform`, `az`, `checkov`, `trivy`, `tflint`, `conftest`, `packer`, `docker`) must be on `PATH`; `Install-Ldo*` and `Assert-LdoCommand` help.
 
 ### Module map
@@ -389,7 +389,7 @@ Get-Help Invoke-LdoTerraformInit -Full                 # every function has comm
 |---|---|
 | Logging | `Write-LdoLog`, `Set-LdoLogFormat`, `Set-LdoLogLevel`, `Set-LdoTraceContext`, `New-LdoCorrelationId` |
 | Azure sign-in | `Connect-LdoAzureCli` (`ClientSecret`, `Oidc`, `ManagedIdentity`, `DeviceCode`), `Connect-LdoAzurePowerShell*`, `Test-Ldo*Connection` |
-| Temporary network access | `Add-/Remove-LdoKeyVaultCurrentIpRule`, `Add-/Remove-LdoStorageCurrentIpRule`, `Add-LdoNsgCurrentIpRule`, `Add-LdoNspCurrentIpRule`, `Add-/Remove-LdoFunctionAppCurrentIpRule` |
+| Temporary network access | `Add-/Remove-LdoKeyVaultCurrentIpRule`, `Add-/Remove-LdoStorageCurrentIpRule`, `Add-/Remove-LdoFunctionAppCurrentIpRule`, `Add-LdoNsgCurrentIpRule` with `Remove-LdoNsgRule`, `Add-LdoNspCurrentIpRule` with `Remove-LdoNspRule` |
 | Locks | `Get-LdoResourceGroupNamesFromPlan`, `Add-/Get-/Remove-LdoResourceGroupLock` |
 | Terraform | `Invoke-LdoTerraformInit/Validate/FmtCheck/Plan/Apply/PlanDestroy/Destroy`, `Convert-LdoTerraformPlanToJson`, `Test-LdoTerraformPlanChangesResource`, `Get-LdoTerraformStackFolders` |
 | Import | `Invoke-LdoTerraformImportFromPlan` (Azure), `Invoke-LdoTerraformGraphImportFromPlan` (Graph) |
@@ -413,27 +413,27 @@ Get-Help Invoke-LdoTerraformInit -Full                 # every function has comm
 #Requires -Modules LibreDevOpsHelpers
 $ErrorActionPreference = 'Stop'
 Set-LdoTraceContext -Generate                      # one trace id for every log line of this run
-$code = './stacks/01-network'
+$code = (Resolve-Path './stacks/01-network').Path   # init and the JSON step fail on a relative path
 
 Connect-LdoAzureCliOidc -ClientId $env:AZURE_CLIENT_ID -TenantId $env:AZURE_TENANT_ID `
     -OidcToken $env:ID_TOKEN -SubscriptionId $env:AZURE_SUBSCRIPTION_ID
 
-Invoke-LdoTerraformInit -CodePath $code -CreateBackendKey -InitArgs '-input=false'   # key = <repo>-<stack>.tfstate
+Invoke-LdoTerraformInit -CodePath $code -CreateBackendKey -InitArgs '-input=false'   # key = <repo>-stacks-01-network.tfstate
 Invoke-LdoTerraformValidate -CodePath $code
 Invoke-LdoTerraformPlan -CodePath $code
 Convert-LdoTerraformPlanToJson -CodePath $code      # tfplan.plan.json beside the plan
 
-Invoke-LdoCheckov -CodePath $code -SoftFail         # findings warn instead of throw
-Invoke-LdoTrivy   -CodePath $code -SoftFail
+Invoke-LdoCheckov -CodePath $code -SoftFail         # read its output: it logs success even when checks fail
+Invoke-LdoTrivy   -CodePath $code -SoftFail         # findings warn instead of throw
 Invoke-LdoTfLint  -CodePath $code -SoftFail
-Show-LdoFindingsSummary                             # one table at the end, not buried in logs
+Show-LdoFindingsSummary                             # Trivy and TFLint in one table, without Checkov
 ```
 
-> 🔬 `-CreateBackendKey` derives the state key from the repo and stack folder names, so every stack gets a unique, predictable key without hand-maintained backend config.
+> 🔬 `-CreateBackendKey` builds the state key from the repo and stack folder names, so each stack gets its own key, the same one on every run, and you do not write it by hand.
 
 ### Open a firewall for this run only, and always close it
 
-Hosted runners have no fixed IP. Add the runner's current public IP, do the data-plane work, and remove it in `finally` so a failed step never leaves the vault open:
+Hosted runners have no fixed IP. Add the runner's current public IP, do the data-plane work, and always remove the rule in `finally`, or a failed step leaves the vault open:
 
 ```powershell
 $rg = 'rg-app-uks-prd'; $kv = 'kv-app-uks-prd'
@@ -442,7 +442,7 @@ try {
     # Rule propagation takes a moment - retry the first data-plane call
     Invoke-LdoWithRetry -OperationName 'read secret' -MaxRetries 5 -ScriptBlock {
         az keyvault secret show --vault-name $kv --name app-db-password --query id -o tsv
-        Assert-LdoLastExitCode
+        Assert-LdoLastExitCode -Operation 'az keyvault secret show'
     }
     Invoke-LdoTerraformApply -CodePath $code -SkipApprove
 }
@@ -453,16 +453,21 @@ finally {
 }
 ```
 
-The same pattern exists for storage accounts, NSGs, Network Security Perimeters and Function Apps.
+Storage accounts have the same pair. Function Apps have one too, but removing the rule also switches off the app's public access. NSG and Network Security Perimeter rules are removed by name, with `Remove-LdoNsgRule` and `Remove-LdoNspRule`.
 
-### Locks: lift only what the plan touches
+### Locks: lift them for the apply, then put them back
 
 ```powershell
-$rgs = Get-LdoResourceGroupNamesFromPlan -PlanJsonPath "$code/tfplan.plan.json"
-foreach ($rg in $rgs) { Remove-LdoResourceGroupLock -ResourceGroup $rg -LockName 'CanNotDelete' }
-try   { Invoke-LdoTerraformApply -CodePath $code -SkipApprove }
+$rgs = Get-LdoResourceGroupNamesFromPlan -PlanJsonPath "$code/tfplan.plan.json"   # every group the stack manages
+# Only the groups that have the lock now: a group this plan creates does not exist yet
+$locked = @($rgs | Where-Object { Get-LdoResourceGroupLock -ResourceGroup $_ | Where-Object Name -eq 'CanNotDelete' })
+try {
+    foreach ($rg in $locked) { Remove-LdoResourceGroupLock -ResourceGroup $rg -LockName 'CanNotDelete' }
+    Invoke-LdoTerraformApply -CodePath $code -SkipApprove
+}
 finally {
-    foreach ($rg in $rgs) {
+    foreach ($rg in $locked) {
+        if ((az group exists --name $rg) -eq 'false') { continue }   # the apply deleted this group
         Add-LdoResourceGroupLock -ResourceGroup $rg -LockName 'CanNotDelete' -LockLevel CanNotDelete -Notes 'Managed by pipeline'
     }
 }
@@ -471,7 +476,7 @@ finally {
 ### Adopt existing resources into state from a plan
 
 ```powershell
-terraform -chdir=$code show -json tfplan.plan > "$code/plan.json"
+terraform "-chdir=$code" show -json tfplan.plan > "$code/plan.json"   # unquoted, PowerShell passes $code as text
 Invoke-LdoTerraformImportFromPlan -PlanJson "$code/plan.json" -CodePath $code -DryRun   # log the imports, run nothing
 Invoke-LdoTerraformImportFromPlan -PlanJson "$code/plan.json" -CodePath $code          # parents first, manifest CSV written
 ```
@@ -488,7 +493,7 @@ try { Invoke-LdoTerraformApply -CodePath $code -SkipApprove }
 catch { Write-LdoLog -Level ERROR -Message "Apply failed: $($_.Exception.Message)"; throw }
 ```
 
-`LDO_LOG_FORMAT` and `LDO_LOG_LEVEL` mean the same to `Write-LdoLog` and the `ldo` CLI, so one pipeline variable makes both emit OTLP/JSON lines that an OpenTelemetry Collector's `otlp_json_file` receiver ingests with no parser config.
+`LDO_LOG_FORMAT` and `LDO_LOG_LEVEL` mean the same to `Write-LdoLog` and the `ldo` CLI. Set `LDO_LOG_FORMAT=otlp` once in the pipeline and both write OTLP/JSON lines, which an OpenTelemetry Collector's `otlp_json_file` receiver reads with no parser config.
 
 ### Graph with retries and token refresh
 
@@ -496,15 +501,17 @@ catch { Write-LdoLog -Level ERROR -Message "Apply failed: $($_.Exception.Message
 Connect-AzAccount                      # Get-LdoGraphToken uses the Az context
 Invoke-LdoGraphRequest -Uri 'https://graph.microsoft.com/v1.0/security/incidents?$top=10'
 Invoke-LdoGraphRequest -Method Post -Uri 'https://graph.microsoft.com/v1.0/security/runHuntingQuery' `
-    -Body @{ query = 'AlertInfo | where Severity == "High" | take 5' }
+    -Body @{ query = 'AlertInfo | where Timestamp > ago(1d) | where Severity == "High" | take 5' }
 ```
 
-Handles 429/5xx with exponential backoff, honours `Retry-After`, and refreshes the token once on a 401.
+`Invoke-LdoGraphRequest` retries 429 and 5xx with exponential backoff, honours `Retry-After`, and refreshes the token once on a 401.
+
+> ⚠️ The sign-in needs [`SecurityIncident.Read.All`](https://learn.microsoft.com/graph/api/security-list-incidents) for the incidents and [`ThreatHunting.Read.All`](https://learn.microsoft.com/graph/api/security-security-runhuntingquery) for the hunt. A plain user `Connect-AzAccount` may not carry them: sign in as an app registration that has been granted both, with `Connect-AzAccount -ServicePrincipal`.
 
 ### Detection rules in a pull request
 
 ```powershell
-# Schema, YAML that Terraform reads differently, every query parsed by Kusto.Language
+# Schema, continuous-rule limits, every query parsed by Kusto.Language
 Invoke-LdoDetectionGate -Path ./custom-detections -SchemaPath ./schema/custom-detection.schema.json
 
 # Continuous-rule limits, real ActionType values, exclusions against rules and the calendar
@@ -513,7 +520,7 @@ Test-LdoDetectionRule -Path ./rules, ./hunts -ActionTypePath ./action-types.json
 # The query exactly as it will deploy, with exclusions appended
 (Get-LdoDetectionRuleQuery -Path ./rules/endpoint/lolbin-remote-download.yaml -ExclusionPath ./exclusions).Query
 
-# Graph has no dry run: create a disabled marker copy, then delete it
+# Graph has no dry run: create a disabled marker copy, then delete it. For spot checks: the API has an hourly quota
 Test-LdoDetectionRuleDeployment -Path ./rules/endpoint/lolbin-remote-download.yaml
 ```
 
@@ -531,6 +538,7 @@ Test-LdoLogicAppDeployment -Path ./export.json -ResourceGroupName rg-soc-uks-dev
 
 ```powershell
 Merge-LdoJson -Path ./base.json, ./prod.json -Lists by-key=name -Strict | ConvertTo-LdoYaml
+# -Strict also fails on YAML that Terraform reads differently
 if (-not (Test-LdoYaml -Path ./custom-detections -SchemaPath ./custom-detection.schema.json -Quiet -Strict)) {
     throw 'check the rules'
 }
@@ -540,9 +548,9 @@ if (-not (Test-LdoYaml -Path ./custom-detections -SchemaPath ./custom-detection.
 
 ## Using them together
 
-The [xdr-detections](https://github.com/libre-devops/xdr-detections) repository is the reference: `just lint` runs `ldo yaml check` and `ldo xdr detections check`, `just gate` runs LibreDevOpsHelpers' detection gate, and `just test` runs every rule's cases in the Kusto emulator through `ldo` - on Linux and Windows runners alike. Nothing in that CI signs in to a tenant.
+The [xdr-detections](https://github.com/libre-devops/xdr-detections) repository uses both. `just lint` runs `ldo yaml check` and `ldo xdr detections check`, and `just gate` runs LibreDevOpsHelpers' detection gate, both on Linux and Windows runners. `just test` and `just test-hunts` run the rules' and hunts' cases in the Kusto emulator through `ldo`, on a Linux runner. Nothing in that CI signs in to a tenant.
 
-A minimal GitHub Actions job in the same spirit:
+A minimal GitHub Actions job for the `ldo` half:
 
 ```yaml
 jobs:
@@ -555,14 +563,14 @@ jobs:
         with:
           persist-credentials: false
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951  # v10.4.2 (third-party: pin the SHA)
-      - run: uv tool install libre-devops-helpers==0.13.1
+      - run: uv tool install libre-devops-helpers==0.21.1
       - name: Offline checks
         run: |
           curl -fsSo action-types.json https://xdrinternals.com/ActionTypeSchema-latest.json
           ldo xdr detections check rules hunts --action-types action-types.json --exclusions exclusions
       - name: Start the Kusto emulator and wait for it
         run: |
-          docker run -d --name kusto -e ACCEPT_EULA=Y -p 8080:8080 \
+          docker run -d --name kusto -e ACCEPT_EULA=Y -p 127.0.0.1:8080:8080 \
             mcr.microsoft.com/azuredataexplorer/kustainer-linux:latest
           for _ in $(seq 1 60); do
             curl -fs -X POST http://localhost:8080/v1/rest/mgmt -H 'Content-Type: application/json' \
@@ -574,27 +582,20 @@ jobs:
       - run: ldo xdr hunts test hunts --tests tests/hunts
 ```
 
-> ⚠️ Pin action SHAs and the emulator image digest in real workflows (as xdr-detections does); tags are shown here for readability. Starting the emulator with `ACCEPT_EULA=Y` accepts Microsoft's licence for it.
+> ⚠️ The tags here are for readability. In a real workflow, pin action SHAs and the emulator image digest, as xdr-detections does. Starting the emulator with `ACCEPT_EULA=Y` accepts Microsoft's licence for it.
 
 ---
 
 ## Anti-patterns
 
-- 🚨 **Reading a Key Vault list by sweeping every vault** - `ldo keyvault expiry` deliberately takes the vaults you name. Each refused request is logged in that vault, and Defender for Key Vault can flag one identity probing many as reconnaissance.
-- 🚨 **Leaving a temporary IP rule behind** - always pair `Add-Ldo*CurrentIpRule` with the `Remove-` call in `finally`.
-- ⚠️ **Treating exit 3 as a crash** - it means "ran fine, found something". Alert on it; fail on 1 and 2.
-- ⚠️ **Granting the Azure CLI app extra scopes to avoid an app registration** - use a dedicated public client app (`-p me`) for incidents, hunting, PIM and Message Center, so consent stays scoped and auditable.
-- ⚠️ **Trusting green detection tests alone** - tests written by the same hand as the query share its typos. Run `check --action-types` too.
-- 🔬 **Expecting `xdr timeline` to match the portal** - it is Advanced Hunting's 30 days of device events, without the portal's grouping and flags.
-- 🔬 **Parsing table output in scripts** - use `-o json` (a stable, snake_case contract held by tests) or `-o tsv` for `while read`.
+- 🚨 **Sweeping every Key Vault for expiry dates** - each refused request is logged in that vault, and Defender for Key Vault can flag one identity probing many as reconnaissance. That is why `ldo keyvault expiry` takes the vaults you name.
+- ⚠️ **Granting the Azure CLI app extra scopes to avoid an app registration** - use your own public client app (`-p me`) for incidents, hunting, PIM and Message Center. Consent then stays on that one app, where you can audit it.
+- 🔬 **Parsing table output in scripts** - use `-o json` (tests keep its snake_case keys stable), or `-o tsv` for `while read`.
 
 ---
 
 ## See Also
 
-- [ldo-cli on GitHub](https://github.com/libre-devops/ldo-cli) and its [docs](https://github.com/libre-devops/ldo-cli/tree/main/docs) - the source of truth for every command
-- [powershell-helpers on GitHub](https://github.com/libre-devops/powershell-helpers) and the [PowerShell Gallery package](https://www.powershellgallery.com/packages/LibreDevOpsHelpers)
-- [xdr-detections](https://github.com/libre-devops/xdr-detections) - both tools wired into a detection-as-code repo
 - [Defender XDR Cheatsheet](/docs/cheatsheets/defender-xdr-cheatsheet) - the APIs, tables and licensing underneath these commands
 - [KQL Cheatsheet](/docs/cheatsheets/kql-cheatsheet) - queries to feed `ldo xdr hunt` and `ldo logs query`
 - [Terraform Standards](/docs/documents/terraform-standards) and [Logging Standards](/docs/documents/logging-standards) - the conventions these tools follow

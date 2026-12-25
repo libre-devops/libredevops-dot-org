@@ -1,21 +1,23 @@
 ---
 title: Microsoft Defender XDR Cheatsheet
-description: Reference for Microsoft Defender XDR and Sentinel - licensing (E3, E5, E7, Defender Suite), free and granted data, default tables, retention and the data lake, primary vs secondary workspaces, ISOC, plus operational automation for Defender for Cloud (az security), Windows Defender Antivirus, Defender for Endpoint on Linux (mdatp), the Graph Security API, advanced hunting (KQL), Sentinel watchlists and incidents.
+description: "Microsoft Defender XDR and Sentinel: licences, free data, retention, ISOC and pricing, with commands for az security, mdatp, Graph, KQL and watchlists."
 ---
 
 # Microsoft Defender XDR Cheat Sheet
 
-Microsoft Defender XDR is not one product but a family of surfaces that share the unified `https://graph.microsoft.com/v1.0/security` API and the Defender portal. This sheet covers the four surfaces you will automate against from the command line: posture (Defender for Cloud), endpoint (Defender for Endpoint / XDR), the built-in Windows Defender Antivirus engine, and Defender for Endpoint on Linux.
+What Microsoft Defender XDR and Sentinel cost and collect under each licence, and the commands, API calls and queries for running them from a terminal, a runbook or a pipeline.
 
-> **Scope:** Blue-team and platform-engineering automation - SOC tooling, incident response runbooks, and posture-as-code. Assumes PowerShell 7+ for cross-platform automation, Bash for Linux endpoints, and Python 3.12+ for service integrations.
+> **Assumes:** PowerShell 7+, Bash for the Linux endpoints and Python 3.12+
 >
-> **Versions:** Microsoft Defender XDR (2024+) · Microsoft Sentinel · Graph Security API `v1.0` · Defender for Endpoint API (`api.securitycenter.microsoft.com`) · `mdatp` 101.x+ · Azure CLI 2.60+
+> **Versions:** Microsoft Defender XDR · Microsoft Sentinel · Graph Security API `v1.0` · Defender for Endpoint API (`api.security.microsoft.com`, token audience `api.securitycenter.microsoft.com`) · `mdatp` 101.x+ · Azure CLI 2.69+
 >
 > **Last reviewed:** December 2026
 
 ---
 
 ## The Four Surfaces
+
+The four share the Defender portal, but you automate each one through its own interface.
 
 | Surface | What it covers | Primary interface | Auth |
 |---|---|---|---|
@@ -24,15 +26,13 @@ Microsoft Defender XDR is not one product but a family of surfaces that share th
 | **Defender Antivirus** | The on-device AV engine on Windows | Built-in `Defender` PowerShell module (`Get-MpComputerStatus`, etc.) | Local admin on the host |
 | **Defender for Endpoint on Linux** | EDR + AV agent on Linux hosts | `mdatp` CLI | Local root/sudo on the host |
 
-> **See also:** [Defender XDR & Sentinel Tables](/docs/documents/defender-xdr-sentinel-tables) for a searchable reference of every table, how its data arrives and what it costs, and [KQL / Microsoft Defender](/docs/cheatsheets/kql-cheatsheet) for the threat-hunting query library that this sheet links into.
-
 ---
 
 # Licensing and Data
 
-What you license decides which tables exist, how long they are kept, and what they cost in Sentinel. This part covers the licence matrix, Microsoft 365 E7, the free and granted data, default tables and retention, primary versus secondary workspaces, and ISOC. For a per-table view of every table and how its data arrives, see the [Defender XDR & Sentinel Tables](/docs/documents/defender-xdr-sentinel-tables) reference.
+What you license decides which tables exist, how long they are kept and what they cost in Sentinel. The [Defender XDR & Sentinel Tables](/docs/documents/defender-xdr-sentinel-tables) reference lists every table, how its data arrives and what it costs.
 
-> Prices are USD list prices (Microsoft 365 per user per month from 1 July 2026; Sentinel East US, December 2026). UK and other regional prices differ - use the pricing calculator for quotes.
+> Prices are USD list prices (Microsoft 365 per user per month from 1 July 2026; Sentinel East US, December 2026). UK and other regional prices differ: use the pricing calculator for a quote.
 
 ## Which licence gives you what
 
@@ -52,27 +52,27 @@ What you license decides which tables exist, how long they are kept, and what th
 - **Renames:** Microsoft 365 E5 Security is now **Microsoft Defender Suite**; E5 Compliance is now **Microsoft Purview Suite**. Both still require Microsoft 365 E3
 - **2026 packaging changes:** E3 gains Defender for Office 365 P1 and Intune Plan 2; E5 gains Security Copilot, Endpoint Privilege Management and Cloud PKI. E3 went from $36 to $39 and E5 from $57 to $60 on 1 July 2026; Defender Suite stayed at $12
 - **Small business:** Defender Suite for Business Premium ($10) and Purview Suite for Business Premium ($10, or $15 for both) are capped at 300 seats
-- **Vulnerability Management premium is still a paid add-on** - it was not folded into Defender for Endpoint P2. Without it, the `DeviceTvm*` premium tables (browser extensions, certificates, hardware and firmware, baselines) stay empty
+- **Vulnerability Management premium is still a paid add-on**: it was not folded into Defender for Endpoint P2. Without it, the premium tables (`DeviceTvmBrowserExtensions`, `DeviceTvmCertificateInfo`, `DeviceTvmHardwareFirmware` and the `DeviceBaselineCompliance*` tables) stay empty for client devices; servers on Defender for Servers Plan 2 get the [premium capabilities](https://learn.microsoft.com/en-us/defender-vulnerability-management/defender-vulnerability-management-capabilities#vulnerability-management-capabilities-for-servers) without the add-on
 
 ## What Microsoft 365 E7 adds
 
-**Microsoft 365 E7: The Frontier Suite** went GA on 1 May 2026 at $99 per user per month (with and without Teams). It is:
+**Microsoft 365 E7: The Frontier Suite** went GA on 1 May 2026 at $99 per user per month ($90.45 without Teams). It is:
 
 - Microsoft 365 E5
 - \+ **Microsoft 365 Copilot**
 - \+ **Agent 365** (inventory, identity and controls for AI agents; also a $15 add-on for E5 and Business Premium)
-- \+ **Microsoft Entra Suite** - Private Access, Internet Access, ID Governance, ID Protection and Verified ID premium
+- \+ **Microsoft Entra Suite**: Private Access, Internet Access, ID Governance, ID Protection and Verified ID premium
 
-**For Defender and Sentinel, E7 adds nothing over E5.** The Sentinel grant is the same 5 MB per user per day, the Security Copilot allocation uses the same formula, and ISOC eligibility is the same. What E7 changes is the *data you can collect*:
+**For Defender and Sentinel, E7 adds nothing over E5.** The Sentinel grant (5 MB per user per day), the Security Copilot SCU formula and ISOC eligibility are the same. What changes is the data you can collect:
 
 | New data from E7 | Tables | Comes from |
 |---|---|---|
 | Global Secure Access traffic and alerts | `NetworkAccessTraffic`, `NetworkAccessConnectionEvents`, `NetworkAccessAlerts`, `NetworkAccessGenerativeAIInsights`, `RemoteNetworkHealthLogs`, `EnrichedMicrosoft365AuditLogs` | Entra Suite (Internet / Private Access), Entra diagnostic settings |
 | Agent identity risk | `AADRiskyAgents`, `AADAgentRiskEvents` (preview) | Agent 365 + ID Protection, Entra diagnostic settings |
 | Agent inventory | `AgentsInfo` (advanced hunting) | Defender XDR |
-| Copilot activity | `CopilotActivity` (lake-only) | Sentinel "Microsoft Copilot" connector |
+| Copilot activity | `CopilotActivity` | Sentinel "Microsoft Copilot" connector |
 
-None of these are on the E5/E7 data grant list - budget for them as billable, and send the high-volume GSA traffic to the lake tier.
+None of these are on the E5/E7 data grant list. Budget for them as billable, and send the high-volume GSA traffic to the lake tier.
 
 ## Free and granted data in Sentinel
 
@@ -86,11 +86,11 @@ None of these are on the E5/E7 data grant list - budget for them as billable, an
 | Sentinel health | `SentinelHealth` | `SentinelAudit` is billable |
 | Log Analytics built-ins | `Usage`, `Operation`, `Heartbeat` | |
 
-Free means free **ingestion** into the analytics tier. Analytics retention beyond 90 days is charged for all data, and whether these sources are also free when sent lake-only is not documented. Under [ISOC](#isoc-integrated-security-operations-center), Azure Activity and Office 365 Activity data is documented as included, with 90 days of retention. For the other sources, Microsoft has indicated that they stay free, but its ISOC documentation does not yet say so.
+Free means free **ingestion** into the analytics tier. Analytics retention beyond 90 days is charged for all data. Whether these sources are also free when sent lake-only is not documented. What stays free under ISOC is [further down](#isoc-integrated-security-operations-center).
 
 ### Microsoft 365 E5 / A5 / F5 / G5 / E7 data grant
 
-Up to **5 MB per user per day** of eligible data ingested into Sentinel, no sign-up, on EA, EAS or CSP agreements (including the suites' Security SKUs such as Defender Suite). The eligible tables:
+Up to **5 MB per user per day** of eligible data ingested into Sentinel, on EA, EAS or CSP agreements. There is no sign-up, and the suites' Security SKUs such as Defender Suite count too. The eligible tables:
 
 | Source | Tables |
 |---|---|
@@ -105,17 +105,17 @@ Up to **5 MB per user per day** of eligible data ingested into Sentinel, no sign
 - **Not covered:** `AlertInfo` and `UrlClickEvents` (both in the XDR connector), ID Protection risk tables, `MicrosoftGraphActivityLogs`, everything from E7's Entra Suite
 - **On the bill:** a $0 line "Free Benefit - M365 Defender Analysis" (simplified pricing) or "Free Benefit - M365 Defender Data Ingestion" (classic). Usage above the grant is billed at your normal rate
 - **Not documented:** whether the allowance is pooled across workspaces, and whether lake-tier ingestion counts
-- **Does not apply under ISOC** (below): Microsoft's transition guide says the benefit does not apply to ISOC usage
+- **Gone under [ISOC](#isoc-integrated-security-operations-center):** the benefit [does not apply to ISOC usage](https://learn.microsoft.com/en-us/azure/sentinel/transition-existing-sentinel-deployment#review-billing-changes-before-transitioning-to-isoc)
 
 ```kusto
-// How much of the grant was used each day
+// How much of each grant was used each day (OperationKey names the benefit)
 Operation
 | where TimeGenerated > ago(31d)
 | where Detail has "Benefit amount used"
-| project TimeGenerated, Detail
+| project TimeGenerated, OperationKey, Detail
 | order by TimeGenerated desc
 
-// What you actually pay for, by table, last 30 days (Quantity is in MB)
+// What you pay for, by table, last 30 days (Quantity is in MB)
 Usage
 | where TimeGenerated > ago(30d)
 | where IsBillable == true
@@ -129,22 +129,28 @@ Usage
 
 - Eligible tables: `SecurityAlert`, `SecurityBaseline`, `SecurityBaselineSummary`, `SecurityDetection`, `SecurityEvent`, `WindowsFirewall`, `ProtectionStatus`, `Update` / `UpdateSummary` (only when Update Management isn't running), `MDCFileIntegrityMonitoringEvents`, `WindowsEvent` (Security event stream only), `DeviceCustomFileEvents`, `DeviceCustomRegistryEvents`. The Azure Monitor page also lists `LinuxAuditLog`; the Defender for Cloud page does not
 - It applies to Sentinel ingestion on simplified pricing, and to Log Analytics ingestion only on classic pricing
-- In practice this is what pays for `SecurityEvent` from servers - collect the **Common** event set from Defender for Servers P2 machines and most estates stay inside it
-- Under ISOC (below), Microsoft has indicated that the grant still applies, but its ISOC documentation does not yet say so
+- This is what pays for `SecurityEvent` from servers: collect the **Common** event set from Defender for Servers P2 machines and most estates stay inside it
 
 ## What is there by default
 
 | When | What you get without configuring anything |
 |---|---|
-| Any Defender XDR licence with advanced hunting | All the native advanced hunting tables, **30 days**, in the Defender portal - no Sentinel needed |
+| Any Defender XDR licence with advanced hunting | All the native advanced hunting tables, **30 days**, in the Defender portal, no Sentinel needed |
 | Any Log Analytics workspace | `Usage`, `Operation`; `Heartbeat` once agents report |
 | Sentinel onboarded to the Defender portal (primary workspace) | Defender XDR connector connected automatically: incidents and alerts sync to `SecurityIncident` / `SecurityAlert` (free). Raw tables are **not** streamed until you tick them under *Connect events*. `IdentityInfo` becomes a native Defender table |
-| Sentinel data lake onboarding | Entra, Microsoft 365 and Azure Resource Graph asset data auto-ingested as system tables (Entra asset data billed at the lake ingestion rate) |
+| Sentinel data lake onboarding | Entra, Microsoft 365 and Azure Resource Graph asset data auto-ingested as system tables (asset data is [billed](https://learn.microsoft.com/en-us/azure/sentinel/datalake/enable-data-connectors#billing-considerations) at the lake ingestion rate, and for retention) |
 | New Sentinel customers since 1 July 2025 | Auto-onboarded to the Defender portal for the first workspace (when the user is Owner or User Access Administrator) |
 
-Everything else - Entra diagnostic settings, Azure Activity, Microsoft 365, AMA data collection rules, third-party connectors - is off until you connect it.
+Everything else (Entra diagnostic settings, Azure Activity, Microsoft 365, AMA data collection rules, third-party connectors) is off until you connect it.
 
-**The Defender XDR connector's *Connect events* list (21 tables):** the ten `Device*` tables (`DeviceInfo`, `DeviceNetworkInfo`, `DeviceProcessEvents`, `DeviceNetworkEvents`, `DeviceFileEvents`, `DeviceRegistryEvents`, `DeviceLogonEvents`, `DeviceImageLoadEvents`, `DeviceEvents`, `DeviceFileCertificateInfo`), five email tables (`EmailEvents`, `EmailUrlInfo`, `EmailAttachmentInfo`, `EmailPostDeliveryEvents`, `UrlClickEvents`), three identity tables (`IdentityLogonEvents`, `IdentityQueryEvents`, `IdentityDirectoryEvents`), `CloudAppEvents`, `AlertInfo` and `AlertEvidence`. Other advanced hunting tables can be kept in the workspace by setting their retention above 30 days in Defender portal > Tables; the `DeviceTvm*` tables never leave advanced hunting.
+The Defender XDR connector's *Connect events* list has 21 tables:
+
+- **Device:** `DeviceInfo`, `DeviceNetworkInfo`, `DeviceProcessEvents`, `DeviceNetworkEvents`, `DeviceFileEvents`, `DeviceRegistryEvents`, `DeviceLogonEvents`, `DeviceImageLoadEvents`, `DeviceEvents`, `DeviceFileCertificateInfo`
+- **Email:** `EmailEvents`, `EmailUrlInfo`, `EmailAttachmentInfo`, `EmailPostDeliveryEvents`, `UrlClickEvents`
+- **Identity:** `IdentityLogonEvents`, `IdentityQueryEvents`, `IdentityDirectoryEvents`
+- **Cloud apps and alerts:** `CloudAppEvents`, `AlertInfo`, `AlertEvidence`
+
+To keep another advanced hunting table in the workspace, set its retention above 30 days on the **Tables page**: Defender portal > Setup & configuration > Data management > Data & connectors > Tables (on the older menu, Microsoft Sentinel > Configuration > Tables). The `DeviceTvm*` tables never leave advanced hunting.
 
 ## Retention and tiers
 
@@ -152,17 +158,18 @@ Everything else - Entra diagnostic settings, Azure Activity, Microsoft 365, AMA 
 |---|---|---|---|
 | Defender XDR advanced hunting | 30 days | - (stream to Sentinel) | Included in the Defender licence |
 | XDR tables streamed to Sentinel | 30 days in the workspace | 90 days, then up to 2 years analytics / 12 years lake | 31-90 days: ingestion charged, no extra storage; beyond 90 days: storage too |
-| Sentinel analytics tier | 90 days | 2 years | Retention beyond 90 days about $0.10/GB-month |
+| Sentinel analytics tier | 90 days free, but the workspace setting may still be 30: check it | 2 years | Retention beyond 90 days about $0.10/GB-month |
 | Plain Log Analytics workspace (no Sentinel) | 30 days | 2 years | 31 days included in the ingestion price |
 | Sentinel data lake tier | Same as analytics retention when mirrored | 12 years | Lake storage about $0.026/GB-month, billed on 6:1 compressed size |
 | Lake-only tables | 30 days minimum | 12 years | No free retention |
-| ISOC (preview) | 90 days of Defender data included from 15 Nov 2026, by workload, and of Azure Activity and Office 365 Activity data | 180 days and beyond, by streaming to the workspace | Extended retention is charged, on new data only; beyond 90 days and up to 180 is billed at the 180-day rate. The ISOC overview page still says 30 days during preview |
+| [ISOC](#isoc-integrated-security-operations-center) (preview) | 90 days of Defender data included from 15 Nov 2026, by workload, and of Azure Activity and Office 365 Activity data. The ISOC overview page still says 30 days during preview | 180 days and beyond, by streaming to the workspace | Extended retention is charged |
 
 - **Sentinel data lake** went GA on 30 September 2025. Analytics-tier data is mirrored to the lake at no extra cost
 - **Lake meters (East US):** ingestion $0.05/GB, data processing $0.10/GB, storage $0.026/GB-month, query $0.005/GB scanned, advanced data insights (notebooks) $0.15 per vCore-hour
-- **The lake tier can't run analytics rules**, hunting queries, parsers, watchlists, workbooks or playbooks, and lake-only data is not in advanced hunting. Use **KQL jobs** to promote what you need back to the analytics tier, and **summary rules** to aggregate
+- **The lake tier can't run analytics rules**, hunting queries, parsers, watchlists, workbooks or playbooks. Use **KQL jobs** to promote what you need back to the analytics tier, and **summary rules** to aggregate
+- **Querying lake-only data** depends on when the tenant onboarded to the Sentinel data lake. If that was before 23 September 2026, lake-only data is not in advanced hunting: query it from data lake exploration. [Sentinel customers who onboarded after that date](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-microsoft-defender#known-issues) can query lake-tier tables in advanced hunting, but an analytics-tier table is readable there only for its analytics retention, and older data kept in the lake needs a search job
 - **Basic logs** are still supported but not being developed; you manage them from the Log Analytics workspace. **Auxiliary logs** tables are folded into the data lake when you onboard
-- **Lake-only ingestion of XDR tables** has been GA since February 2026 - useful for `DeviceNetworkEvents` and `DeviceProcessEvents` when you need history for investigations but not real-time detections
+- **Lake-only ingestion of XDR tables** has been GA since February 2026. It suits `DeviceNetworkEvents` and `DeviceProcessEvents` when you want the history for investigations and run no real-time detections on them
 - Customer-managed keys are not supported for lake data
 
 ## Sentinel pricing (East US, December 2026)
@@ -171,7 +178,7 @@ Everything else - Entra diagnostic settings, Azure Activity, Microsoft 365, AMA 
 |---|---|
 | Pay-as-you-go (simplified, analytics tier) | $4.30/GB |
 | Free trial | 10 GB/day for 31 days |
-| 50 GB/day tier (promotional) | $161.25/day until 31 Dec 2026, price held to 31 Mar 2027 |
+| 50 GB/day tier (promotional) | $161.25/day if you sign up by 31 Dec 2026, price held to 31 Mar 2027 |
 
 | Commitment tier (GB/day) | 100 | 200 | 300 | 400 | 500 | 1,000 | 2,000 | 5,000 | 10,000 | 25,000 | 50,000 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -180,74 +187,75 @@ Everything else - Entra diagnostic settings, Azure Activity, Microsoft 365, AMA 
 
 - **Simplified pricing** shows as one `sentinel` meter. Workspaces created before July 2023 may still be on **classic** pricing, where Log Analytics ingestion is billed separately
 - You can raise a commitment tier at any time but only lower it every 31 days
-- Prices above are from the Azure Retail Prices API; Microsoft's own pricing page footnotes can lag behind them
+- These prices are from the Azure Retail Prices API. The footnotes on Microsoft's own pricing page can lag behind it
 - **Prices differ by region.** Pay-as-you-go is $4.30/GB in East US but $5.38 in UK South and $5.59 in West Europe, and the tiers move with it. The [ISOC cost estimator](/docs/documents/isoc-cost-estimator) has every region's list prices
 
 ## Primary vs secondary workspaces
 
-When Sentinel is onboarded to the Defender portal, **one workspace per tenant is the primary**; you can add any number of secondaries (there is no workspace limit since July 2025).
+When Sentinel is onboarded to the Defender portal, **one workspace per tenant is the primary**. You can add any number of secondaries (there is no workspace limit since July 2025).
 
 | | Primary workspace | Secondary workspace |
 |---|---|---|
-| Defender XDR connector | Connected automatically; XDR alerts and incidents sync here only | Not connected - ingest Defender tables from Microsoft Sentinel > Configuration > Tables |
+| Defender XDR connector | Connected automatically; XDR alerts and incidents sync here only | Not connected: ingest Defender tables from the [Tables page](#what-is-there-by-default) |
 | Alert correlation | Correlated with Defender XDR data into unified incidents | **Not** correlated with Defender XDR or with other workspaces |
 | Incident queue | Unified queue in the Defender portal | Same unified queue, filterable by workspace |
 | Insider Risk Management alerts | Correlated | Not correlated |
 | Advanced hunting | Queried by default | Select the workspace, or use `workspace()` (results don't show the workspace name) |
-| Custom detections, hunting API queries, Workbooks in the Defender portal | Yes | No - primary only |
+| Custom detections, hunting API queries, Workbooks in the Defender portal | Yes | No, primary only |
 | Roles to onboard | Security Administrator **plus** Owner, or User Access Administrator + Microsoft Sentinel Contributor | Owner, or User Access Administrator + Microsoft Sentinel Contributor |
 
-- **Change the primary:** Defender portal > System > Settings > Microsoft Sentinel > Workspaces > *Set as primary*. The XDR connector moves with it; what happens to existing incidents is not documented - test in a quiet window
+- **Change the primary:** Defender portal > System > Settings > Microsoft Sentinel > Workspaces > *Set as primary*. The XDR connector moves with it. What happens to existing incidents is not documented, so test in a quiet window
 - **Multi-tenant (MTO):** each tenant has its own primary. Querying a secondary in another tenant needs Azure Lighthouse
 - **Design rule:** put everything you want correlated with Defender XDR in the primary. Use secondaries for data that must be separated (sovereignty, subsidiaries, a different retention or RBAC boundary) and accept that their alerts stand alone
 
 ## Moving to the Defender portal - what changes
 
-- **The Azure portal Sentinel experience is unsupported after 31 March 2027** (moved from July 2026). Expect a redirect with a two-week opt-out before then
+- **The Azure portal Sentinel experience is unsupported after 31 March 2027** (moved from July 2026). Sentinel pages in the Azure portal [redirect to the Defender portal](https://learn.microsoft.com/en-us/azure/sentinel/microsoft-sentinel-defender-portal#manage-redirection-to-the-defender-portal). Until that date each user can turn the redirect off for a workspace, two weeks at a time, in the Azure portal under Microsoft Sentinel > Settings > Defender portal redirection
 - Moving is free and needs a single Entra tenant. On onboarding, the standalone Defender for Office 365, Entra ID Protection, Defender for Cloud Apps, Defender for Endpoint and Defender for Identity connectors are disconnected (the XDR connector replaces them)
-- The **Fusion** rule is disabled - Defender XDR correlation replaces it - and Microsoft incident creation rules are deactivated
-- Alert-only analytics rules are not visible; automation rules can run up to 10 minutes later than before
-- `SecurityIncident` loses its **Description** field; incident and alert IDs and URLs change - fix any automation that stores or builds them
+- The **Fusion** rule is disabled (Defender XDR correlation replaces it) and Microsoft incident creation rules are deactivated
+- Alerts from analytics rules with incident creation turned off are not visible in the Defender portal; automation rules can run up to 10 minutes later than before
+- Incidents have a Defender ID and link (`ProviderIncidentId`, `providerIncidentUrl`), [titles can change](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender) and `SecurityIncident` loses its **Description** field. Fix any automation that stores or builds the Sentinel ID or URL, or matches on a title, before you move
 - Manually created and API-created incidents are not synced
 - For XDR tables, filter on `Timestamp`: `TimeGenerated` is overwritten for events that arrive more than 48 hours late
 - Customer-managed-key encryption of alerts and incidents is lost
 
 ## ISOC (Integrated Security Operations Center)
 
-ISOC is the Defender-portal-native SIEM billing model, in public preview since 23 September 2026, for Microsoft 365 E5, E7 and Defender Suite customers. Tenants without Sentinel can start in the Defender portal; existing Sentinel customers are not moved automatically.
+ISOC is the billing model for the SIEM in the Defender portal. It has been in public preview since 23 September 2026, for Microsoft 365 E5, E7 and Defender Suite customers. Tenants without Sentinel can start in the Defender portal; existing Sentinel customers are not moved automatically.
 
-- **Included:** native Defender data, with up to 90 days retention from 15 November 2026. Microsoft names 38 tables across Defender for Endpoint, Office 365, Identity, Cloud Apps, Cloud and the Entra advanced hunting tables, and says the benefit applies at the workload level, so other tables of those workloads (`DeviceInfo`, `DeviceNetworkInfo`) are expected to get it too. `AgentsInfo` and `IdentityAccountInfo` stay at 30 days. The [tables reference](/docs/documents/defender-xdr-sentinel-tables) has an *Under ISOC* filter
-- **Also included:** Azure Activity and Office 365 Activity data (`AzureActivity`, `OfficeActivity`). Microsoft's [advanced hunting overview](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-overview) gives both the same 90 days of included retention as the Defender data. They are workspace tables, so there is nothing to stream
+- **Included:** native Defender data, with up to 90 days retention from 15 November 2026. [38 tables are listed](https://learn.microsoft.com/en-us/defender-xdr/integrated-security-operations-data-billing-retention#90-day-retention) across alerts, behaviours, Defender for Endpoint, Office 365, Identity, Cloud Apps, Cloud and the Entra advanced hunting tables. The benefit applies at the workload level, so other tables of those workloads (`DeviceInfo`, `DeviceNetworkInfo`) are expected to get it too. `AgentsInfo` and `IdentityAccountInfo` stay at 30 days. The [tables reference](/docs/documents/defender-xdr-sentinel-tables) has an *Under ISOC* filter
+- **Also included:** Azure Activity and Office 365 Activity data (`AzureActivity`, `OfficeActivity`). Both have the same [90 days of included retention](https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-overview#extend-data-retention) as the Defender data. They are workspace tables, so there is nothing to stream
 - **Free:** threat intelligence ingestion, through TAXII, the upload and STIX APIs, and vendor connectors. Microsoft's own intelligence needs no ingestion: it is the advanced hunting table `ThreatIntelEntities`. Feeds of your own still go into `ThreatIntelIndicators`; keeping them in the data lake, or past the included retention, is charged as any retention is
 - **SAP:** the Sentinel solution for SAP is included at no extra cost for active production SIDs (November 2026)
-- **Longer retention:** streaming included Defender data to the workspace starts its retention at 180 days, charged, and new data only - there is no backfill. Beyond 90 days and up to 180 is billed at the 180-day rate. The price list's meter for it, *Defender Extended Retention*, is half the pay-as-you-go price ($1.20/GB in United States regions)
+- **Longer retention:** streaming included Defender data to the workspace starts its retention at 180 days. It is charged, on new data only: there is no backfill. Beyond 90 days and up to 180 is billed at the 180-day rate. The price list's meter for it, *Defender Extended Retention*, is half the pay-as-you-go price ($1.20/GB in United States regions)
 - **Everything else:** pay-as-you-go from 1 October 2026, priced by region: **$2.40/GB** in United States regions, **$2.88** in European regions (20% more; the UK, Switzerland and Norway included), **$3.12** everywhere else (30% more) and $3.00 in US Government regions. The Azure Retail Prices API lists it as *Microsoft Defender ISOC*
-- **Not yet documented:** Microsoft has indicated that the other data sources that are free in Sentinel (`SecurityAlert`, `SecurityIncident` and the like) stay free under ISOC, and that the Defender for Servers Plan 2 grant still applies, but its ISOC documentation does not yet say so. The price list does have a $0 *Free Data Ingestion* meter for ISOC
-- **The catch:** opting in converts every Sentinel workspace in the tenant and **cannot be undone**. There are no commitment tiers, the 5 MB/user/day E5/E7 grant does not apply, and a discount negotiated for Sentinel does not carry over: agree one for ISOC with your account team before you move
+- **Defender for Servers Plan 2 grant:** [still applies](https://learn.microsoft.com/en-us/defender-xdr/integrated-security-operations-data-billing-retention#defender-for-servers-plan-2-data-ingestion-benefit), to eligible security tables ingested into the ISOC analytics tier
+- **Not yet documented:** Microsoft has indicated that the other data sources that are free in Sentinel (`SecurityAlert`, `SecurityIncident` and the like) stay free under ISOC, but its ISOC documentation does not yet say so. The price list does have a $0 *Free Data Ingestion* meter for ISOC
+- **The catch:** opting in converts every Sentinel workspace in the tenant and **cannot be undone**. There are no commitment tiers, the 5 MB/user/day E5/E7 grant does not apply, and a discount negotiated for Sentinel does not carry over. Agree one for ISOC with your account team before you move
 - **Before you move:** tenants that onboarded to the Sentinel data lake before 23 September 2026 cannot opt in yet; table retention has to be on a value ISOC supports (90 or 180 days, not 120 or 150); and a dedicated cluster's commitment is still charged, with ISOC usage not counting toward it. ISOC usage does count toward a Microsoft Azure Consumption Commitment (MACC)
-- **Decide with numbers:** take last month's billable GB from `Usage`, subtract what the grant covered, and compare your effective $/GB with the ISOC price for your region - the [ISOC cost estimator](/docs/documents/isoc-cost-estimator) does this table by table, at your region's prices. Large commitment tiers usually lose out by moving: in East US, 2,000 GB/day and up are already at or below $2.40
+- **Decide with numbers:** take last month's billable GB from `Usage`, subtract what the grant covered, and compare your effective $/GB with the ISOC price for your region. The [ISOC cost estimator](/docs/documents/isoc-cost-estimator) does this table by table, at your region's prices. Large commitment tiers usually lose out by moving: in East US, 2,000 GB/day and up are already at or below $2.40
 
 ## Security Copilot and Microsoft Perception
 
 - **Security Copilot** is included with Microsoft 365 E5 and E7: 400 SCUs per month per 1,000 paid user licences (pro-rated, capped at 10,000), no roll-over. Defender Suite alone does not qualify. The SCUs cover Copilot in Sentinel but not Sentinel data lake compute or storage
-- **Microsoft Perception** (GA, November 2026) needs E5 or E7 but is billed pay-as-you-go separately - the SCU allocation does not cover it
-- Details in the [AI cheatsheet](/docs/cheatsheets/ai-cheatsheet#microsoft-azure-ai-services)
+- **Microsoft Perception** (GA, November 2026) needs E5 or E7 but is billed pay-as-you-go separately: the SCU allocation does not cover it
+- More in the [AI cheatsheet](/docs/cheatsheets/ai-cheatsheet#microsoft-azure-ai-services)
 
 ## The full works: a reference data set for an E5 / E7 tenant
 
-1. **Onboard Sentinel to the Defender portal** and choose the primary workspace deliberately (it gets correlation)
-2. **XDR connector:** stream the grant-covered tables you detect on (`Device*`, `Email*` except `UrlClickEvents` if budget is tight, `Identity*`, `CloudAppEvents`, `AlertEvidence`). Consider **lake-only** for `DeviceNetworkEvents` / `DeviceFileEvents` if you only need them for investigations
+1. **Onboard Sentinel to the Defender portal.** Choose the primary workspace before you build detections: only its alerts are correlated with Defender XDR
+2. **XDR connector:** stream the grant-covered tables you detect on (`Device*`, `Email*`, `Identity*`, `CloudAppEvents`, `AlertEvidence`). `UrlClickEvents` is outside the grant, so leave it out if the budget is tight. Consider **lake-only** for `DeviceNetworkEvents` / `DeviceFileEvents` if you only need them for investigations
 3. **Entra diagnostic settings:** the seven grant-covered categories, plus `RiskyUsers`, `UserRiskEvents` and the service-principal risk categories (small, billable). Send `MicrosoftGraphActivityLogs` to Basic or the lake
 4. **Free sources:** Azure Activity for every subscription (deploy the setting with Azure Policy), Microsoft 365, Sentinel health
 5. **Servers:** Azure Monitor Agent + "Windows Security Events via AMA" (Common set) on Defender for Servers P2 machines, so the 500 MB grant pays for it
 6. **High-volume network and platform logs** (firewalls via CEF, Azure Firewall, AKS audit, GSA traffic): resource-specific tables, DCR transformations to drop noise, and the lake tier for anything you don't alert on
-7. **Review monthly:** the `Usage` and `Operation` queries above, plus Defender portal > Tables to check each table's tier and retention
+7. **Review monthly:** the `Usage` and `Operation` queries above, plus the [Tables page](#what-is-there-by-default) for each table's tier and retention
 
 ---
 
 # Authentication
 
-Everything else on this page assumes you have a token. The catch with Defender is that the surfaces sit behind **different token audiences** - a token for Microsoft Graph will not work against the Defender for Endpoint API, and neither works against Azure Resource Manager. Acquire a token per resource.
+Each surface wants a token for its own **audience**. A Microsoft Graph token will not work against the Defender for Endpoint API, and neither works against Azure Resource Manager. The app roles each call needs are under [Permissions you will need](#permissions-you-will-need).
 
 ## Token audiences
 
@@ -258,7 +266,7 @@ Everything else on this page assumes you have a token. The catch with Defender i
 | Defender for Endpoint response actions | `https://api.securitycenter.microsoft.com` | isolate, scan, collect package, machine inventory |
 | Log Analytics direct query API | `https://api.loganalytics.io` | querying a workspace from the data plane |
 
-> 🔬 Pick your identity by where the code runs: **interactive** at a workstation, a **managed identity** on Azure compute, and **OIDC / workload identity federation** in CI/CD. Avoid long-lived client secrets entirely where you can - the only one of these that creates a credential to leak is the SPN-with-secret path.
+> 🚨 Never embed an Entra app secret in a script or a runbook. Sign in interactively at a workstation, use a **managed identity** on Azure compute and **OIDC / workload identity federation** in CI/CD: none of those leaves a secret behind to leak. Keep the secret-based sign-ins below for the places where none of the three will work.
 
 ## Azure CLI
 
@@ -269,11 +277,11 @@ az login --use-device-code
 
 # Service principal - secret, then certificate
 az login --service-principal -u "$APP_ID" -p "$CLIENT_SECRET" --tenant "$TENANT_ID"
-az login --service-principal -u "$APP_ID" -p ./cert.pem --tenant "$TENANT_ID"
+az login --service-principal -u "$APP_ID" --certificate ./cert.pem --tenant "$TENANT_ID"
 
 # Managed identity (on an Azure VM / Container App / Function)
 az login --identity                              # system-assigned
-az login --identity --username "$UAMI_CLIENT_ID" # user-assigned
+az login --identity --client-id "$UAMI_CLIENT_ID" # user-assigned
 
 # OIDC / workload identity federation (CI/CD) - exchange a federated token, no secret
 az login --service-principal -u "$APP_ID" --tenant "$TENANT_ID" --federated-token "$ID_TOKEN"
@@ -338,7 +346,7 @@ curl -s -H "Metadata: true" \
   jq -r '.access_token'
 ```
 
-A managed identity has no admin-consent UI, so its Graph and Defender app roles are granted by assignment. Do it once with the Graph PowerShell SDK:
+A managed identity has no admin-consent UI, so you assign its Graph and Defender app roles, once, with the Graph PowerShell SDK:
 
 ```powershell
 Connect-MgGraph -Scopes 'AppRoleAssignment.ReadWrite.All', 'Application.Read.All'
@@ -360,7 +368,7 @@ New-MgServicePrincipalAppRoleAssignment -ServicePrincipalId $mi.Id `
 
 ## OIDC / workload identity federation in CI/CD
 
-No secrets in the pipeline: the runner mints a short-lived OIDC token, and a **federated credential** on the app registration trusts it for a specific repo/branch/environment.
+The runner mints a short-lived OIDC token, and a **federated credential** on the app registration trusts it for a specific repo/branch/environment. There is no secret in the pipeline.
 
 ### Register the federated credential (one-time)
 
@@ -372,6 +380,8 @@ az ad app federated-credential create --id "$APP_ID" --parameters '{
   "audiences": ["api://AzureADTokenExchange"]
 }'
 ```
+
+On github.com, repositories created, renamed or transferred after 15 July 2026 (and older ones that opt in) put the owner and repository IDs in the subject: `repo:OWNER@OWNER-ID/REPO@REPO-ID:ref:refs/heads/main`. Get the IDs with `gh api repos/OWNER/REPO --jq '.owner.id, .id'`. See [immutable subject claims](https://docs.github.com/en/actions/reference/security/oidc#immutable-subject-claims).
 
 ### GitHub Actions
 
@@ -390,7 +400,7 @@ jobs:
           tenant-id: ${{ secrets.AZURE_TENANT_ID }}
           subscription-id: ${{ secrets.AZURE_SUBSCRIPTION_ID }}
       # az is now authenticated with no secret; tokens for any audience follow
-      - run: az security secure-scores show --name ascScore --query properties.score.percentage -o tsv
+      - run: az security secure-scores show --name ascScore --query percentage -o tsv
 ```
 
 ### Azure DevOps
@@ -426,15 +436,13 @@ ManagedIdentityCredential(client_id="<uami-client-id>")
 ClientSecretCredential(tenant_id="<tid>", client_id="<app-id>", client_secret="<secret>")
 ```
 
-`DefaultAzureCredential` is what every Python example below uses: it picks workload identity in CI (via the `AZURE_*` / federated-token-file env vars), a managed identity on Azure compute, and your `az login` session at a workstation - no code change between them.
-
-> **See also:** [Permissions you will need](#permissions-you-will-need) below for the exact app roles each operation requires, and the [AI Cheatsheet - Auth](/docs/cheatsheets/ai-cheatsheet) and [Azure Cheatsheet](/docs/cheatsheets/azure-cheatsheet) for the same identity patterns applied to other services.
+Every Python example below uses `DefaultAzureCredential`, with no code change between environments. It picks workload identity where the `AZURE_*` / federated-token-file env vars are set (AKS workload identity sets them), a managed identity on Azure compute, and the Azure CLI session at a workstation or in a pipeline (after `azure/login`, or inside an `AzureCLI@2` script).
 
 ---
 
 # Defender for Cloud (`az security`)
 
-Posture management for Azure subscriptions. Every command below requires a signed-in Azure CLI (`az login`) with at least **Security Reader** on the subscription; changing plans needs **Security Admin**.
+Every command below needs a signed-in Azure CLI (`az login`) with at least **Security Reader** on the subscription. Changing plans and dismissing alerts need **Security Admin**.
 
 ## Secure score
 
@@ -447,15 +455,15 @@ az security secure-scores show --name ascScore -o json
 ### Secure score as a single percentage
 
 ```bash
-az security secure-scores show --name ascScore \
-  --query "properties.score.percentage" -o tsv
+# A fraction: 0.5777 is 57.77%
+az security secure-scores show --name ascScore --query percentage -o tsv
 ```
 
 ### List per-control scores (which controls cost you the most)
 
 ```bash
-az security secure-scores-controls list \
-  --query "sort_by([].{control:displayName, current:score.current, max:score.max}, &max)[?max > \`0\`]" \
+az security secure-score-controls list \
+  --query "sort_by([?max > \`0\`].{control:displayName, current:current, max:max}, &max)" \
   -o table
 ```
 
@@ -471,8 +479,14 @@ az security assessment list -o json
 
 ```bash
 az security assessment list \
-  --query "[?status.code=='Unhealthy'].{name:displayName, resource:resourceDetails.id, severity:metadata.severity}" \
+  --query "[?status.code=='Unhealthy'].{name:displayName, resource:resourceDetails.Id}" \
   -o table
+
+# With severity, from Resource Graph (needs the resource-graph extension)
+az graph query --first 1000 -q "securityresources
+  | where type == 'microsoft.security/assessments' and properties.status.code == 'Unhealthy'
+  | project name = properties.displayName, severity = properties.metadata.severity, id" \
+  --query data -o table
 ```
 
 ## Defender plans (pricing tiers)
@@ -493,10 +507,10 @@ az security pricing show --name StorageAccounts -o json
 ### Enable a plan (Free -> Standard)
 
 ```bash
-az security pricing create --name StorageAccounts --tier Standard
+az security pricing create --name StorageAccounts --tier Standard --subplan DefenderForStorageV2
 ```
 
-> ⚠️ Enabling a Standard plan starts billing immediately. Scope it deliberately and pair the change with a budget alert.
+> ⚠️ Most plans are free for the first 30 days, then bill automatically. Malware scanning in Defender for Storage bills from the first day. Check the scope of the change and set a budget alert.
 
 ## Security alerts (Azure CLI)
 
@@ -517,34 +531,33 @@ az security alert show --name <alert-name> --location <region> -o json
 ### Dismiss an alert
 
 ```bash
+# Capital D: the lower-case value in the command's help is accepted and does nothing
 az security alert update --name <alert-name> --location <region> --status Dismiss
 ```
 
 ## Defender for Cloud via Az PowerShell
 
-The `Az.Security` module mirrors the CLI for engineers who live in PowerShell.
+The same checks with the `Az.Security` module.
 
 ```powershell
 Connect-AzAccount
 
 # Secure score and unhealthy assessments
 Get-AzSecuritySecureScore
-Get-AzSecurityAssessment | Where-Object { $_.StatusCode -eq 'Unhealthy' } |
-  Select-Object DisplayName, ResourceDetailsId
+Get-AzSecurityAssessment | Where-Object { $_.Status.Code -eq 'Unhealthy' } |
+  Select-Object DisplayName, Id
 
 # Plan tiers, and the active alerts
 Get-AzSecurityPricing | Select-Object Name, PricingTier
-Get-AzSecurityAlert | Where-Object { $_.State -eq 'Active' } |
-  Select-Object AlertDisplayName, ReportedSeverity, TimeGeneratedUtc
+Get-AzSecurityAlert | Where-Object { $_.Status -eq 'Active' } |
+  Select-Object AlertDisplayName, Severity, TimeGeneratedUtc
 ```
-
-> **See also:** [Azure - Auth & Context](/docs/cheatsheets/azure-cheatsheet) for service-principal creation and role assignment used by posture-as-code pipelines.
 
 ---
 
-# Windows Defender Antivirus
+# Microsoft Defender Antivirus
 
-The built-in `Defender` module ships with Windows - no install required. Run an elevated PowerShell session. These are host-local; for fleet-wide control use Intune, Group Policy, or the Defender for Endpoint API further down.
+The `Defender` module ships with Windows. Run these in an elevated PowerShell session. They only touch the local host: for a fleet, use Intune, Group Policy or the [Defender for Endpoint API](#list-and-act-on-devices-defender-for-endpoint-api-bash).
 
 ### Full engine and protection status
 
@@ -601,16 +614,18 @@ Get-MpThreat |
 
 ```powershell
 Add-MpPreference -ExclusionPath 'C:\app\data', 'C:\cache'
-Add-MpPreference -ExclusionProcess 'node.exe'
+Add-MpPreference -ExclusionProcess 'C:\Program Files\nodejs\node.exe'   # a bare name matches any path
 ```
 
-> 🔬 Exclusions are a common attacker persistence trick - they blind the engine to a folder. Treat the exclusion list as a security-sensitive config; review it in audits and alert on additions.
+> 🚨 Excluding a folder to "stop the AV noise" blinds the engine to it, and attackers add exclusions to do just that ([MITRE ATT&CK T1685](https://attack.mitre.org/techniques/T1685/)). Investigate the detection first. If you do need an exclusion, make it as narrow as possible, review the list in audits and alert on additions.
 
 ### Raise the cloud protection level (aggressive)
 
 ```powershell
 Set-MpPreference -CloudBlockLevel HighPlus -MAPSReporting Advanced -SubmitSamplesConsent SendAllSamples
 ```
+
+> ⚠️ `SendAllSamples` uploads suspicious files without asking, including documents that may hold personal data. The default, `SendSafeSamples`, asks first for those.
 
 ### List Attack Surface Reduction (ASR) rule states
 
@@ -630,13 +645,11 @@ Add-MpPreference -AttackSurfaceReductionRules_Ids 9e6c4e1f-7d60-472f-ba1a-a39ef6
                  -AttackSurfaceReductionRules_Actions Enabled
 ```
 
-> **See also:** [Windows](/docs/cheatsheets/windows-cheatsheet) for event-log and firewall context, and [Security - Defensive](/docs/cheatsheets/security-cheatsheet) for broader host hardening.
-
 ---
 
 # Defender for Endpoint on Linux (`mdatp`)
 
-The Linux agent exposes everything through the `mdatp` CLI. Most read commands work unprivileged; config changes need `sudo`. Output is human-readable by default; append nothing for the pretty form, or query single fields for scripts.
+Most read commands work unprivileged; config changes need `sudo`. Output is human-readable by default. In a script, query a single field or ask for JSON.
 
 ### Agent health (one field, script-friendly)
 
@@ -645,6 +658,8 @@ mdatp health --field healthy             # true / false
 mdatp health --field real_time_protection_enabled
 mdatp health --field definitions_status  # up_to_date / ...
 ```
+
+For a fleet check, run `mdatp health --field healthy` from your config-management tool (Ansible/Salt) and alert on anything that is not `true`.
 
 ### Full health dump as JSON
 
@@ -702,17 +717,16 @@ mdatp connectivity test
 sudo mdatp diagnostic create
 ```
 
-> 🔬 `mdatp health --field healthy` is the single best one-liner for a fleet health check - wire it into your config-management tool (Ansible/Salt) and alert on anything that is not `true`.
-
-> **See also:** [Linux](/docs/cheatsheets/linux-cheatsheet) for the systemd and journald context to confirm the `mdatp` daemon is running and logging.
-
 ---
 
 # Client Analyzer (sensor health triage)
 
-When a device shows as **Inactive**, **No sensor data**, or **Impaired communications** in the portal, the Microsoft Defender for Endpoint Client Analyzer (MDECA) is the first tool to reach for. It bundles onboarding state, cloud-connectivity results, configuration, and logs into one package you read locally or hand to Microsoft support. It runs on Windows, Linux, and macOS, before or after onboarding - so it doubles as a pre-flight prerequisites check.
+Reach for the [Microsoft Defender for Endpoint Client Analyzer](https://learn.microsoft.com/en-us/defender-endpoint/overview-client-analyzer) (MDECA) first when a device shows as **Inactive**, **No sensor data** or **Impaired communications** in the portal. It puts onboarding state, cloud-connectivity results, configuration and logs into one package that you read locally or hand to Microsoft support. It runs on Windows, Linux and macOS.
 
-> 🔬 Nothing is sent to Microsoft automatically. The output zip stays on the device and can contain PII (hostnames, usernames, IPs); share it with Microsoft CSS only through Secure File Exchange.
+- **Start with the connectivity test.** Most *Inactive* / *Impaired communications* sensors are a proxy or firewall blocking the MDE service URLs. Allow the documented URLs through the proxy
+- **Run it before a rollout too.** It catches unsupported distros / OS builds, missing dependencies and blocked URLs before you onboard
+
+> ⚠️ Nothing is sent to Microsoft automatically. The output zip stays on the device and can contain PII (hostnames, usernames, IPs). Store it like any other host forensic artefact, and share it with Microsoft CSS only through Secure File Exchange.
 
 ## Windows
 
@@ -730,18 +744,20 @@ On the modern unified solution the script calls `MDEClientAnalyzer.exe` for the 
 
 | Item | Why you care |
 |---|---|
-| `MDEClientAnalyzer.htm` | The main report - findings and remediation guidance, read this first |
+| `MDEClientAnalyzer.htm` | The main report, with findings and remediation guidance: read this first |
 | `SystemInfoLogs/RegOnboardedInfoCurrent.Json` | Onboarding state and org ID pulled from the registry |
 | `SystemInfoLogs/CertValidate.log` | Certificate revocation / TLS-inspection problems |
 | `EventLogs/sense.evtx`, `senseIR.evtx`, `utc.evtx` | EDR sensor, automated investigation, and DiagTrack logs |
 | `MdeConfigMgrLogs/*.json` | Security-management (Intune) policy and enforcement results |
 
+The [full list of files](https://learn.microsoft.com/en-us/defender-endpoint/run-analyzer-windows#result-package-contents-on-windows) is longer.
+
 ### What to look out for (Windows)
 
-- ⚠️ **ASR blocking the analyzer** - the ASR rule *Block process creations originating from PSExec and WMI commands* blocks the connectivity test. Temporarily set it to Audit, add a folder exclusion, or disable it for the run.
-- ⚠️ **PsExec must be allowed** - WDAC / app-control or AV blocking `PsExec.exe` stops the cloud checks. Allow it at least while the analyzer runs.
-- 🚨 **Signature errors mean tampering** - every script in the package is Microsoft-signed. If it exits with a signature error, read `issuerInfo.txt`; do not "fix" it by unblocking a modified file - re-download from the official link.
-- 🔬 **`Sense` stopped is normal pre-onboarding** - on a device that is not onboarded yet the EDR sensor is stopped and the report reflects that. Run the analyzer anyway to validate connectivity before you onboard.
+- ⚠️ **ASR can block the analyzer.** The rule *Block process creations originating from PSExec and WMI commands* stops the connectivity test. For the length of the run, set it to Audit, add a folder exclusion or disable it.
+- ⚠️ **PsExec must be allowed.** App Control for Business (formerly WDAC) or AV blocking `PsExec.exe` stops the cloud checks. Allow it at least while the analyzer runs.
+- 🚨 **Signature errors mean tampering.** Every script in the package is Microsoft-signed. If it exits with a signature error, read `issuerInfo.txt`, then download the package again from the official link. Do not "fix" it by unblocking a modified file.
+- 🔬 **`Sense` stopped is normal before onboarding.** The EDR sensor does not run until the device is onboarded, and the report shows it as stopped. Run the analyzer anyway to check connectivity before you onboard.
 
 ## Linux
 
@@ -759,11 +775,15 @@ cd /opt/microsoft/mdatp/tools/client_analyzer/python
 sudo ./mde_support_tool.sh -d
 ```
 
+Everything the bundle collects is [listed file by file](https://learn.microsoft.com/en-us/defender-endpoint/run-analyzer-linux#diagnostics-mode).
+
 ### Standalone (older agents, or running before install)
 
 ```bash
 # Binary build - no Python dependency, prefer this on servers
-wget --quiet -O XMDEClientAnalyzerBinary.zip https://aka.ms/XMDEClientAnalyzerBinary
+wget --quiet -O XMDEClientAnalyzerBinary.zip "https://go.microsoft.com/fwlink/?linkid=2336125"
+# Compare with the SHA-256 at https://learn.microsoft.com/en-us/defender-endpoint/run-analyzer-linux
+sha256sum XMDEClientAnalyzerBinary.zip
 unzip -q XMDEClientAnalyzerBinary.zip -d XMDEClientAnalyzerBinary
 cd XMDEClientAnalyzerBinary
 unzip -q SupportToolLinuxamd64Binary.zip      # or SupportToolLinuxarm64Binary.zip on ARM
@@ -777,25 +797,29 @@ chmod a+x mde_support_tool.sh
 sudo ./mde_support_tool.sh -d        # then collect with root
 ```
 
-> 🔬 The `unzip` package is required to install and `acl` to run. Behind a proxy, pass it through: `https_proxy=https://proxy:8080 sudo ./mde_support_tool.sh -d`.
+> 🔬 The `unzip` package is required to install and `acl` to run. Behind a proxy, set it after `sudo`, which otherwise drops it: `sudo https_proxy=https://proxy:8080 ./mde_support_tool.sh -d`.
 
 ### One-shot collection wrapper
 
-For ticket-driven collection it helps to turn the log level up to `debug` first (so the bundle captures verbose logs), run the analyzer, restore the level, then hand back the path with copy-paste transfer and cleanup advice. The quick one-liner:
+For a ticket, turn the log level up to `debug`, reproduce the problem (debug logging only covers what happens after the change), run the analyzer, then put the level back to `info`. Left on `debug`, `mdatp` writes verbose logs continuously and will fill the disk over time. The quick version:
 
 ```bash
-sudo mdatp log level set --level debug \
-  && sudo /opt/microsoft/mdatp/tools/client_analyzer/binary/MDESupportTool --bypass-disclaimer -d \
-  && sudo mdatp log level set --level info \
-  && ZIP=$(ls -t /tmp/*.zip 2>/dev/null | head -1) \
-  && sudo chown "$(whoami)" "$ZIP" \
-  && echo "OUTPUT_FILE:$ZIP" \
-  && echo "Off-host (by hostname): scp $(whoami)@$(hostname -f):$ZIP ./" \
-  && echo "Off-host (by IP):       scp $(whoami)@$(hostname -I | awk '{print $1}'):$ZIP ./" \
-  && echo "Remove when done:       rm -f $ZIP"
+{
+  OUT=$(mktemp -d)
+  sudo mdatp log level set --level debug
+  read -rp "Reproduce the problem, then press Enter to collect: "
+  sudo /opt/microsoft/mdatp/tools/client_analyzer/binary/MDESupportTool --bypass-disclaimer --outdir "$OUT" -d
+  sudo mdatp log level set --level info   # runs even if the collection fails
+  sudo chown -R "$(whoami)" "$OUT"
+  ZIP=$(ls "$OUT"/*.zip) \
+    && echo "OUTPUT_FILE:$ZIP" \
+    && echo "Off-host (by hostname): scp $(whoami)@$(hostname -f):$ZIP ./" \
+    && echo "Off-host (by IP):       scp $(whoami)@$(hostname -I | awk '{print $1}'):$ZIP ./"
+  echo "Remove when done:       rm -rf $OUT"
+}
 ```
 
-Or the same flow as a reusable script - structured logging on `stderr`, machine-parseable data lines on `stdout`, and a fallback if `--bypass-disclaimer` is not supported on the installed agent:
+The same flow as a reusable script. Logs go to `stderr`. The path of the zip, the `scp` commands to copy it off the host and the clean-up command go to `stdout`, so another script can parse them. The log level is restored on exit, even when the collection fails, and there is a fallback if the installed agent does not support `--bypass-disclaimer`:
 
 ```bash
 #!/usr/bin/env bash
@@ -810,9 +834,8 @@ set -euo pipefail
 # Logger (no jq required). Logs go to stderr so stdout stays reserved for
 # machine-parseable data lines (OUTPUT_FILE, transfer, cleanup).
 # LOG_LEVEL: DEBUG < INFO < WARN < ERROR (default INFO).
-# Level and message are colourised by severity (like PowerShell colours its
-# Write-* streams), but only when it will actually render - so piped into a
-# ticket or a file the output stays plain, with no raw ANSI escapes.
+# Level and message are coloured by severity, but only on a terminal, so output
+# piped into a ticket or a file has no raw ANSI escapes.
 # ---------------------------------------------------------------------------
 LOG_LEVEL="${LOG_LEVEL:-INFO}"
 
@@ -840,8 +863,7 @@ _log() {
   local want="${_LOG_WEIGHTS[$LOG_LEVEL]:-20}"
   local have="${_LOG_WEIGHTS[$level]:-20}"
   (( have < want )) && return 0
-  # Colour spans the level and the message (like PowerShell's Write-* streams);
-  # timestamp stays neutral, reset closes the line.
+  # Colour covers the level and the message, not the timestamp.
   printf '%s  %s%-5s  %s%s\n' \
     "$(date -u +'%Y-%m-%dT%H:%M:%SZ')" \
     "${_LOG_COLOURS[$level]:-}" "$level" "$msg" "$_LOG_RESET" >&2
@@ -856,7 +878,6 @@ log_error() { _log ERROR "$@"; }
 # Config
 # ---------------------------------------------------------------------------
 TOOL="/opt/microsoft/mdatp/tools/client_analyzer/binary/MDESupportTool"
-TMPDIR_OUT="/tmp"
 
 # ---------------------------------------------------------------------------
 # Main
@@ -866,23 +887,31 @@ if [[ ! -x "$TOOL" ]]; then
   exit 1
 fi
 
+OUT_DIR="$(mktemp -d)"
+
+restore_log_level() {
+  log_info "Restoring mdatp log level to info"
+  sudo mdatp log level set --level info
+}
+trap restore_log_level EXIT
+
 log_info "Setting mdatp log level to debug"
 sudo mdatp log level set --level debug
 
+log_info "Reproduce the problem now, collecting in ${REPRO_WAIT:-300} seconds"
+sleep "${REPRO_WAIT:-300}"
+
 log_info "Running client analyzer (diagnostic collection)"
-if ! sudo "$TOOL" --bypass-disclaimer -d; then
+if ! sudo "$TOOL" --bypass-disclaimer --outdir "$OUT_DIR" -d; then
   log_warn "--bypass-disclaimer not accepted, retrying with prompt auto-answer"
-  echo "y" | sudo "$TOOL" -d
+  echo "y" | sudo "$TOOL" --outdir "$OUT_DIR" -d
 fi
 
-log_info "Restoring mdatp log level to info"
-sudo mdatp log level set --level info
-
-log_debug "Searching for newest zip in $TMPDIR_OUT"
-ZIP="$(ls -t "$TMPDIR_OUT"/*.zip 2>/dev/null | head -1 || true)"
+log_debug "Searching for newest zip in $OUT_DIR"
+ZIP="$(ls -t "$OUT_DIR"/*.zip 2>/dev/null | head -1 || true)"
 
 if [[ -z "$ZIP" || ! -f "$ZIP" ]]; then
-  log_error "No output zip found in $TMPDIR_OUT"
+  log_error "No output zip found in $OUT_DIR"
   exit 1
 fi
 
@@ -894,16 +923,14 @@ USER_NAME="$(whoami)"
 HOST_FQDN="$(hostname -f)"
 HOST_IP="$(hostname -I | awk '{print $1}')"
 
-# Data lines on stdout, deliberately separate from the log stream above.
+# Data lines on stdout, separate from the logs on stderr.
 echo "OUTPUT_FILE:$ZIP"
 echo "To get this off the host, run (by hostname): scp ${USER_NAME}@${HOST_FQDN}:${ZIP} ./"
 echo "To get this off the host, run (by IP): scp ${USER_NAME}@${HOST_IP}:${ZIP} ./"
-echo "It is highly advised you remove this log file when done: rm -f $ZIP"
+echo "It is highly advised you remove this folder when done: sudo rm -rf $OUT_DIR"
 
 log_info "Done"
 ```
-
-> ⚠️ Restore the log level to `info` afterwards (the script does this even on the fallback path) - leaving `mdatp` on `debug` writes verbose logs continuously and will fill the disk over time. The output zip holds PII, so apply the same Secure File Exchange and cleanup discipline noted below.
 
 ### Targeted checks (the useful subcommands)
 
@@ -915,52 +942,46 @@ sudo ./MDESupportTool connectivitytest -o ~/MicrosoftDefenderATPOnboardingLinuxS
 # (distro support, min requirements, connectivity, mde_health, folder_perm)
 sudo ./MDESupportTool installation --all
 
-# Reproduce and capture a performance problem -> perf_benchmark.tar.gz
+# Reproduce and capture a performance problem (needs perf installed) -> perf_benchmark.tar.gz
 sudo ./MDESupportTool performance --frequency 500
-
-# auditd pegging the CPU? cap it to 2500 events/sec (affects every auditd consumer)
-sudo ./mde_support_tool.sh ratelimit -e true
 ```
 
 ### What to look out for (Linux)
 
-- 🚨 **auditd CPU storms** - on the auditd backend MDE adds rules that can spike CPU. Capture it with `performance`, then tame it with `ratelimit` or `exclude` - but remember `ratelimit` drops events for *all* auditd consumers, not just MDE.
-- ⚠️ **eBPF vs auditd backend** - the bundle records which provider is active (`ebpf_*` vs `auditd_*` files). Modern distros should be on eBPF; a silent fall back to auditd is a common root cause of performance tickets.
-- ⚠️ **CRLF line endings** - editing the wrapper scripts on Windows leaves CRLF endings that break them on Linux. Run `dos2unix` on anything you touched.
-- 🔬 **Read `installation_report.json` first** - `support_status`, `distro`, `connectivitytest`, and `folder_perm` tell you in one file whether the host is even a supported, reachable configuration.
-
-## Common triage across both
-
-- 🔬 **Connectivity is the usual culprit** - most *Inactive* / *Impaired communications* sensors are a proxy or firewall blocking the MDE service URLs. Run the analyzer's connectivity test before any deeper digging, and allow the documented MDE service URLs through the proxy.
-- 🔬 **Run it before onboarding too** - as a prerequisites checker it catches unsupported distros / OS builds, missing dependencies, and blocked URLs before a rollout.
-- ⚠️ **Treat the output as sensitive** - the result zip contains PII; share it with Microsoft only via Secure File Exchange, and store it like any other host forensic artifact.
-
-> **See also:** the [`mdatp`](#agent-health-one-field-script-friendly) commands above for day-to-day Linux agent control, [Windows Defender Antivirus](#full-engine-and-protection-status) for the on-device engine cmdlets, and Microsoft's [client analyzer overview](https://learn.microsoft.com/en-us/defender-endpoint/overview-client-analyzer) for the full file-by-file reference.
+- 🔬 **High CPU:** `sudo mdatp diagnostic ebpf-statistics` shows the busiest files, processes and system calls, and `performance` captures a trace. Leave the analyzer's `ratelimit` and `exclude` alone: they change auditd for every consumer on the host, and agents from `101.2408.0000` no longer use it.
+- ⚠️ **eBPF or Netlink:** `mdatp health --field supplementary_events_subsystem` should return `ebpf`. Where eBPF is [disabled or the kernel does not support it](https://learn.microsoft.com/en-us/defender-endpoint/linux-support-ebpf), the agent falls back to Netlink, which still captures process events but misses file and socket events.
+- ⚠️ **CRLF line endings:** editing the wrapper scripts on Windows leaves CRLF endings that break them on Linux. Run `dos2unix` on anything you touched.
+- 🔬 **Read `installation_report.json` first.** `support_status`, `distro`, `connectivitytest` and `folder_perm` tell you whether the host is supported and can reach the service.
 
 ---
 
 # Defender XDR - Graph Security API
 
-The unified `https://graph.microsoft.com/v1.0/security` surface returns alerts, incidents, and hunting results across every Defender product. Response actions on devices (isolate, scan, collect package) live on the older Defender for Endpoint API at `https://api.securitycenter.microsoft.com`.
+`https://graph.microsoft.com/v1.0/security` returns alerts, incidents and hunting results across every Defender product. Response actions on devices (isolate, scan, collect package) live on the Defender for Endpoint API at `https://api.security.microsoft.com`. Request its token for the old address, `https://api.securitycenter.microsoft.com`: some of its APIs still [refuse any other audience](https://learn.microsoft.com/en-us/defender-endpoint/api/exposed-apis-create-app-webapp) with a 403.
 
 ## Permissions you will need
 
 | Operation | Graph application permission | Defender for Endpoint permission |
 |---|---|---|
 | Read alerts / incidents | `SecurityAlert.Read.All`, `SecurityIncident.Read.All` | - |
-| Run advanced hunting | `ThreatHunting.Read.All` | `AdvancedQuery.Read.All` |
+| Run advanced hunting | `ThreatHunting.Read.All` | - (the Defender for Endpoint hunting API stops returning data on [1 February 2027](https://learn.microsoft.com/en-us/graph/api/resources/security-api-overview#advanced-hunting)) |
 | Isolate / release a device | - | `Machine.Isolate` |
 | Run AV scan on a device | - | `Machine.Scan` |
 | Collect investigation package | - | `Machine.CollectForensics` |
+| List devices | - | `Machine.Read.All` |
+| Read the status of a machine action | - | `Machine.ReadWrite.All` |
+| List alerts from the Defender for Endpoint API | - | `Alert.ReadWrite.All` |
 
 ## Get a token
 
-The examples below use `$TOKEN` for a Microsoft Graph token and `$MDE_TOKEN` for a Defender for Endpoint token - acquire each per the [Authentication](#token-audiences) section (they are different audiences). The quickest form once you have an Azure CLI session:
+The examples below use `$TOKEN` for Microsoft Graph and `$MDE_TOKEN` for Defender for Endpoint. From an Azure CLI session:
 
 ```bash
 TOKEN=$(az account get-access-token --resource https://graph.microsoft.com --query accessToken -o tsv)
 MDE_TOKEN=$(az account get-access-token --resource https://api.securitycenter.microsoft.com --query accessToken -o tsv)
 ```
+
+> ⚠️ When you are signed in as yourself, the Azure CLI's Graph token has a fixed set of scopes that leaves out `SecurityIncident.Read.All` and `ThreatHunting.Read.All`, so the incident and hunting calls below return 403. Sign the CLI in as a service principal or managed identity that has those permissions, or use `Connect-MgGraph -Scopes`.
 
 ### List high-severity new alerts
 
@@ -993,7 +1014,7 @@ curl -s -X POST "https://graph.microsoft.com/v1.0/security/runHuntingQuery" \
 
 ```bash
 curl -s -X POST \
-  "https://api.securitycenter.microsoft.com/api/machines/<machine-id>/isolate" \
+  "https://api.security.microsoft.com/api/machines/<machine-id>/isolate" \
   -H "Authorization: Bearer $MDE_TOKEN" \
   -H "Content-Type: application/json" \
   -d '{"Comment":"IR-1234 containment","IsolationType":"Full"}'
@@ -1002,24 +1023,26 @@ curl -s -X POST \
 ### List and act on devices (Defender for Endpoint API, Bash)
 
 ```bash
-MDE="https://api.securitycenter.microsoft.com/api"
+MDE="https://api.security.microsoft.com/api"
 
-# Onboarded machines, highest risk first
-curl -s -G "$MDE/machines" -H "Authorization: Bearer $MDE_TOKEN" \
-  --data-urlencode '$top=100' |
-  jq -r '.value | sort_by(.riskScore) | reverse[] | [.computerDnsName, .riskScore, .healthStatus] | @tsv'
+# The 20 onboarded machines at highest risk (riskScore is text, so rank it before sorting)
+curl -s "$MDE/machines" -H "Authorization: Bearer $MDE_TOKEN" |
+  jq -r '{High: 4, Medium: 3, Low: 2, Informational: 1} as $rank | .value
+    | map(select((.onboardingStatus // "" | ascii_downcase) == "onboarded"))
+    | sort_by(-($rank[.riskScore // ""] // 0)) | .[:20][]
+    | [.computerDnsName, .riskScore, .healthStatus] | @tsv'
 
-# Resolve a hostname to its machine id
+# Resolve a full DNS name to its machine id (a short name does not match)
 MID=$(curl -s -G "$MDE/machines" -H "Authorization: Bearer $MDE_TOKEN" \
-  --data-urlencode "\$filter=computerDnsName eq 'web01'" | jq -r '.value[0].id')
+  --data-urlencode "\$filter=computerDnsName eq 'web01.contoso.com'" | jq -r '.value[0].id // empty')
 
 # Run a full AV scan
-curl -s -X POST "$MDE/machines/$MID/runAntiVirusScan" \
+curl -s -X POST "$MDE/machines/${MID:?no machine found}/runAntiVirusScan" \
   -H "Authorization: Bearer $MDE_TOKEN" -H "Content-Type: application/json" \
   -d '{"Comment":"IR-1234","ScanType":"Full"}'
 
 # Collect an investigation (forensics) package
-curl -s -X POST "$MDE/machines/$MID/collectInvestigationPackage" \
+curl -s -X POST "$MDE/machines/${MID:?no machine found}/collectInvestigationPackage" \
   -H "Authorization: Bearer $MDE_TOKEN" -H "Content-Type: application/json" \
   -d '{"Comment":"IR-1234 forensics"}'
 
@@ -1040,31 +1063,34 @@ while [ -n "$url" ] && [ "$url" != "null" ]; do
 done
 ```
 
-### The same calls in PowerShell (no module, just `Invoke-AzRestMethod`)
+### The same calls in PowerShell (`Invoke-AzRestMethod`)
 
 ```powershell
 Connect-AzAccount
-$mde = 'https://api.securitycenter.microsoft.com'
+$mde      = 'https://api.security.microsoft.com'
+$audience = 'https://api.securitycenter.microsoft.com'   # the token is issued for the old address
 
-# Invoke-AzRestMethod handles the bearer token for the target resource for you
-$machines = (Invoke-AzRestMethod -Method GET -Uri "$mde/api/machines?`$top=100").Content |
+# -ResourceId sets the token audience: the cmdlet cannot work it out for the Defender host
+$machines = (Invoke-AzRestMethod -Method GET -ResourceId $audience -Uri "$mde/api/machines").Content |
   ConvertFrom-Json
+$risk = 'None', 'Informational', 'Low', 'Medium', 'High'   # riskScore is text, so rank it
 $machines.value |
-  Sort-Object riskScore -Descending |
+  Sort-Object { $risk.IndexOf([string]$_.riskScore) } -Descending |
   Select-Object computerDnsName, riskScore, healthStatus -First 20
 
 # Submit a response action
-$id = ($machines.value | Where-Object computerDnsName -eq 'web01').id
-Invoke-AzRestMethod -Method POST -Uri "$mde/api/machines/$id/isolate" `
+$id = ($machines.value | Where-Object computerDnsName -eq 'web01.contoso.com').id
+if (-not $id) { throw 'No machine found' }
+Invoke-AzRestMethod -Method POST -ResourceId $audience -Uri "$mde/api/machines/$id/isolate" `
   -Payload (@{ Comment = 'IR-1234 containment'; IsolationType = 'Full' } | ConvertTo-Json)
 ```
 
 ### Or with the Microsoft Graph PowerShell SDK
 
 ```powershell
-Connect-MgGraph -Scopes 'SecurityAlert.Read.All', 'SecurityIncident.Read.All'
+Connect-MgGraph -Scopes 'SecurityAlert.Read.All', 'SecurityIncident.Read.All', 'ThreatHunting.Read.All'
 
-Get-MgSecurityIncident -Filter "status eq 'active'" -Top 20 |
+Get-MgSecurityIncident -Filter "status eq 'active'" -Top 20 -ExpandProperty alerts |
   Select-Object Id, DisplayName, Severity, @{n='Alerts';e={$_.Alerts.Count}}
 
 # Run an advanced hunting query through the SDK
@@ -1074,17 +1100,15 @@ $body = @{ query = 'DeviceProcessEvents | where Timestamp > ago(1h) | take 10' }
   -Body ($body | ConvertTo-Json)).results
 ```
 
-> 🚨 Device isolation and AV scans are high-impact response actions. Gate them behind an approval step in any automation, log the `Comment` with a ticket reference, and make sure your runbook documents how to **release** isolation (`/unisolate`).
-
-> **See also:** [KQL - Threat Hunting](/docs/cheatsheets/kql-cheatsheet) for the hunting queries you pass to `runHuntingQuery`, and the [AI Cheatsheet - Security Copilot](/docs/cheatsheets/ai-cheatsheet) for natural-language incident triage over the same data.
+> 🚨 Isolation cuts a host off the network. A false positive that auto-isolates a domain controller is a self-inflicted outage. Put an approval step in front of isolation and AV scans in any automation, put a ticket reference in the `Comment` and log it, and document and rehearse how to **release** isolation (`/unisolate`).
 
 ---
 
 # Advanced Hunting (KQL)
 
-Defender XDR advanced hunting runs KQL over the device, identity, email, and cloud-app tables. These are Defender-response-oriented snippets; the [KQL cheatsheet](/docs/cheatsheets/kql-cheatsheet) holds the full table reference and the broader hunting library.
+Response queries over the device, identity, email and cloud-app tables. The [KQL cheatsheet](/docs/cheatsheets/kql-cheatsheet) has the full table reference and the wider hunting library: processes, network, identity, email and multi-stage alert chaining.
 
-### Devices that are candidates for isolation (active high-severity alerts)
+### Devices that are candidates for isolation (high-severity alerts in the last 24 hours)
 
 ```kql
 AlertInfo
@@ -1096,12 +1120,13 @@ AlertInfo
 | sort by Alerts desc
 ```
 
-### LSASS credential access (Mimikatz-style)
+### LSASS memory dumps (`comsvcs.dll` or ProcDump)
 
 ```kql
 DeviceProcessEvents
 | where Timestamp > ago(7d)
-| where FileName in~ ("rundll32.exe", "procdump.exe", "taskmgr.exe")
+| where FileName =~ "rundll32.exe" or FileName startswith "procdump"
+    or ProcessVersionInfoOriginalFileName =~ "procdump"   // a renamed copy
 | where ProcessCommandLine has_any ("lsass", "MiniDump", "comsvcs.dll")
 | project Timestamp, DeviceName, AccountName, FileName, ProcessCommandLine
 ```
@@ -1111,29 +1136,27 @@ DeviceProcessEvents
 ```kql
 DeviceRegistryEvents
 | where Timestamp > ago(7d)
-| where RegistryKey has @"Windows Defender\Exclusions"
+| where RegistryKey has_any (@"Windows Defender\Exclusions", "ASROnlyExclusions", "ASROnlyPerRuleExclusions")
 | where ActionType == "RegistryValueSet"
 | project Timestamp, DeviceName, RegistryKey, RegistryValueName, InitiatingProcessAccountName
 ```
 
-### Map an alert to the full device timeline (pivot)
+### Map an alert to the device timeline (pivot)
 
 ```kql
 let target = "<device-id>";
-union DeviceProcessEvents, DeviceNetworkEvents, DeviceFileEvents, DeviceLogonEvents
+union withsource=SourceTable DeviceProcessEvents, DeviceNetworkEvents, DeviceFileEvents, DeviceLogonEvents
 | where Timestamp between (ago(2h) .. now())
 | where DeviceId == target
 | sort by Timestamp asc
-| project Timestamp, $table, ActionType, FileName, RemoteIP, AccountName
+| project Timestamp, SourceTable, ActionType, FileName, RemoteIP, AccountName
 ```
-
-> **See also:** [KQL - Threat Hunting](/docs/cheatsheets/kql-cheatsheet) for processes, network, identity, and email hunting plus multi-stage alert chaining.
 
 ---
 
 # Running KQL from the CLI and SDKs
 
-The portal is fine for ad-hoc hunting, but runbooks, scheduled jobs, and CI need to run KQL headless against the Log Analytics / Sentinel workspace. The same query runs three ways.
+The portal is fine for ad-hoc hunting. Runbooks, scheduled jobs and CI need to run the query against the Log Analytics / Sentinel workspace.
 
 ### Azure CLI - `az monitor log-analytics query`
 
@@ -1151,10 +1174,11 @@ az monitor log-analytics query \
 
 ```powershell
 $wsid = (Get-AzOperationalInsightsWorkspace -ResourceGroupName $rg -Name $ws).CustomerId
-$kql  = 'DeviceProcessEvents | where Timestamp > ago(1h) | summarize Count=count() by DeviceName'
+# Sort in the query: the cmdlet returns every value as text
+$kql  = 'DeviceProcessEvents | where Timestamp > ago(1h) | summarize Count=count() by DeviceName | sort by Count desc'
 
 $result = Invoke-AzOperationalInsightsQuery -WorkspaceId $wsid -Query $kql
-$result.Results | Sort-Object Count -Descending | Format-Table
+$result.Results | Format-Table
 ```
 
 ### Python - `azure-monitor-query`
@@ -1180,9 +1204,7 @@ if response.status == LogsQueryStatus.SUCCESS:
             print(dict(zip(table.columns, row)))
 ```
 
-> 🔬 Device tables (`DeviceProcessEvents`, etc.) are queryable through Log Analytics only when the workspace receives Defender XDR data via the connector. With raw Defender data only, hunt through Graph `runHuntingQuery` instead - the [PowerShell](#or-with-the-microsoft-graph-powershell-sdk) and [Python](#authenticated-client-with-retry-and-retry-after-handling) clients above both do this.
-
-> **See also:** [KQL - Operational Monitoring](/docs/cheatsheets/kql-cheatsheet) for host-health, downtime, and request queries you can run the same way.
+> 🔬 Device tables (`DeviceProcessEvents`, etc.) are queryable through Log Analytics only when the workspace receives Defender XDR data via the connector. If it does not, hunt through Graph `runHuntingQuery`: the [PowerShell](#or-with-the-microsoft-graph-powershell-sdk) example above and the [Python](#authenticated-client-with-retry-and-retry-after-handling) client below both do this.
 
 ---
 
@@ -1205,7 +1227,7 @@ ARM=$(az account get-access-token --resource https://management.azure.com --quer
 
 ```bash
 curl -s -H "Authorization: Bearer $ARM" \
-  "$BASE/watchlists?api-version=$API" | jq '.value[] | {alias:.name, items:.properties.numberOfLinesToSkip}'
+  "$BASE/watchlists?api-version=$API" | jq '.value[] | {alias:.name, name:.properties.displayName, searchKey:.properties.itemsSearchKey}'
 ```
 
 ### Create a watchlist from inline CSV
@@ -1243,43 +1265,45 @@ curl -s -X DELETE "$BASE/watchlists/HighValueAssets?api-version=$API" \
 ### Join a watchlist inside a detection (KQL)
 
 ```kql
-let HVA = _GetWatchlist('HighValueAssets');
+let HVA = _GetWatchlist('HighValueAssets') | extend HostKey = tolower(SearchKey);
 DeviceLogonEvents
 | where Timestamp > ago(1h)
 | where LogonType == "RemoteInteractive"
-| join kind=inner HVA on $left.DeviceName == $right.Hostname
+// DeviceName is an FQDN and the join is case-sensitive: match on the short name in lower case
+| extend HostKey = tolower(tostring(split(DeviceName, ".")[0]))
+| join kind=inner HVA on HostKey
 | where Tier == "0"
 | project Timestamp, DeviceName, AccountName, Tier, Owner
 ```
 
 ## Incidents (Azure CLI via `az rest`)
 
-Sentinel has no dedicated first-class CLI for most operations, so `az rest` against the management API is the portable path. It reuses the `$BASE` and `$API` variables from above.
+The incident and watchlist commands in the `az sentinel` extension are all still marked Experimental, so use `az rest` against the management API. It reuses `$BASE` and `$API` from above.
+
+> ⚠️ If the workspace is onboarded to the Defender portal, use the Graph `security/incidents` API for incidents: [read](#get-an-incident-with-its-alerts), [update](https://learn.microsoft.com/en-us/graph/api/security-incident-update). The response of the API below [changes after onboarding](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender#configure-apis): `providerName` becomes `Microsoft XDR` and `providerIncidentUrl` is added.
 
 ### List active incidents
 
 ```bash
+# Active means someone is working on it: use 'New' for the ones nobody has picked up
 az rest --method get \
   --url "$BASE/incidents?api-version=$API&\$filter=properties/status eq 'Active'" \
-  --query "value[].{title:properties.title, severity:properties.severity, number:properties.incidentNumber}" \
+  --query "value[].{incidentId:name, number:properties.incidentNumber, title:properties.title, severity:properties.severity}" \
   -o table
 ```
 
 ### Close an incident as a true positive
 
 ```bash
-az rest --method put \
-  --url "$BASE/incidents/<incident-id>?api-version=$API" \
-  --headers "Content-Type=application/json" \
-  --body '{
-    "properties": {
-      "title": "Suspicious LSASS access on web01",
-      "status": "Closed",
-      "severity": "Medium",
-      "classification": "TruePositive",
-      "classificationReason": "SuspiciousActivity"
-    }
-  }'
+URL="$BASE/incidents/<incident-id>?api-version=$API"
+
+# PUT sends the whole incident: read it, change the status, write it back
+az rest --method get --url "$URL" |
+  jq '{etag, properties: (.properties
+        | {title, description, severity, owner, labels, firstActivityTimeUtc, lastActivityTimeUtc}
+        + {status: "Closed", classification: "TruePositive", classificationReason: "SuspiciousActivity"})}
+      | del(..|nulls)' |
+  az rest --method put --url "$URL" --headers "Content-Type=application/json" --body @-
 ```
 
 ### Add an investigation comment
@@ -1291,39 +1315,49 @@ az rest --method put \
   --body '{"properties":{"message":"Triaged by automation - device isolated, escalated to tier 2."}}'
 ```
 
-## Incidents and watchlists (Az PowerShell, `Az.SecurityInsights`)
+## Incidents and watchlists (Az PowerShell)
 
 ```powershell
 Install-Module Az.SecurityInsights -Scope CurrentUser
 
-# Triage queue - active incidents, newest first
+# Triage queue - open incidents, newest first (Name is the $incidentId used below)
 Get-AzSentinelIncident -ResourceGroupName $rg -WorkspaceName $ws |
-  Where-Object Status -eq 'Active' |
+  Where-Object Status -in 'New', 'Active' |
   Sort-Object CreatedTimeUtc -Descending |
-  Select-Object IncidentNumber, Title, Severity, Owner
+  Select-Object Name, Number, Title, Severity, Status, OwnerAssignedTo
 
-# Close an incident
-Update-AzSentinelIncident -ResourceGroupName $rg -WorkspaceName $ws -Id $incidentId `
-  -Title 'Suspicious LSASS access on web01' -Status Closed -Severity Medium `
-  -Classification TruePositive -ClassificationReason SuspiciousActivity
+# Close an incident (Title and Severity are required: pass its own values)
+$incident = Get-AzSentinelIncident -ResourceGroupName $rg -WorkspaceName $ws -Id $incidentId
+Update-AzSentinelIncident -InputObject $incident -Title $incident.Title -Severity $incident.Severity `
+  -Status Closed -Classification TruePositive -ClassificationReason SuspiciousActivity
 
-# Comment, then manage watchlists
+# Add a comment
 New-AzSentinelIncidentComment -ResourceGroupName $rg -WorkspaceName $ws `
   -IncidentId $incidentId -Message 'Triaged by automation.'
 
-Get-AzSentinelWatchlist -ResourceGroupName $rg -WorkspaceName $ws
-New-AzSentinelWatchlist -ResourceGroupName $rg -WorkspaceName $ws -Alias HighValueAssets `
-  -DisplayName 'High Value Assets' -Provider 'LibreDevOps' -Source 'Local file' `
-  -ItemsSearchKey 'Hostname' -RawContent (Get-Content ./assets.csv -Raw)
-```
+# Watchlists: Az.SecurityInsights has no cmdlets for them, so call the REST API
+$watchlists = "/subscriptions/$((Get-AzContext).Subscription.Id)/resourceGroups/$rg" +
+  "/providers/Microsoft.OperationalInsights/workspaces/$ws/providers/Microsoft.SecurityInsights/watchlists"
 
-> **See also:** [PowerShell - Microsoft Sentinel](/docs/cheatsheets/powershell-cheatsheet) for watchlist export helpers, and [Azure - Azure Monitor & Log Analytics](/docs/cheatsheets/azure-cheatsheet) for the workspace the watchlist lives in.
+((Invoke-AzRestMethod -Method GET -Path "${watchlists}?api-version=2024-03-01").Content |
+  ConvertFrom-Json).value.properties | Select-Object watchlistAlias, displayName, itemsSearchKey
+
+$body = @{ properties = @{
+    displayName    = 'High Value Assets'
+    provider       = 'LibreDevOps'
+    source         = 'Local file'
+    itemsSearchKey = 'Hostname'
+    contentType    = 'text/csv'
+    rawContent     = Get-Content ./assets.csv -Raw
+} } | ConvertTo-Json
+Invoke-AzRestMethod -Method PUT -Path "$watchlists/HighValueAssets?api-version=2024-03-01" -Payload $body
+```
 
 ---
 
 # Python Reference Implementation
 
-A small, typed client that authenticates once with `azure-identity` and reuses the token across Graph and Defender for Endpoint calls. Install: `pip install azure-identity httpx tenacity`.
+A small typed client. One `azure-identity` credential covers Graph and Defender for Endpoint, and each call asks it for a token for the right audience. Install: `pip install azure-identity httpx tenacity`.
 
 ### Authenticated client with retry and Retry-After handling
 
@@ -1333,12 +1367,12 @@ from __future__ import annotations
 import httpx
 from azure.identity import DefaultAzureCredential
 from tenacity import (
-    retry, retry_if_exception, stop_after_attempt,
+    RetryCallState, retry, retry_if_exception, stop_after_attempt,
     wait_exponential_jitter,
 )
 
 GRAPH = "https://graph.microsoft.com/v1.0"
-MDE = "https://api.securitycenter.microsoft.com/api"
+MDE = "https://api.security.microsoft.com/api"
 
 _RETRYABLE = {408, 429, 500, 502, 503, 504}
 
@@ -1350,6 +1384,19 @@ def _is_retryable(exc: BaseException) -> bool:
     if isinstance(exc, httpx.HTTPStatusError):
         return exc.response.status_code in _RETRYABLE
     return False
+
+
+_backoff = wait_exponential_jitter(max=60)
+
+
+def _wait(state: RetryCallState) -> float:
+    # Wait as long as Retry-After asks, otherwise back off.
+    exc = state.outcome.exception() if state.outcome else None
+    if isinstance(exc, httpx.HTTPStatusError):
+        retry_after = exc.response.headers.get("Retry-After", "")
+        if retry_after.isdigit():
+            return float(retry_after)
+    return _backoff(state)
 
 
 class DefenderClient:
@@ -1365,7 +1412,7 @@ class DefenderClient:
 
     @retry(
         retry=retry_if_exception(_is_retryable),
-        wait=wait_exponential_jitter(initial=2, max=60),
+        wait=_wait,
         stop=stop_after_attempt(5),
         reraise=True,
     )
@@ -1428,10 +1475,11 @@ rows = client.run_hunting_query(
 )
 print(f"{len(rows)} matching process events")
 
-# Find a high-risk host and kick off a full scan
+# List the high-risk devices, then scan the one that was approved
 for machine in client.list_machines(odata_filter="riskScore eq 'High'"):
-    print("scanning", machine["computerDnsName"])
-    client.run_av_scan(machine["id"], comment="auto-triage", scan_type="Full")
+    print(machine["id"], machine["computerDnsName"])
+
+client.run_av_scan("<machine-id>", comment="IR-1234 approved scan", scan_type="Full")
 ```
 
 ### Sentinel watchlist via the management SDK
@@ -1449,7 +1497,7 @@ for wl in client.watchlists.list(resource_group_name="<rg>", workspace_name="<ws
 
 ### Incidents with the Microsoft Graph SDK (async)
 
-The official `msgraph-sdk` is the typed alternative to hand-rolled HTTP - it pages, deserialises, and refreshes tokens for you.
+The official `msgraph-sdk` is typed, deserialises responses and refreshes tokens for you, so you write no HTTP. `get()` returns one page: use [`PageIterator`](https://learn.microsoft.com/en-us/graph/sdks/paging) from `msgraph_core` for the rest.
 
 ```python
 # pip install msgraph-sdk azure-identity
@@ -1471,13 +1519,11 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-> **See also:** [Python](/docs/cheatsheets/python-cheatsheet) for `DefaultAzureCredential` setup and async patterns, and [Logging Standards](/docs/documents/logging-standards) for emitting these calls as structured JSON with trace correlation.
-
 ---
 
 # Workbooks
 
-Sentinel and Azure Monitor workbooks are KQL-backed dashboards stored as ARM resources (`Microsoft.Insights/workbooks`). Treat them as code: author in the portal, export the JSON, and deploy through your pipeline so every environment renders the same SOC view.
+Sentinel and Azure Monitor workbooks are KQL dashboards stored as ARM resources (`Microsoft.Insights/workbooks`). Author one in the portal, export the JSON (Edit > Advanced Editor > Gallery Template), check it into source control and deploy it from your pipeline. With `workspaceResourceId` as a parameter, the same template lands in dev, test and prod.
 
 ### Deploy a workbook from a template (Bicep)
 
@@ -1510,40 +1556,37 @@ az deployment group create \
 ### Example workbook tile query (alert volume by severity)
 
 ```kql
-AlertInfo
-| where Timestamp > ago(30d)
-| summarize Alerts = count() by bin(Timestamp, 1d), Severity
+SecurityAlert
+| where TimeGenerated > ago(30d)
+| summarize Alerts = dcount(SystemAlertId) by bin(TimeGenerated, 1d), AlertSeverity
 | render timechart
 ```
-
-> 🔬 Export the workbook JSON straight from the portal (Edit -> Advanced Editor -> Gallery Template) and check it into source control. Parameterise the `workspaceResourceId` so the same template lands in dev, test, and prod.
-
-> **See also:** [KQL](/docs/cheatsheets/kql-cheatsheet) for the queries that power workbook tiles, and [Bicep](/docs/cheatsheets/bicep-cheatsheet) for the deployment-as-code patterns above.
 
 ---
 
 # PowerShell Reference - LibreDevOpsHelpers
 
-The [`LibreDevOpsHelpers`](https://www.powershellgallery.com/packages/LibreDevOpsHelpers) module wraps every surface on this page behind consistent, logged cmdlets. It handles token caching and refresh, exponential backoff with `Retry-After`, and a single 401-refresh retry through `Invoke-LdoGraphRequest`, so the Defender cmdlets stay thin.
+The [`LibreDevOpsHelpers`](https://www.powershellgallery.com/packages/LibreDevOpsHelpers) module has cmdlets for Defender for Cloud, Defender XDR, Defender for Endpoint, Defender Antivirus and `mdatp`, but none for Sentinel watchlists or workbooks. The Graph and Defender for Endpoint cmdlets go through `Invoke-LdoGraphRequest`, which caches the token, backs off, honours `Retry-After` and refreshes the token once on a 401.
 
 ```powershell
 Install-Module LibreDevOpsHelpers -Scope CurrentUser
-Connect-AzAccount   # or a managed identity in CI
+Connect-AzAccount   # Graph and Defender for Endpoint cmdlets, or a managed identity in CI
+az login            # Defender for Cloud cmdlets run the Azure CLI
 ```
 
 ### Defender for Cloud posture
 
 ```powershell
-(Get-LdoDefenderSecureScore).properties.score.percentage
+(Get-LdoDefenderSecureScore).percentage
 Get-LdoDefenderRecommendation -UnhealthyOnly
-Set-LdoDefenderPlan -Name StorageAccounts -Tier Standard
+Set-LdoDefenderPlan -Name Containers -Tier Standard   # no sub-plan option: use az, as above, for Storage
 ```
 
 ### Defender XDR alerts and hunting
 
 ```powershell
 Get-LdoDefenderAlert -Severity high -Status new
-Invoke-LdoDefenderHuntingQuery -Query 'DeviceProcessEvents | take 10'
+Invoke-LdoDefenderHuntingQuery -Query 'DeviceProcessEvents | where Timestamp > ago(1h) | take 10'
 ```
 
 ### Endpoint response actions
@@ -1554,7 +1597,7 @@ Invoke-LdoDefenderDeviceIsolation -DeviceId $id -Release        # release isolat
 Invoke-LdoDefenderAvScan -DeviceId $id -ScanType Full
 ```
 
-### Windows Defender Antivirus (Windows only)
+### Microsoft Defender Antivirus (Windows only)
 
 ```powershell
 (Get-LdoDefenderAvStatus).RealTimeProtectionEnabled
@@ -1572,52 +1615,51 @@ Update-LdoMdatpDefinition
 Add-LdoMdatpExclusion -Path /opt/app
 ```
 
-The module's request layer is reusable on its own: `Invoke-LdoGraphRequest` gives you the same retry, backoff, and 401-refresh behaviour against any Graph endpoint.
+`Invoke-LdoGraphRequest` also works on its own, against any Graph endpoint:
 
 ```powershell
-# Read with automatic paging-friendly retries
+# Read one page, with retries (follow '@odata.nextLink' for the rest)
 Invoke-LdoGraphRequest -Uri 'https://graph.microsoft.com/v1.0/security/incidents?$top=10'
 
 # Write, body is JSON-serialised for you
 Invoke-LdoGraphRequest -Method Post `
   -Uri 'https://graph.microsoft.com/v1.0/security/runHuntingQuery' `
-  -Body @{ query = 'AlertInfo | where Severity == "High" | take 5' }
+  -Body @{ query = 'AlertInfo | where Timestamp > ago(1d) | where Severity == "High" | take 5' }
 ```
-
-> **See also:** [PowerShell](/docs/cheatsheets/powershell-cheatsheet) for the broader Azure automation helpers, and [PowerShell Standards](/docs/documents/powershell-standards) for the strict-mode, structured-error, and logging conventions these cmdlets follow.
 
 ---
 
 ## Anti-patterns
 
-- 🚨 **Automating isolation with no human gate** - device isolation cuts a host off the network. A false positive that auto-isolates a domain controller is a self-inflicted outage. Require approval, log a ticket reference, and rehearse the release path.
-- 🚨 **Client secrets in scripts** - never embed an Entra app secret in a runbook. Use a managed identity (`DefaultAzureCredential`) in CI and on Azure-hosted runners, or a workload identity federation, so there is no secret to leak.
-- ⚠️ **Over-scoped Graph permissions** - an app with `Machine.Isolate` and `Machine.Scan` is a response weapon. Grant the narrowest set per automation, and split read-only hunting apps from response apps.
-- ⚠️ **AV exclusions as a fix** - excluding a folder to "stop the AV noise" blinds the engine and is a known persistence technique. Investigate the detection instead; if an exclusion is genuinely needed, make it as narrow as possible and review it regularly.
-- 🔬 **Polling alerts instead of streaming** - hammering `alerts_v2` on a tight loop wastes throttling budget. Stream alerts and incidents to Sentinel or an event hub and react to them, rather than polling the API.
-- 🔬 **Hunting queries with no time bound** - `runHuntingQuery` over an unscoped table is slow and can time out. Always lead with `| where Timestamp > ago(...)` exactly as you would in the portal.
-- ⚠️ **Ignoring `Retry-After`** - the Graph and Defender APIs throttle aggressively (HTTP 429). Honour the `Retry-After` header and back off; a fixed-interval retry just prolongs the throttling.
-- ⚠️ **Streaming every XDR table "because E5 pays for it"** - the grant is 5 MB per user per day, not unlimited. `DeviceNetworkEvents` and `DeviceProcessEvents` alone can blow through it on busy estates. Check `Usage` and `Operation` monthly and send investigation-only data to the lake.
-- ⚠️ **Assuming free means free forever** - free sources are free to *ingest*; analytics retention beyond 90 days is still charged, and opting into ISOC removes the E5/E7 grant for the whole tenant, permanently.
-- ⚠️ **Putting correlated data in a secondary workspace** - only the primary workspace's alerts are correlated with Defender XDR incidents. Choose the primary deliberately before you build detections on it.
-- 🔬 **Hunting `ThreatIntelligenceIndicator`** - it stopped receiving data in July 2025. Queries still run and silently return stale rows; move them to `ThreatIntelIndicators`.
-- 🔬 **Building automation on incident IDs or URLs before moving to the Defender portal** - both change on onboarding, and `SecurityIncident.Description` stops being populated.
+- ⚠️ **Over-scoped API permissions:** an app with `Machine.Isolate` and `Machine.Scan` is a response weapon. Grant the narrowest set per automation, and split read-only hunting apps from response apps.
+- 🔬 **Polling alerts:** hammering `alerts_v2` in a tight loop wastes throttling budget. Stream alerts and incidents to Sentinel or an event hub and react to them there.
+- 🔬 **Hunting queries with no time bound:** `runHuntingQuery` over an unscoped table is slow and can time out. Always lead with `| where Timestamp > ago(...)`, as you would in the portal.
+- ⚠️ **Ignoring `Retry-After`:** the Graph and Defender APIs throttle aggressively (HTTP 429). Honour the header and back off; a fixed-interval retry prolongs the throttling.
+- ⚠️ **Streaming every XDR table "because E5 pays for it":** E5 pays for 5 MB per user per day. `DeviceNetworkEvents` and `DeviceProcessEvents` alone can blow through that on busy estates. Check `Usage` and `Operation` monthly and send investigation-only data to the lake.
+- 🔬 **Hunting `ThreatIntelligenceIndicator`:** it stopped receiving data after 31 July 2025. Queries still run but return nothing (or only old rows, if you keep the table for longer), which looks the same as no match. Move them to `ThreatIntelIndicators`.
 
 ---
 
 ## See Also
 
 - [Defender XDR & Sentinel Tables](/docs/documents/defender-xdr-sentinel-tables) - every table, how its data arrives, licence and Sentinel cost
-- [KQL / Microsoft Defender Cheatsheet](/docs/cheatsheets/kql-cheatsheet) - advanced-hunting tables and threat-hunting query library
+- [KQL / Microsoft Defender Cheatsheet](/docs/cheatsheets/kql-cheatsheet) - advanced-hunting tables, threat-hunting queries, and host-health, downtime and request queries
 - [Libre DevOps CLI & PowerShell Helpers](/docs/cheatsheets/ldo-cheatsheet) - `ldo xdr` for devices, incidents and detection-as-code from the terminal
-- [Security Cheatsheet](/docs/cheatsheets/security-cheatsheet) - host-level offensive and defensive tooling for investigation
-- [PowerShell Cheatsheet](/docs/cheatsheets/powershell-cheatsheet) - Sentinel watchlist and automation helpers
-- [Azure Cheatsheet](/docs/cheatsheets/azure-cheatsheet) - workspace, RBAC, and Az CLI context
-- [AI Cheatsheet](/docs/cheatsheets/ai-cheatsheet) - Security Copilot for natural-language incident triage
+- [Security Cheatsheet](/docs/cheatsheets/security-cheatsheet) - host hardening, and offensive and defensive tooling for investigation
+- [Windows Cheatsheet](/docs/cheatsheets/windows-cheatsheet) - event logs and the firewall
+- [Linux Cheatsheet](/docs/cheatsheets/linux-cheatsheet) - systemd and journald, for checking that the `mdatp` daemon is running and logging
+- [PowerShell Cheatsheet](/docs/cheatsheets/powershell-cheatsheet) - Sentinel watchlist export and automation helpers
+- [PowerShell Standards](/docs/documents/powershell-standards) - the strict-mode, structured-error and logging conventions the `LibreDevOpsHelpers` cmdlets follow
+- [Python Cheatsheet](/docs/cheatsheets/python-cheatsheet) - `DefaultAzureCredential` setup and async patterns
+- [Bicep Cheatsheet](/docs/cheatsheets/bicep-cheatsheet) - the deployment side of the workbook template
+- [Azure Cheatsheet](/docs/cheatsheets/azure-cheatsheet) - workspaces and RBAC, with service principals and role assignment under [Auth & Context](/docs/cheatsheets/azure-cheatsheet#auth--context)
+- [AI Cheatsheet](/docs/cheatsheets/ai-cheatsheet) - Security Copilot for natural-language incident triage, and [the same identity patterns](/docs/cheatsheets/ai-cheatsheet#access-control--authentication) for AI services
 - [Logging Standards](/docs/documents/logging-standards) - structured JSON logging and trace correlation for these integrations
 - [Microsoft Defender XDR docs](https://learn.microsoft.com/en-us/defender-xdr/) - official product documentation
-- [Sentinel billing](https://learn.microsoft.com/en-us/azure/sentinel/billing) - free data sources, meters and the E5/E7 benefit
-- [Defender portal onboarding](https://learn.microsoft.com/en-us/azure/sentinel/microsoft-sentinel-defender-portal) - primary and secondary workspaces, what changes
-- [Graph Security API](https://learn.microsoft.com/en-us/graph/api/resources/security-api-overview) - alerts, incidents, and hunting reference
-- [Defender for Endpoint API](https://learn.microsoft.com/en-us/defender-endpoint/management-apis) - device response action reference
+- [Sentinel billing](https://learn.microsoft.com/en-us/azure/sentinel/billing) - free data sources and how they show on the bill
+- [Sentinel benefit for Microsoft 365 E5 and E7](https://azure.microsoft.com/en-us/pricing/offers/sentinel-microsoft-365-offer/) - the 5 MB per user per day grant and what it covers
+- [Sentinel in the Defender portal](https://learn.microsoft.com/en-us/azure/sentinel/microsoft-sentinel-defender-portal) - the two portals compared, and the 31 March 2027 date
+- [Multiple workspaces in the Defender portal](https://learn.microsoft.com/en-us/azure/sentinel/workspaces-defender-portal) - primary and secondary workspaces
+- [Graph Security API](https://learn.microsoft.com/en-us/graph/api/resources/security-api-overview) - alerts, incidents and hunting reference
+- [Defender for Endpoint API](https://learn.microsoft.com/en-us/defender-endpoint/api/exposed-apis-list) - every API, including the device response actions
 - [`mdatp` command reference](https://learn.microsoft.com/en-us/defender-endpoint/linux-resources) - Defender for Endpoint on Linux
