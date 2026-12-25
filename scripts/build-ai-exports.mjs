@@ -67,7 +67,7 @@ function toMarkdown(body, url) {
         if (f) fence = fence === null ? f[1] : fence === f[1] ? null : fence;
         if (fence === null && !f) {
             if (/^import\s.+\sfrom\s['"]/.test(line)) continue;
-            if (/^\s*<AiExport\b/.test(line)) continue;
+            if (/^\s*(<AiExport\b|<\/ToolShell>)/.test(line)) continue;
             const shell = line.match(/^\s*<ToolShell slug="([a-z0-9-]+)">/);
             if (shell) {
                 out.push(`${toolNamed(shell[1]).purpose} It runs in the browser at ${url}\n\nAlways validate the output yourself before you use it.`);

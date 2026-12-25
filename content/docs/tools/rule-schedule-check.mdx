@@ -1,14 +1,22 @@
 ---
-title: Rule schedule check
-description: Check whether a Microsoft Sentinel scheduled analytics rule misses late events or counts them twice, and copy the settings that fix it.
+title: Sentinel rule schedule check
+description: Find out if a Microsoft Sentinel scheduled or NRT analytics rule misses events that arrive late, and get the settings that fix it.
 ---
 
 import { RuleScheduleCheck } from '@/components/tools/lazy'
 import { ToolShell } from '@/components/tools/tool-shell'
 
-# Rule schedule check
+# Sentinel rule schedule check
 
-<ToolShell slug="rule-schedule-check"><RuleScheduleCheck /></ToolShell>
+<ToolShell slug="rule-schedule-check">
+
+Say something happens at 10:04 and its log reaches Sentinel at 10:06. A rule that runs every 5 minutes and looks back 5 minutes runs at 10:05, when the event is not there yet, and at 10:10, when it is too old. It never alerts, and Sentinel reports no error.
+
+That rule is filled in below as an example. Put in the settings of yours: they are on the **Set rule logic** step of the rule.
+
+<RuleScheduleCheck />
+
+</ToolShell>
 
 ## What it leaves out
 
@@ -16,3 +24,4 @@ import { ToolShell } from '@/components/tools/tool-shell'
 - **Your data.** It knows only the delay you enter. Measure it for each table the rule reads and use the longest, because one slow connector is enough to lose events.
 - **The rest of the query.** An `ago()` inside the query that is shorter than the lookback cuts the lookback down, and the check cannot see it.
 - **Custom detections.** Defender XDR [checks them by ingestion time and groups the duplicates](https://learn.microsoft.com/en-us/defender-xdr/custom-detection-rules#lookback), so use the check for Sentinel analytics rules only.
+- **Other data in an NRT query.** Whether a second table in a join is cut to the same minute is not documented. Test it before you rely on it.
