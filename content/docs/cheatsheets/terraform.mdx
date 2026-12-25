@@ -1379,6 +1379,179 @@ module "key_vault" {
 }
 ```
 
+### Publish a module on the public Registry from the command line
+
+The first publish of a module is a form in HCP Terraform (Registry, Public namespaces). The helper below sends the same request, for one module or many. After that, every new version tag arrives by itself.
+
+You need `curl`, `jq`, a login from `terraform login`, a namespace that your HCP Terraform organisation manages, and at least one version tag in the repository.
+
+```bash
+terraform login                    # once: saves the token the helper uses
+just registry-publish --check      # say what would happen, send nothing
+just registry-publish              # publish this repository's module
+
+# Several at once, without just
+./scripts/registry-publish.sh my-org/terraform-azurerm-key-vault my-org/terraform-azurerm-storage
+```
+
+The `just` recipe lets each module repository publish itself. It needs the [GitHub CLI](https://cli.github.com).
+
+```just
+# Publish this repository's module on the public Terraform Registry. First time only: later tags arrive by themselves.
+registry-publish *options:
+    @./scripts/registry-publish.sh {{ options }} "$(gh repo view --json nameWithOwner --jq .nameWithOwner)"
+```
+
+Save this as `scripts/registry-publish.sh` and make it executable:
+
+```bash
+#!/usr/bin/env bash
+#
+# registry-publish - list Terraform modules on the public Terraform Registry for the first time.
+# Usage: registry-publish.sh [--check] [--organisation <name>] <owner>/terraform-<provider>-<name>...
+
+set -Eeuo pipefail
+
+readonly HCP_API='https://app.terraform.io/api/v2'
+readonly REGISTRY_API='https://registry.terraform.io/v1/modules'
+readonly CREDENTIALS_FILE="${HOME}/.terraform.d/credentials.tfrc.json"
+readonly REPOSITORY_PATTERN='^([A-Za-z0-9-]+)/terraform-([a-z0-9]+)-([A-Za-z0-9][A-Za-z0-9_-]*)$'
+
+log() { printf '%s\n' "$*" >&2; }
+
+usage() {
+  cat <<'USAGE'
+Usage: registry-publish.sh [--check] [--organisation <name>] <owner>/terraform-<provider>-<name>...
+  --check         Say what would be published and send nothing
+  --organisation  HCP Terraform organisation that manages the namespace (default: the owner)
+  -h, --help      Show this help
+USAGE
+}
+
+# TF_TOKEN_app_terraform_io in CI, otherwise the token that `terraform login` saved.
+read_token() {
+  if [[ -n "${TF_TOKEN_app_terraform_io:-}" ]]; then
+    printf '%s' "${TF_TOKEN_app_terraform_io}"
+  elif [[ -r "${CREDENTIALS_FILE}" ]]; then
+    jq --exit-status --raw-output '.credentials["app.terraform.io"].token' "${CREDENTIALS_FILE}"
+  else
+    return 1
+  fi
+}
+
+# Prints the body, then the status code on a line of its own.
+request() { curl --silent --show-error --max-time 60 --write-out '\n%{http_code}' "$@"; }
+
+# The token goes to curl through a file descriptor, so it never shows up in `ps`.
+hcp() {
+  request --header @<(printf 'Authorization: Bearer %s' "${token}") \
+    --header 'Content-Type: application/vnd.api+json' "$@"
+}
+
+# Prints the versions the Registry lists for namespace/name/provider, one per line.
+listed_versions() {
+  local reply
+  reply="$(request "${REGISTRY_API}/$1/versions")" || return 1
+  case "${reply##*$'\n'}" in
+    200) jq --raw-output '.modules[0].versions[]?.version | select(. != "")' <<<"${reply%$'\n'*}" ;;
+    404) ;;
+    *) return 1 ;;
+  esac
+}
+
+# Prints the id of the Terraform Cloud GitHub App installation for the owner.
+find_installation() {
+  local owner="$1" reply
+  reply="$(hcp "${HCP_API}/organizations/${organisation}/github-app-installations")" || return 1
+  [[ "${reply##*$'\n'}" == 200 ]] || return 1
+  jq --exit-status --raw-output --arg owner "${owner}" '
+    first(.data[] | select((.attributes.name | ascii_downcase) == ($owner | ascii_downcase)) | .id)
+  ' <<<"${reply%$'\n'*}"
+}
+
+publish_module() {
+  local repository="$1" owner provider name module versions installation body reply status expected
+  if [[ ! "${repository}" =~ ${REPOSITORY_PATTERN} ]]; then
+    log "${repository}: expected <owner>/terraform-<provider>-<name>"
+    return 1
+  fi
+  owner="${BASH_REMATCH[1]}" provider="${BASH_REMATCH[2]}" name="${BASH_REMATCH[3]}"
+  module="${owner}/${name}/${provider}"
+  local organisation="${organisation:-${owner}}"
+
+  versions="$(listed_versions "${module}")" || { log "${module}: the Registry did not answer"; return 1; }
+  if [[ -n "${versions}" ]]; then
+    log "${module}: already published (${versions//$'\n'/, })"
+    return 0
+  fi
+
+  installation="$(find_installation "${owner}")" || {
+    log "${module}: organisation ${organisation} has no GitHub App installation for ${owner}, or the token cannot see it"
+    return 1
+  }
+  if [[ "${check}" == true ]]; then
+    log "${module}: not published yet, would publish ${repository}"
+    return 0
+  fi
+
+  body="$(jq --null-input --arg repository "${repository}" --arg installation "${installation}" \
+    --arg organisation "${organisation}" '{data: {
+      attributes: {vcs_repo: {identifier: $repository, github_app_installation_id: $installation}},
+      organization_name: $organisation}}')"
+  reply="$(hcp --data "${body}" "${HCP_API}/organizations/${organisation}/registry/modules")" || return 1
+  status="${reply##*$'\n'}" reply="${reply%$'\n'*}"
+  if [[ "${status}" == 409 ]]; then
+    log "${module}: the Registry has an entry without versions, so ask HashiCorp support to repair it"
+    return 1
+  elif [[ "${status}" != 201 ]]; then
+    log "${module}: refused with HTTP ${status}: ${reply}"
+    return 1
+  fi
+
+  # The Registry reads the tags one by one, so wait until it lists all of them.
+  expected="$(jq '.versions | length' <<<"${reply}")"
+  for _ in {1..15}; do
+    versions="$(listed_versions "${module}")" || versions=''
+    if [[ -n "${versions}" ]] && (($(wc -l <<<"${versions}") >= expected)); then
+      log "${module}: published (${versions//$'\n'/, })"
+      return 0
+    fi
+    sleep "${POLL_SECONDS:-4}"
+  done
+  log "${module}: accepted, but the Registry does not list all ${expected} versions yet"
+  return 1
+}
+
+main() {
+  local check=false organisation='' token repository failed=0
+  local -a repositories=()
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --check) check=true; shift ;;
+      --organisation) organisation="${2:?--organisation needs a name}"; shift 2 ;;
+      -h | --help) usage; return 0 ;;
+      -*) log "Unknown option: $1"; usage >&2; return 2 ;;
+      *) repositories+=("$1"); shift ;;
+    esac
+  done
+  [[ ${#repositories[@]} -gt 0 ]] || { usage >&2; return 2; }
+  token="$(read_token)" || { log "No token: run 'terraform login', or set TF_TOKEN_app_terraform_io"; return 1; }
+
+  for repository in "${repositories[@]}"; do
+    publish_module "${repository}" || failed=1
+  done
+  return "${failed}"
+}
+
+if [[ "${BASH_SOURCE[0]}" == "${0}" ]]; then
+  main "$@"
+fi
+```
+
+> ⚠️ HashiCorp does not document this endpoint (`POST /organizations/<name>/registry/modules`), so it can change without notice. It worked on 25 December 2026. Publishing accepts the Registry's terms, just as the tick box in the form does.
+
+> **A renamed repository can fail.** If the module is still listed under its old name, the Registry can answer with a 500 and leave an entry without versions. Later attempts get a 409 and Resync does not find it, so ask [HashiCorp support](https://github.com/hashicorp/terraform-registry-support).
+
 ### Passing a provider alias into a module
 
 A child module inherits the default provider configuration. An aliased one has to be passed in the `providers` map. A child module needs only its `required_providers`. Keep `provider` blocks out of it: a module that has its own cannot be used with `count`, `for_each` or `depends_on`. If a module needs two configurations of one provider, it declares them in `required_providers` with `configuration_aliases = [azurerm.hub, azurerm.spoke]`.
