@@ -230,6 +230,22 @@ export const TOOLS: Tool[] = [
             { name: 'Libre DevOps Sentinel watchlist module', url: 'https://registry.terraform.io/modules/libre-devops/sentinel-watchlist/azapi/5.1.0' },
         ],
     },
+    {
+        slug: 'subnet-planner',
+        title: 'Subnet planner',
+        purpose: 'List what goes in a virtual network and get a subnet for each, with the size, name and delegation Azure needs, as Terraform.',
+        group: 'Azure',
+        keywords: ['subnet calculator', 'CIDR calculator', 'VNet', 'AzureBastionSubnet size', 'GatewaySubnet size', 'subnet delegation', 'azurerm_subnet', 'usable IP addresses'],
+        takes: 'entries',
+        badge: 'New',
+        checked: '2026-12-25',
+        sources: [
+            { name: 'Virtual network FAQ: address ranges and subnet sizes', url: 'https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-faq#configuration' },
+            { name: 'Virtual network subnets: settings you can change', url: 'https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-manage-subnet#change-subnet-settings' },
+            { name: 'azurerm_subnet', url: 'https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/subnet' },
+            { name: 'Libre DevOps network module', url: 'https://registry.terraform.io/modules/libre-devops/network/azurerm/latest' },
+        ],
+    },
 ];
 
 export const toolHref = (t: Tool) => t.href ?? `/docs/tools/${t.slug}/`;
