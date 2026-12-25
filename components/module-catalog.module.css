@@ -1,0 +1,22 @@
+.copy {
+  position: absolute;
+  top: 0.4rem;
+  right: 0.4rem;
+}
+
+.source {
+  margin: 1.5rem 0 0;
+  font-size: 0.85rem;
+}
+
+/* A long source wraps, so nothing in the block is out of sight or under the button. */
+.snippet pre {
+  padding-right: 3rem !important;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A module's description comes from GitHub and is shown whole. */
+.card :global(.catalog-card-desc) {
+  display: block;
+}

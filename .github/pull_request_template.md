@@ -16,10 +16,8 @@ Brief description of the change.
 
 Describe how this was tested.
 
-- [ ] `npm run dev` passes locally
-- [ ] `npm run build` succeeds
-- [ ] TypeScript check passes (`npx tsc --noEmit`)
-- [ ] GitHub Actions pipeline passed
+- [ ] `npx tsc --noEmit`, `npm run lint` and `npm test` pass
+- [ ] `npm run build` succeeds, and `npm run weight` after it
 - [ ] Manual UI validation completed
 
 ## Screenshots

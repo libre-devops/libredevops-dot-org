@@ -4,6 +4,7 @@ import { ArrowUpRight } from 'lucide-react';
 
 import { BrandIcon } from '@/components/brand-icon';
 import { BadgePill } from '@/components/catalog-card';
+import { InstallCommand } from '@/components/install-command';
 import { ScrollNav } from '@/components/scroll-nav';
 import { StandardsBand } from '@/components/standards-band';
 import { PROJECTS } from '@/lib/catalog';
@@ -11,7 +12,7 @@ import { PROJECTS } from '@/lib/catalog';
 export const metadata: Metadata = {
     title: 'Projects',
     description:
-        'Open-source software from Libre DevOps: the ldo CLI, the LibreDevOpsHelpers PowerShell module, Terraform modules for Azure, the Azure naming convention policy, Copilot agents and more.',
+        'Open source from Libre DevOps: the ldo CLI, a PowerShell module, Terraform modules and policies, Copilot agents and My SOC Shift.',
 };
 
 function isExternal(href: string) {
@@ -25,8 +26,7 @@ export default function ProjectsPage() {
                 <div className="content-container content-container--wide">
                     <h1 className="content-title">Projects</h1>
                     <p className="content-intro">
-                        Open-source tools, modules and automation, all on GitHub and built for real
-                        platform and security work. The standards they follow are further down.
+                        Tools, modules and policies, all open source on GitHub.
                     </p>
 
                     <div className="project-tiles">
@@ -44,7 +44,7 @@ export default function ProjectsPage() {
                                 <p className="project-tile-desc">{project.description}</p>
 
                                 {project.install && (
-                                    <code className="project-tile-install">{project.install}</code>
+                                    <InstallCommand command={project.install} title={project.title} />
                                 )}
 
                                 <div className="project-tile-links">
@@ -86,9 +86,6 @@ export default function ProjectsPage() {
                     </div>
 
                     <h2 className="content-heading content-heading--section">Standards</h2>
-                    <p className="content-intro content-intro--tight">
-                        The written standards behind these projects live with the rest of the documentation.
-                    </p>
                     <StandardsBand />
                 </div>
             </section>

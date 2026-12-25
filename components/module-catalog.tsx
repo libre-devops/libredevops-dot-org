@@ -1,181 +1,107 @@
 'use client';
 
-import { useMemo, useState } from 'react';
-import { ArrowUpRight, Check, Copy } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 
+import { CopyButton } from '@/components/tools/copy-button';
+import { EmptyState, FilterChips, ResultCount, ToolActions, ToolSearch } from '@/components/tools/tool-controls';
+import { useToolState } from '@/components/tools/use-tool-state';
+import { matchesWords } from '@/lib/filter';
 import data from '@/lib/generated/terraform-modules.json';
+import { CATEGORIES, categoryOf, moduleBlock, moduleId, moduleText, providersOf, type TerraformModule } from '@/lib/terraform-modules';
 
-export interface TerraformModule {
-    name: string;
-    repo: string;
-    repoUrl: string;
-    description: string;
-    archived: boolean;
-    pushedAt: string | null;
-    version?: string;
-    publishedAt?: string;
-    downloads?: number;
-    registryUrl?: string;
-    source?: string;
-}
+import styles from './module-catalog.module.css';
 
-const MODULES = data.modules as TerraformModule[];
+const MODULES = (data.modules as TerraformModule[]).map((m) => ({ ...m, category: categoryOf(m) }));
+const PROVIDERS = providersOf(MODULES);
 
-// First match wins, so the more specific families come first.
-const CATEGORY_RULES: [string, RegExp][] = [
-    ['Security', /^(sentinel|defender|key-?vault|role-assignment|custom-roles|user-assigned-managed-identity|vm-entra-login)/],
-    ['Monitoring', /^(log-analytics|application-insights|monitor-|diagnostic-settings|data-collection)/],
-    ['Containers', /(^aks$|container)/],
-    ['Networking', /(network|vnet|subnet|nsg|^lb$|-lb$|nat-gateway|public-ip|route-table|private-dns|private-endpoint|private-link|front-door|agfw|bastion)/],
-    ['Compute', /(vm|scale-set|availability-set|image|compute-gallery|ssh-key|os-sku|avd|automanage|machine-configuration|powershell-dsc)/],
-    ['App platform', /(app-service|service-plan|function-app|web-app|api-management|app-configuration|logic-app)/],
-    ['Integration', /(event-?hub|event-?grid|service-bus)/],
-    ['Data & AI', /(cosmosdb|mssql|redis|databricks|search-service|ai-foundry|cognitive|machine-learning|storage-account)/],
-    ['Governance', /^(rg|tags|caf|cost-management|shared-vars|policy|custom-policies|automation-account)$/],
-];
+const SETTINGS = {
+    provider: { default: [] as string[] },
+    category: { default: [] as string[] },
+    sort: { default: 'name' },
+    archived: { default: false },
+    filter: { default: '', entry: true },
+};
 
-function categoryOf(name: string): string {
-    return CATEGORY_RULES.find(([, re]) => re.test(name))?.[0] ?? 'Other';
-}
-
-const CATEGORIES = [...CATEGORY_RULES.map(([c]) => c), 'Other'];
-
-type Sort = 'name' | 'downloads' | 'published';
-
-const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+const dateFmt = new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 const fmtDate = (iso?: string | null) => (iso ? dateFmt.format(new Date(iso)) : null);
 const fmtDownloads = (n?: number) =>
-    n === undefined ? null : n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k downloads` : `${n} downloads`;
+    n === undefined ? null : n >= 1000 ? `${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k downloads` : `${n} download${n === 1 ? '' : 's'}`;
 
-/** `~> X.Y.0`, the Libre DevOps Terraform standard's constraint for workspace configs. */
-function moduleBlock(m: TerraformModule): string {
-    const [major, minor] = (m.version ?? '0.0.0').split('.');
-    return [
-        `module "${m.name.replace(/-/g, '_')}" {`,
-        `  source  = "${m.source}"`,
-        `  version = "~> ${major}.${minor}.0"`,
-        `}`,
-    ].join('\n');
-}
-
-function CopyBlock({ text }: { text: string }) {
-    const [copied, setCopied] = useState(false);
-    return (
-        <div className="module-snippet">
-            <pre><code>{text}</code></pre>
-            <button
-                type="button"
-                className="module-snippet-copy"
-                aria-label={copied ? 'Copied' : 'Copy module block'}
-                onClick={async () => {
-                    await navigator.clipboard.writeText(text);
-                    setCopied(true);
-                    setTimeout(() => setCopied(false), 1500);
-                }}
-            >
-                {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-            </button>
-        </div>
-    );
-}
+/** Values with nothing to show are left out, unless one is switched on and has to be switched off again. */
+const chips = (values: string[], on: string[], count: (value: string) => number) =>
+    values.map((value) => ({ value, label: value, count: count(value) })).filter((o) => o.count > 0 || on.includes(o.value));
 
 export function ModuleCatalog() {
-    const [query, setQuery] = useState('');
-    const [category, setCategory] = useState('');
-    const [sort, setSort] = useState<Sort>('name');
-    const [showArchived, setShowArchived] = useState(false);
+    const tool = useToolState(SETTINGS);
+    const { sort, archived, filter } = tool.state;
+    // A link can name a provider or a category that is not in the list.
+    const provider = tool.state.provider.filter((p) => PROVIDERS.includes(p));
+    const category = tool.state.category.filter((c) => CATEGORIES.includes(c));
 
-    const modules = useMemo(() => MODULES.map((m) => ({ ...m, category: categoryOf(m.name) })), []);
-    const visible = useMemo(() => modules.filter((m) => showArchived || !m.archived), [modules, showArchived]);
+    const listed = archived ? MODULES : MODULES.filter((m) => !m.archived);
+    const inProvider = listed.filter((m) => !provider.length || provider.includes(m.provider));
+    const wanted = (m: (typeof MODULES)[number]) =>
+        (!category.length || category.includes(m.category)) && matchesWords(moduleText(m), filter.trim());
 
-    const counts = useMemo(() => {
-        const c: Record<string, number> = {};
-        for (const m of visible) c[m.category] = (c[m.category] ?? 0) + 1;
-        return c;
-    }, [visible]);
+    const filtered = inProvider.filter(wanted);
+    if (sort === 'downloads') filtered.sort((a, b) => (b.downloads ?? -1) - (a.downloads ?? -1));
+    if (sort === 'published') filtered.sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''));
 
-    const filtered = useMemo(() => {
-        const q = query.trim().toLowerCase();
-        const rows = visible.filter(
-            (m) =>
-                (!category || m.category === category) &&
-                (!q || m.name.includes(q) || m.description.toLowerCase().includes(q)),
-        );
-        if (sort === 'downloads') return [...rows].sort((a, b) => (b.downloads ?? -1) - (a.downloads ?? -1));
-        if (sort === 'published')
-            return [...rows].sort((a, b) => (b.publishedAt ?? '').localeCompare(a.publishedAt ?? ''));
-        return rows;
-    }, [visible, category, query, sort]);
-
-    const onRegistry = visible.filter((m) => m.version).length;
+    const onRegistry = listed.filter((m) => m.version).length;
+    const hidden = archived || filtered.length > 0 ? 0
+        : MODULES.filter((m) => m.archived && (!provider.length || provider.includes(m.provider)) && wanted(m)).length;
 
     return (
-        <div className="catalog module-catalog">
-            <p className="module-catalog-summary">
-                {visible.length} modules, {onRegistry} published to the Terraform Registry. Updated on every site
-                build from GitHub and the Registry.
-            </p>
-
-            <div className="cheatsheet-search-wrapper">
-                <svg className="cheatsheet-search-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16"
-                    viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"
-                    strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                    <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
-                </svg>
-                <input
-                    type="search"
-                    className="cheatsheet-search-input"
-                    placeholder={`Filter ${visible.length} modules - e.g. key-vault, private endpoint, sentinel`}
-                    value={query}
-                    onChange={(e) => setQuery(e.target.value)}
-                    aria-label="Filter Terraform modules"
-                />
-            </div>
-
-            <div className="catalog-chips" role="group" aria-label="Filter by category">
-                <button type="button" className="catalog-chip" aria-pressed={category === ''} onClick={() => setCategory('')}>
-                    All <span className="catalog-chip-count">{visible.length}</span>
-                </button>
-                {CATEGORIES.filter((c) => counts[c]).map((c) => (
-                    <button key={c} type="button" className="catalog-chip" aria-pressed={category === c}
-                        onClick={() => setCategory(category === c ? '' : c)}>
-                        {c} <span className="catalog-chip-count">{counts[c]}</span>
-                    </button>
-                ))}
-            </div>
-
-            <div className="module-catalog-options">
-                <label>
-                    <span>Sort</span>
-                    <select value={sort} onChange={(e) => setSort(e.target.value as Sort)}>
-                        <option value="name">Name</option>
-                        <option value="downloads">Most downloaded</option>
-                        <option value="published">Recently published</option>
-                    </select>
-                </label>
-                <label className="security-tables-check">
-                    <input type="checkbox" checked={showArchived} onChange={(e) => setShowArchived(e.target.checked)} />
-                    <span>Show archived</span>
-                </label>
+        <div className="tool-shell module-catalog">
+            <div className="tool-body">
+                <ToolSearch label="Filter" value={filter} placeholder="For example: key vault, private endpoint, sentinel"
+                    onChange={(v) => tool.set({ filter: v })} />
+                <FilterChips label="Provider" value={provider} onChange={(v) => tool.set({ provider: v })}
+                    options={chips(PROVIDERS, provider, (p) => listed.filter((m) => m.provider === p).length)} />
+                <FilterChips label="Category" value={category} onChange={(v) => tool.set({ category: v })}
+                    options={chips(CATEGORIES, category, (c) => inProvider.filter((m) => m.category === c).length)} />
+                <div className="module-catalog-options">
+                    <label>
+                        <span>Sort</span>
+                        <select value={sort} onChange={(e) => tool.set({ sort: e.target.value })}>
+                            <option value="name">Name</option>
+                            <option value="downloads">Most downloaded</option>
+                            <option value="published">Recently published</option>
+                        </select>
+                    </label>
+                    <label className="security-tables-check">
+                        <input type="checkbox" checked={archived} onChange={(e) => tool.set({ archived: e.target.checked })} />
+                        <span>Show archived</span>
+                    </label>
+                    <ToolActions tool={tool} />
+                </div>
+                <ResultCount shown={filtered.length} total={listed.length} noun="modules" />
             </div>
 
             <div className="catalog-grid">
                 {filtered.map((m) => (
-                    <article key={m.name} className="catalog-card module-card" id={`module-${m.name}`}>
+                    <article key={m.repo} className={`catalog-card module-card ${styles.card}`} id={moduleId(m)}>
                         <div className="catalog-card-head">
-                            <h3 className="catalog-card-title module-card-title">{m.name}</h3>
+                            <h2 className="catalog-card-title module-card-title">{m.name}</h2>
                             {m.archived && <span className="catalog-badge catalog-badge--experimental">Archived</span>}
                             {m.version
                                 ? <span className="catalog-tag module-version">v{m.version}</span>
                                 : <span className="catalog-tag">GitHub only</span>}
                         </div>
-                        <p className="catalog-card-desc">{m.description || 'No description yet - see the README on GitHub.'}</p>
+                        <p className="catalog-card-desc">{m.description || 'No description. Read the README on GitHub.'}</p>
                         <p className="module-card-meta">
-                            {[m.category, fmtDownloads(m.downloads), m.publishedAt ? `published ${fmtDate(m.publishedAt)}` : null]
+                            {[m.provider, m.category, fmtDownloads(m.downloads), m.publishedAt ? `published ${fmtDate(m.publishedAt)}` : null]
                                 .filter(Boolean)
                                 .join(' · ')}
                         </p>
-                        {m.source && <CopyBlock text={moduleBlock(m)} />}
+                        {m.source && (
+                            <div className={`module-snippet ${styles.snippet}`}>
+                                <pre><code>{moduleBlock(m)}</code></pre>
+                                <span className={styles.copy}>
+                                    <CopyButton compact text={moduleBlock(m)} what={`the ${m.name} module block`} />
+                                </span>
+                            </div>
+                        )}
                         <div className="project-tile-links">
                             {m.registryUrl && (
                                 <a className="project-card-link" href={m.registryUrl} target="_blank" rel="noopener noreferrer">
@@ -189,7 +115,18 @@ export function ModuleCatalog() {
                     </article>
                 ))}
             </div>
-            {filtered.length === 0 && <p className="cheatsheet-search-empty">No modules match.</p>}
+            {filtered.length === 0 && (
+                <EmptyState action={hidden > 0
+                    ? <button type="button" className="tool-button" onClick={() => tool.set({ archived: true })}>Show archived</button>
+                    : <button type="button" className="tool-button" onClick={tool.reset}>Reset</button>}>
+                    {hidden > 0
+                        ? `No current module matches. ${hidden} archived ${hidden === 1 ? 'module does' : 'modules do'}.`
+                        : 'No module matches. Try fewer words, or reset the filters.'}
+                </EmptyState>
+            )}
+            <p className={styles.source}>
+                {onRegistry} of {listed.length} are on the Terraform Registry. Data from the Registry and GitHub, {fmtDate(data.generatedAt)}.
+            </p>
         </div>
     );
 }

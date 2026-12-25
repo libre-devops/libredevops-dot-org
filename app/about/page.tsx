@@ -5,7 +5,7 @@ import { SectionTiles } from '@/components/site-sections';
 
 export const metadata: Metadata = {
     title: 'About',
-    description: 'About Libre DevOps - platform engineering, DevOps, and security engineering in the open.',
+    description: 'Who is behind Libre DevOps, the licence, and how to report a mistake.',
 };
 
 interface Contributor {
@@ -69,25 +69,23 @@ export default async function AboutPage() {
 
                     <div className="content-body">
                         <p>
-                            Libre DevOps is a portfolio and knowledge base maintained by{' '}
+                            I&apos;m{' '}
                             <a
-                                href="https://craigthacker.dev"
+                                href="https://www.craigthacker.dev"
                                 target="_blank"
                                 rel="noopener noreferrer"
                                 className="content-link"
                             >
                                 Craig Thacker
                             </a>
-                            , a platform and security engineer. The site is a public reference for
-                            tooling, patterns, and documentation built up over years of work across
-                            cloud infrastructure, DevOps, and security engineering.
+                            , and Libre DevOps is where I publish my work on cloud infrastructure, DevOps and
+                            security: Terraform modules, Azure platform patterns, CI/CD automation, Defender
+                            XDR and Sentinel engineering, and tools for AI and security.
                         </p>
 
                         <p>
-                            The work here spans Terraform modules, Azure platform patterns, CI/CD
-                            automation, Defender XDR and Sentinel engineering, AI tooling, and
-                            security tooling - most of it
-                            published under open-source licenses and available on{' '}
+                            Everything I write here is free and open source under the MIT licence, this site
+                            included, and it is all on{' '}
                             <a
                                 href="https://github.com/libre-devops"
                                 target="_blank"
@@ -96,17 +94,15 @@ export default async function AboutPage() {
                             >
                                 GitHub
                             </a>
-                            . The goal is to share reusable, production-tested approaches rather
-                            than toy examples.
+                            . Fork it, copy and paste it, tweak it, completely up to you.
                         </p>
 
                         <p>
-                            Contributions and issue reports are welcome. If something is wrong,
-                            outdated, or missing, raising a pull request or filing an issue is the
-                            fastest way to get it fixed.
+                            If something is wrong, out of date or missing, raise a pull request or an issue.
+                            That is the quickest way to get it fixed.
                         </p>
 
-                        <h2 className="content-heading">What you&apos;ll find here</h2>
+                        <h2 className="content-heading">What is here</h2>
                     </div>
 
                     <SectionTiles />
@@ -115,9 +111,8 @@ export default async function AboutPage() {
                         <h2 className="content-heading">Stack</h2>
 
                         <p>
-                            The site is built with Next.js and Nextra, searched with Pagefind,
-                            hosted as a static export on GitHub Pages, and deployed via GitHub
-                            Actions on every push to main. Source is public at{' '}
+                            The site is built with Next.js and Nextra, searched with Pagefind, and
+                            deployed to GitHub Pages by GitHub Actions on every push to main. The source is{' '}
                             <a
                                 href="https://github.com/libre-devops/libredevops-dot-org"
                                 target="_blank"

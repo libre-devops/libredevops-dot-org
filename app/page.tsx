@@ -1,3 +1,4 @@
+import type { Metadata } from 'next';
 import Link from 'next/link';
 
 import { HeroLogo } from '@/components/hero-logo';
@@ -5,6 +6,12 @@ import { Terminal } from '@/components/terminal';
 import { StandardsBand } from '@/components/standards-band';
 import { RotatingTitle } from '@/components/rotating-title';
 import { RecentUpdates, SectionTiles } from '@/components/site-sections';
+import { siteConfig } from '@/lib/site';
+
+export const metadata: Metadata = {
+    description: siteConfig.description,
+    alternates: { types: { 'application/atom+xml': [{ url: '/feed.xml', title: 'Libre DevOps updates' }] } },
+};
 
 export default function HomePage() {
     return (
@@ -16,13 +23,10 @@ export default function HomePage() {
                             <HeroLogo />
                         </div>
                         <RotatingTitle />
-                        <p className="hero-subtitle">
-                            Libre DevOps publishes open-source tooling, cheatsheets, and production
-                            standards for DevOps, platform engineering, and security.
-                        </p>
+                        <p className="hero-subtitle">{siteConfig.description}</p>
                         <div className="hero-actions">
-                            <Link href="/docs/cheatsheets" className="btn-primary">Browse Cheatsheets</Link>
-                            <Link href="/docs/documents" className="btn-secondary">Read the Standards</Link>
+                            <Link href="/docs/cheatsheets" className="btn-primary">Browse cheatsheets</Link>
+                            <Link href="/docs/documents" className="btn-secondary">Read the standards</Link>
                         </div>
                     </div>
                     <div className="hero-visual">

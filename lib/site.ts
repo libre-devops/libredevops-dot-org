@@ -1,6 +1,6 @@
 export const siteConfig = {
     name: 'Libre DevOps',
-    description: 'Platform engineering, DevOps and security engineering.',
+    description: 'Cheatsheets and engineering standards, and the Terraform modules and tools that go with them. Mostly Azure, Defender XDR and Sentinel, and all open source.',
     url: 'https://libredevops.org',
     github: 'https://github.com/libre-devops',
     repo: 'https://github.com/libre-devops/libredevops-dot-org',

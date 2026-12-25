@@ -18,8 +18,8 @@ apply here.
 
 In scope:
 
-- The application source: `app/`, `components/`, `lib/`, `mdx-components.tsx`
-  and `theme.config.tsx`.
+- The application source: `app/`, `components/`, `lib/`, `scripts/` and
+  `mdx-components.tsx`.
 - Build configuration that affects what ships: `next.config.mjs`, and the
   `patches/` applied by `patch-package` at install time.
 - The workflows in `.github/workflows/`, including their permissions and any

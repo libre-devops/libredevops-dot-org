@@ -1,9 +1,15 @@
 import fs from 'node:fs';
 import path from 'node:path';
 
-import Link from 'next/link';
+import { Fragment } from 'react';
 
 import { ArrowRight } from 'lucide-react';
+
+import { CardLink } from '@/components/card-link';
+import { PlayInView } from '@/components/play-in-view';
+import { DOCUMENTS } from '@/lib/catalog';
+
+import styles from './home-motion.module.css';
 
 interface Standard {
     label: string;
@@ -56,43 +62,44 @@ function getStandards(): Standard[] {
 
 export function StandardsBand() {
     const standards = getStandards();
+    const references = DOCUMENTS.filter((d) => d.category === 'Reference');
 
     return (
         <>
-        <div className="standards-band">
+        <PlayInView className={`standards-band ${styles.band}`}>
             <div className="standards-band-inner">
                 <div className="standards-band-copy">
                     <span className="standards-band-eyebrow">Libre DevOps Standards</span>
                     <p className="standards-band-tagline">
-                        Battle-tested guides for how to build in production.
+                        The rules Libre DevOps code is written to. Adopt them or fork them.
                     </p>
                 </div>
 
                 <div className="standards-band-pills">
                     {standards.map((s) => (
-                        <Link key={s.href} href={s.href} className="standards-band-pill">
+                        <CardLink key={s.href} href={s.href} className="standards-band-pill">
                             {s.label}
-                        </Link>
+                        </CardLink>
                     ))}
                 </div>
 
-                <Link href="/docs/documents" className="standards-band-cta">
-                    Explore documents
-                    <ArrowRight size={16} />
-                </Link>
+                <CardLink href="/docs/documents" className="standards-band-cta">
+                    Browse standards
+                    <ArrowRight size={16} aria-hidden="true" />
+                </CardLink>
             </div>
-        </div>
+        </PlayInView>
         <p className="standards-band-seealso">
             Reference:{' '}
-            <Link href="/docs/documents/azure-naming-convention" className="standards-band-seealso-link">
-                Azure Naming Convention
-                <ArrowRight size={14} />
-            </Link>
-            <span className="standards-band-seealso-sep" aria-hidden="true">·</span>
-            <Link href="/docs/documents/defender-xdr-sentinel-tables" className="standards-band-seealso-link">
-                Defender XDR &amp; Sentinel Tables
-                <ArrowRight size={14} />
-            </Link>
+            {references.map((d, i) => (
+                <Fragment key={d.href}>
+                    {i > 0 && <span className="standards-band-seealso-sep" aria-hidden="true">·</span>}
+                    <CardLink href={d.href} className="standards-band-seealso-link">
+                        {d.title}
+                        <ArrowRight size={14} aria-hidden="true" />
+                    </CardLink>
+                </Fragment>
+            ))}
         </p>
         </>
     );
