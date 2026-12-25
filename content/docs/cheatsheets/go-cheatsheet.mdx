@@ -19,13 +19,14 @@ Go toolchain, language patterns, and standard library. Targets Go 1.26+ (current
 
 ```bash
 # Linux - fetch latest from go.dev
-GO_VERSION=$(curl -s https://go.dev/VERSION?m=text | head -1)
-wget "https://go.dev/dl/${GO_VERSION}.linux-amd64.tar.gz"
-sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf "${GO_VERSION}.linux-amd64.tar.gz"
-echo 'export PATH=$PATH:/usr/local/go/bin' >> ~/.bashrc && source ~/.bashrc
+GO_VERSION=$(curl -fsSL 'https://go.dev/VERSION?m=text' | head -1)
+wget "https://go.dev/dl/${GO_VERSION}.linux-amd64.tar.gz" &&
+  sudo rm -rf /usr/local/go && sudo tar -C /usr/local -xzf "${GO_VERSION}.linux-amd64.tar.gz"
+echo 'export PATH=$PATH:/usr/local/go/bin:$HOME/go/bin' >> ~/.bashrc && source ~/.bashrc   # ~/go/bin: tools from go install
 
 # macOS
 brew install go
+echo 'export PATH=$PATH:$HOME/go/bin' >> ~/.zshrc && source ~/.zshrc
 
 # Windows
 winget install GoLang.Go
@@ -37,34 +38,35 @@ go env GOPATH GOROOT
 ### goenv - Go Version Manager
 
 ```bash
-# Install goenv (Linux/macOS)
-git clone https://github.com/go-nv/goenv.git ~/.goenv   # moved from syndbg/goenv
+# Install goenv 3.x (Linux/macOS)
+brew install goenv
+# or, without Homebrew
+curl -sfL https://raw.githubusercontent.com/go-nv/goenv/main/install.sh | bash
 
-# Add to ~/.bashrc / ~/.zshrc
+# Add to ~/.bashrc / ~/.zshrc (the install script does this for bash only)
 export GOENV_ROOT="$HOME/.goenv"
 export PATH="$GOENV_ROOT/bin:$PATH"
 eval "$(goenv init -)"
-export PATH="$GOROOT/bin:$PATH"
-export PATH="$GOPATH/bin:$PATH"
 
-source ~/.bashrc
+# Then restart the shell
+exec $SHELL
 
 # List available Go versions
 goenv install --list
 
 # Install and activate a version
 goenv install 1.27.5
-goenv global  1.27.5    # default for the machine
-goenv local   1.27.5    # writes .go-version in the current directory
-goenv version           # show active version
+goenv use 1.27.5 --global   # default for the machine
+goenv use 1.27.5            # writes .go-version in the current directory
+goenv current               # show active version
 
 # List installed versions
-goenv versions
+goenv list
 
-# Install goenv on Windows (g - simpler alternative)
-# PowerShell (run as Admin):
-winget install GoLang.Go   # baseline install
-# then use 'g' for switching: https://github.com/stefanmaric/g
+# Install goenv on Windows (PowerShell)
+iwr -useb https://raw.githubusercontent.com/go-nv/goenv/main/install.ps1 | iex
+
+# g - simpler alternative for Linux, macOS and WSL: https://github.com/stefanmaric/g
 ```
 
 ### Modules
@@ -78,7 +80,7 @@ go get github.com/some/package@latest
 go mod tidy       # prune unused, add missing
 go mod download   # pre-fetch to local cache
 
-# Upgrade all direct dependencies
+# Upgrade all dependencies, direct and indirect (-u=patch: patch releases only)
 go get -u ./...
 
 # Vendor (reproducible offline builds)
@@ -107,9 +109,10 @@ go 1.26.0              // minimum Go version (language semantics + stdlib)
 toolchain go1.27.5     // preferred toolchain; older go commands download it (GOTOOLCHAIN=auto)
 
 require (
-    github.com/Azure/azure-sdk-for-go/sdk/azidentity                          v1.15.0
-    github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources v1.2.0
-    golang.org/x/sync                                                          v0.25.0
+    github.com/Azure/azure-sdk-for-go/sdk/azidentity                                v1.15.0
+    github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources/v4 v4.0.0
+    golang.org/x/sync                                                               v0.25.0
+    honnef.co/go/tools                                                              v0.8.2 // indirect
 )
 
 // Tool dependencies (Go 1.24+) - run with `go tool staticcheck`
@@ -138,7 +141,7 @@ go run ./cmd/app --flag value
 # Test
 go test ./...
 go test -v -run TestMyFunc ./pkg/...
-go test -race ./...                      # data race detector
+go test -race ./...                      # data race detector (needs cgo and, except on macOS, a C compiler)
 go test -cover ./...
 go test -coverprofile=cov.out ./... && go tool cover -html=cov.out
 
@@ -183,7 +186,7 @@ const (
 
 // Basic types
 var (
-    b   bool    = true
+    ok  bool    = true
     i   int     = -42          // platform-sized (32 or 64-bit)
     i64 int64   = 9223372036854775807
     f64 float64 = 3.14
@@ -297,7 +300,7 @@ func Divide(a, b float64) (float64, error) {
 result, err := Divide(10, 3)
 if err != nil { log.Fatal(err) }
 
-// Named return values
+// Named return values (this one panics on an empty slice)
 func MinMax(nums []int) (min, max int) {
     min, max = nums[0], nums[0]
     for _, n := range nums[1:] {
@@ -414,6 +417,7 @@ func (r *userRepository) FindByID(ctx context.Context, id string) (User, error) 
         Scan(&u.ID, &u.Name, &u.Email)
     return u, err
 }
+// Save, Delete and List left out here: the check above fails to compile until they exist
 
 // Type assertion
 var v any = "hello"
@@ -487,9 +491,9 @@ fmt.Println(errors.Is(combined, err1))  // true
 // Slices
 s := []int{1, 2, 3}
 s = append(s, 4, 5)
-s[1:3]   // [2 3]
-s[:2]    // [1 2]
-s[2:]    // [3 4 5]
+fmt.Println(s[1:3])  // [2 3]
+fmt.Println(s[:2])   // [1 2]
+fmt.Println(s[2:])   // [3 4 5]
 
 dst := make([]int, len(s))
 copy(dst, s)
@@ -627,24 +631,29 @@ case <-ctx.Done():
     return ctx.Err()
 case <-time.After(5 * time.Second):
     return errors.New("timeout")
-default:
-    // non-blocking: no channel ready
 }
 
-// Worker pool
+// Non-blocking - default runs at once if nothing is ready, so a timeout beside it never fires
+select {
+case msg := <-ch1:
+    fmt.Println("ch1:", msg)
+default:
+    // nothing ready
+}
+
+// Worker pool - stops when ctx is cancelled; results are in completion order, not job order
 func WorkerPool[T, R any](ctx context.Context, jobs []T, workers int, fn func(T) R) []R {
     jobCh := make(chan T, len(jobs))
     resCh := make(chan R, len(jobs))
 
     var wg sync.WaitGroup
     for range workers {
-        wg.Add(1)
-        go func() {
-            defer wg.Done()
+        wg.Go(func() {
             for job := range jobCh {
+                if ctx.Err() != nil { return }
                 resCh <- fn(job)
             }
-        }()
+        })
     }
 
     for _, j := range jobs { jobCh <- j }
@@ -667,7 +676,7 @@ var mu sync.Mutex
 mu.Lock()
 defer mu.Unlock()
 
-// RWMutex - multiple concurrent readers, one writer
+// RWMutex - multiple concurrent readers, one writer (Lock while you hold RLock deadlocks)
 var rw sync.RWMutex
 rw.RLock(); defer rw.RUnlock()   // read path
 rw.Lock();  defer rw.Unlock()    // write path
@@ -705,7 +714,8 @@ func ProcessRequest(ctx context.Context, id string) error {
         return ctx.Err()
     default:
     }
-    return db.QueryContext(ctx, id)
+    _, err := db.ExecContext(ctx, "UPDATE requests SET processed = true WHERE id = $1", id)
+    return err
 }
 
 // Timeout
@@ -809,7 +819,8 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
     json.NewEncoder(w).Encode(v)
 }
 
-func readJSON(r *http.Request, dst any) error {
+func readJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+    r.Body = http.MaxBytesReader(w, r.Body, 1<<20)   // 1 MiB limit
     dec := json.NewDecoder(r.Body)
     dec.DisallowUnknownFields()
     return dec.Decode(dst)
@@ -824,7 +835,7 @@ type Event struct {
 // unmarshal, some error text differs; opt out with GOEXPERIMENT=nojsonv2).
 // encoding/json/v2 itself is now importable for new code.
 
-// Custom marshaling
+// Custom marshalling
 type Duration struct{ time.Duration }
 
 func (d Duration) MarshalJSON() ([]byte, error) {
@@ -844,9 +855,9 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 
 ## Structured Logging (slog)
 
-> **🛠️ Deeper reference** - this section covers slog setup, structured fields, context propagation, `ReplaceAttr` redaction, `LogValuer`, and the logger decorator pattern. It's a mini-guide, not a quick-reference snippet.
+> **🛠️ Deeper reference** - longer than the rest of the page: `slog` setup, structured fields, a logger per request, `ReplaceAttr` redaction, `LogValuer` and the logger decorator pattern.
 
-`log/slog` (Go 1.21+) is the standard structured logger. Use it instead of `log.Println` / `fmt.Println` for anything you'd ever read in a log aggregator. JSON in prod, text in dev, levels and context propagation built in.
+`log/slog` (Go 1.21+) is the standard structured logger. Use it instead of `log.Println` / `fmt.Println` for anything you'd ever read in a log aggregator. JSON in prod, text in dev, levels built in.
 
 ### Sensible defaults
 
@@ -897,7 +908,7 @@ slog.Info("order processed",
 slog.Info(fmt.Sprintf("order %s processed for %s", order.ID, order.CustomerID))
 ```
 
-Prefer `slog.LogAttrs(ctx, level, msg, attrs...)` on hot paths - it skips reflection and is allocation-free for typed attrs:
+Prefer `slog.LogAttrs(ctx, level, msg, attrs...)` on hot paths - typed attrs avoid the allocations `slog.Info` makes to pass values as `any`:
 
 ```go
 slog.LogAttrs(ctx, slog.LevelInfo, "order processed",
@@ -909,7 +920,7 @@ slog.LogAttrs(ctx, slog.LevelInfo, "order processed",
 
 ### Context propagation - one correlation ID across every log line
 
-`slog`'s methods take a `context.Context`. Stash the request-scoped logger in the context once at the HTTP boundary; every nested call pulls it back out.
+`InfoContext` and the other `...Context` methods pass the context to the handler, but the built-in JSON and text handlers ignore it. Stash the request-scoped logger in the context once at the HTTP boundary; every nested call pulls it back out.
 
 ```go
 type ctxKey struct{}
@@ -925,11 +936,11 @@ func L(ctx context.Context) *slog.Logger {
     return slog.Default()
 }
 
-// HTTP middleware - bind correlation_id + user_id for every request
+// HTTP middleware - bind correlation_id, method and path for every request
 func Logging(next http.Handler) http.Handler {
     return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
         cid := r.Header.Get("X-Correlation-ID")
-        if cid == "" { cid = uuid.NewString() }
+        if cid == "" { cid = uuid.New().String() }
 
         logger := slog.Default().With("correlation_id", cid, "method", r.Method, "path", r.URL.Path)
         ctx    := WithLogger(r.Context(), logger)
@@ -948,7 +959,7 @@ func handleOrder(ctx context.Context, id string) {
 
 ### Redaction via `ReplaceAttr`
 
-`HandlerOptions.ReplaceAttr` runs on every attribute before it's emitted - the right place to mask tokens, passwords, or any field name you don't want in logs.
+`HandlerOptions.ReplaceAttr` runs on every non-group attribute before it's emitted, so use it to mask tokens and passwords by key. It doesn't look inside a struct or map logged as one value: a `Password` field in there is printed in clear. Use `LogValuer` for those types.
 
 ```go
 var sensitiveKeys = map[string]bool{
@@ -966,7 +977,7 @@ func redactSensitive(groups []string, a slog.Attr) slog.Attr {
 
 ### `LogValuer` - control how a type renders itself
 
-Implement `slog.LogValuer` so a struct logs its safe fields automatically, without callers having to remember to redact.
+Implement `slog.LogValuer` so a struct passed as a log value shows only its safe fields, without callers having to remember to redact.
 
 ```go
 type User struct {
@@ -983,7 +994,11 @@ func (u User) LogValue() slog.Value {
     )
 }
 
-slog.Info("user created", "user", user)   // password never appears
+slog.Info("user created", "user", user)   // password is left out
+
+// LogValue is not called on a User inside a slice or another struct: this prints the password
+slog.Info("users", "users", []User{user})
+// Tagging the field `json:"-"` fixes that for the JSON handler, not the text one
 ```
 
 ### Logger decorator - timing + error context around a service
@@ -1028,7 +1043,7 @@ func (s *loggingOrderService) Place(ctx context.Context, req PlaceOrderRequest) 
 | `Warn`  | Recoverable issue, retry succeeded, fallback used |
 | `Error` | An operation failed; caller will see a failure |
 
-Custom levels (`slog.Level(12)` for "Notice", `slog.Level(-2)` for "Trace") are supported but rarely worth it - the four above cover every case I've seen in practice.
+Custom levels (`slog.Level(2)` for "Notice", `slog.Level(-8)` for "Trace") are supported, but the four above are nearly always enough.
 
 ### Sensible defaults checklist
 
@@ -1043,10 +1058,10 @@ Custom levels (`slog.Level(12)` for "Notice", `slog.Level(-2)` for "Trace") are 
 ### Common pitfalls
 
 - **Don't use `log.Println` / `fmt.Println` in production code** - unstructured, no levels, no redaction.
-- **Don't pass `context.Context` as a logger attr** - use `InfoContext`/`ErrorContext` to read attributes from it, don't serialise the whole context.
+- **Don't pass `context.Context` as a logger attr** - take the request's logger from it with `L(ctx)`. `InfoContext`/`ErrorContext` only hand the context to the handler, and the built-in text and JSON handlers add nothing from it.
 - **Don't build the message with `fmt.Sprintf`** - it defeats the point of structured logging and runs even when the level is disabled.
-- **Don't create a new logger per request without `With(...)`** - it allocates on every call. Build a child via `logger.With(...)` and stash it in context.
-- **`slog.Default()` is set once** - if you call `SetDefault` mid-program, code holding a previous reference still uses the old one. Configure at startup only.
+- **Don't call `With(...)` on every log line** - each call allocates a new logger. Call it once per request and stash the result in the context.
+- **`slog.SetDefault` doesn't update loggers you already hold** - anything taken or built from `slog.Default()` earlier keeps the old handler. Call it once, at startup.
 
 ---
 
@@ -1121,7 +1136,7 @@ go test -coverprofile=cov.out ./... && go tool cover -html=cov.out
 ```bash
 go get github.com/Azure/azure-sdk-for-go/sdk/azidentity
 go get github.com/Azure/azure-sdk-for-go/sdk/azcore
-go get github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources
+go get github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources/v4
 go get github.com/Azure/azure-sdk-for-go/sdk/storage/azblob
 go get github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets
 ```
@@ -1131,25 +1146,28 @@ go get github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets
 ```go
 import "github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 
-// ✅ DefaultAzureCredential - env vars → workload identity → managed identity → CLI
+// ✅ DefaultAzureCredential - env vars → workload identity → managed identity → Azure CLI → azd → Azure PowerShell
 // Best choice for code that must run in both CI and locally (as of 2026)
 cred, err := azidentity.NewDefaultAzureCredential(nil)
 
 // ✅ Managed identity (user-assigned) - preferred auth for Azure-hosted workloads (as of 2026)
-cred, err = azidentity.NewManagedIdentityCredential(&azidentity.ManagedIdentityCredentialOptions{
+miCred, err := azidentity.NewManagedIdentityCredential(&azidentity.ManagedIdentityCredentialOptions{
     ID: azidentity.ClientID("YOUR-UAMI-CLIENT-ID"),
 })
 
 // ⚠️ Service principal (client secret) - legacy, avoid in new projects
-cred, err = azidentity.NewClientSecretCredential(
+spCred, err := azidentity.NewClientSecretCredential(
     os.Getenv("AZURE_TENANT_ID"),
     os.Getenv("AZURE_CLIENT_ID"),
     os.Getenv("AZURE_CLIENT_SECRET"),
     nil,
 )
 
-// ✅ Workload identity (GitHub Actions / AKS pod) - current preferred CI/CD auth pattern (as of 2026)
-cred, err = azidentity.NewWorkloadIdentityCredential(nil)
+// ✅ Workload identity (AKS pod) - reads the variables the workload identity webhook sets
+wiCred, err := azidentity.NewWorkloadIdentityCredential(nil)
+
+// ✅ GitHub Actions - run azure/login with OIDC first, then use its Azure CLI session
+cliCred, err := azidentity.NewAzureCLICredential(nil)
 ```
 
 ### Resource groups & Blob Storage
@@ -1157,7 +1175,7 @@ cred, err = azidentity.NewWorkloadIdentityCredential(nil)
 ```go
 import (
     "github.com/Azure/azure-sdk-for-go/sdk/azcore/to"
-    "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources"
+    "github.com/Azure/azure-sdk-for-go/sdk/resourcemanager/resources/armresources/v4"
     "github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
     "github.com/Azure/azure-sdk-for-go/sdk/security/keyvault/azsecrets"
 )
@@ -1181,7 +1199,8 @@ _, err = rgClient.CreateOrUpdate(ctx, "rg-myapp-prod",
 kvClient, err := azsecrets.NewClient("https://my-vault.vault.azure.net", cred, nil)
 
 secret, err := kvClient.GetSecret(ctx, "my-secret", "", nil)
-fmt.Println(*secret.Value)
+if err != nil { return err }
+password := *secret.Value  // don't print or log it
 
 _, err = kvClient.SetSecret(ctx, "my-secret",
     azsecrets.SetSecretParameters{Value: to.Ptr("new-value")}, nil)
@@ -1196,13 +1215,15 @@ _, err = blobClient.UploadBuffer(ctx, "my-container", "path/file.json",
 
 // Download
 stream, err := blobClient.DownloadStream(ctx, "my-container", "path/file.json", nil)
-data, err := io.ReadAll(stream.Body)
+if err != nil { return err }
 defer stream.Body.Close()
+data, err := io.ReadAll(stream.Body)
 
 // List blobs
 listPager := blobClient.NewListBlobsFlatPager("my-container", nil)
 for listPager.More() {
-    page, _ := listPager.NextPage(ctx)
+    page, err := listPager.NextPage(ctx)
+    if err != nil { return err }
     for _, item := range page.Segment.BlobItems {
         fmt.Println(*item.Name)
     }
@@ -1213,9 +1234,9 @@ for listPager.More() {
 
 ## Azure Functions Custom Handler
 
-> **Native Go worker:** Azure Functions now has first-class Go support (the Go worker, `github.com/azure/azure-functions-golang-worker`), generally available on the Flex Consumption plan since November 2026 and in preview on Elastic Premium and Dedicated. Microsoft recommends it over custom handlers for new Go apps - see the [Go developer reference](https://learn.microsoft.com/azure/azure-functions/functions-reference-go). Custom handlers still work and remain the route for languages without native support.
+> **Native Go worker:** Azure Functions now runs Go natively (the Go worker, `github.com/azure/azure-functions-golang-worker`), generally available on the Flex Consumption plan since November 2026 and in preview on Linux Elastic Premium and Dedicated. Use it instead of a custom handler for new Go apps: see the [Go developer reference](https://learn.microsoft.com/azure/azure-functions/functions-reference-go). Custom handlers still work and remain the route for languages without native support.
 
-Go runs in Azure Functions as a **custom handler** - the Functions runtime forwards triggers to a plain HTTP server you write. No SDK required; just `net/http` and `encoding/json`.
+With a **custom handler**, the Functions runtime forwards triggers to a plain HTTP server you write. No SDK required; just `net/http` and `encoding/json`.
 
 ### Project structure
 
@@ -1251,7 +1272,7 @@ myfunction/
 }
 ```
 
-`enableForwardingHttpRequest: true` passes the raw HTTP request to your server, at its original path (`/api/<route>`), for functions whose only bindings are an HTTP trigger and an HTTP output. Every other function (queue, timer, Service Bus, or HTTP with extra bindings) still receives the JSON envelope at `/<FunctionName>`, so the setting can stay `true` in a mixed app like this one.
+`enableForwardingHttpRequest: true` passes the raw HTTP request to your server, at its original path (`/api/<route>`), for functions whose only bindings are an HTTP trigger and an HTTP output. Every other function (queue, timer, Service Bus, or HTTP with extra bindings) still receives the JSON envelope at `/<FunctionName>`, so the setting can stay `true` in a mixed app like this one. `enableProxyingHttpRequest: true` does the same and can also [stream the response](https://learn.microsoft.com/azure/azure-functions/functions-custom-handlers#http-only-function).
 
 ### function.json - HTTP trigger
 
@@ -1316,7 +1337,7 @@ func httpTrigger(w http.ResponseWriter, r *http.Request) {
     })
 }
 
-// ── Non-HTTP trigger envelope (enableForwardingHttpRequest: false) ────────────
+// ── Non-HTTP trigger envelope (whatever enableForwardingHttpRequest is set to) ─
 // The runtime wraps the trigger payload in a JSON envelope; you must respond
 // with an Outputs map so the runtime can bind output bindings.
 
@@ -1342,6 +1363,11 @@ func queueTrigger(w http.ResponseWriter, r *http.Request) {
     if err := json.Unmarshal(req.Data["queueItem"], &message); err != nil {
         http.Error(w, "bad payload", http.StatusBadRequest)
         return
+    }
+    // The host JSON-encodes a string before it builds the envelope, so decode it again
+    var inner string
+    if json.Unmarshal([]byte(message), &inner) == nil {
+        message = inner
     }
 
     slog.Info("processing queue message", "message", message)
@@ -1378,11 +1404,13 @@ func main() {
 ### Build & deploy
 
 ```bash
-# Build for Linux (Functions runtime is Linux-based)
-GOOS=linux GOARCH=amd64 go build -o handler .
-
 # Run locally with Azure Functions Core Tools
+# Windows: build handler.exe and set defaultExecutablePath to handler.exe
+go build -o handler .
 func start
+
+# Build for a Linux function app (defaultExecutablePath must be handler)
+CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o handler .
 
 # Deploy to Azure
 func azure functionapp publish <your-function-app-name>
@@ -1451,6 +1479,7 @@ func Retry(ctx context.Context, attempts int, fn func() error) error {
     var err error
     for i := range attempts {
         if err = fn(); err == nil { return nil }
+        if i == attempts-1 { break }  // no wait after the last attempt
         wait := time.Duration(1<<uint(i)) * 100 * time.Millisecond  // 100ms, 200ms, 400ms...
         select {
         case <-time.After(wait):
@@ -1509,6 +1538,6 @@ for v := range square(ctx, generate(ctx, 1, 2, 3, 4, 5)) {
 - 🔬 **`fmt.Sprintf` in slog messages** - `slog.Info(fmt.Sprintf("order %s processed", id))` destroys structure and runs even when the level is disabled. Pass fields as attrs: `slog.Info("order processed", "order_id", id)`.
 - 🚨 **Writing to a nil map** - `var m map[string]int; m["key"] = 1` panics at runtime. Always initialise with `make(map[K]V)` or a map literal before writing.
 - ⚠️ **Ignoring errors with `_`** - `result, _ := doSomething()` silently discards failures that may corrupt downstream state. Handle or explicitly wrap every error.
-- ⚠️ **Goroutine leak** - launching `go func()` without a termination signal (context cancellation, channel close, or WaitGroup) leaks goroutines indefinitely. Always provide a way to stop.
+- ⚠️ **Goroutine leak** - a goroutine blocked on a channel, lock or call that never completes stays in memory until the process exits. Give every long-running goroutine a way to stop: context cancellation or a closed channel. A `sync.WaitGroup` only waits for goroutines, it doesn't stop them.
 - 🔬 **Copying a `sync.Mutex`** - a `sync.Mutex` embedded in a struct must never be copied after first use; copying breaks the lock invariant. Pass structs containing mutexes by pointer.
 - 🔬 **`interface{}` instead of `any`** - `interface{}` is the pre-Go 1.18 spelling; `any` is the canonical alias. Use `any` in all new code.

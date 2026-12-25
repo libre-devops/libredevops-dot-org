@@ -1,13 +1,13 @@
 ---
 title: CLI Utilities Cheatsheet
-description: Text-wrangling command-line utilities - jq for JSON, yq for YAML, sed stream editing, awk field processing, and the PowerShell/Windows equivalents (Select-String, ConvertFrom-Json, findstr, Test-NetConnection).
+description: Commands for jq, yq, sed, awk and just, with the PowerShell and Windows equivalents (Select-String, ConvertFrom-Json, findstr, Test-NetConnection).
 ---
 
 # CLI Utilities Cheat Sheet
 
-The text-processing toolkit every platform engineer leans on: `jq` for JSON, `yq` for YAML, `sed` for stream editing, `awk` for field processing, and the PowerShell/Windows equivalents. Some of these appear in the [Bash](/docs/cheatsheets/bash-cheatsheet) and [PowerShell](/docs/cheatsheets/powershell-cheatsheet) sheets in context; this is the one-stop reference when you just need the tool.
+`jq` for JSON, `yq` for YAML, `sed` for stream editing, `awk` for field processing, the PowerShell/Windows equivalents, and `just` for running project tasks. The [Bash](/docs/cheatsheets/bash-cheatsheet) and [PowerShell](/docs/cheatsheets/powershell-cheatsheet) sheets show some of them in context.
 
-> **Versions:** `jq` 1.7+, mikefarah `yq` 4.x, GNU `sed`/`awk` (`gawk`) on Linux. macOS ships BSD `sed`/`awk` - behaviour differs (noted inline); `brew install gnu-sed gawk` for the GNU versions. Windows section assumes PowerShell 7+.
+> **Versions:** `jq` 1.8.2+ ([security fixes](https://github.com/jqlang/jq/releases/tag/jq-1.8.2); Debian and Ubuntu backport them under older version numbers), mikefarah `yq` 4.x, GNU `sed` and `gawk` on Linux. Minimal Debian and Ubuntu installs use `mawk` as `awk`, so install `gawk` for the lines marked (gawk). macOS ships BSD `sed`/`awk` - behaviour differs (noted inline); `brew install gnu-sed gawk` for the GNU versions, which run as `gsed` and `gawk`. The Windows section assumes PowerShell 7+.
 >
 > **Last reviewed:** December 2026
 
@@ -39,7 +39,8 @@ jq '.items | map({id, name})'             file.json     # pick fields (shorthand
 jq '.items | group_by(.env)'              file.json
 jq '.items | length'                      file.json
 jq 'to_entries | map({k:.key, v:.value})' file.json     # iterate object keys
-jq '.a // "default"'                      file.json     # fallback if null/missing
+jq '.a // "default"'                      file.json     # fallback if null, missing or false
+jq 'if .a == null then true else .a end'  file.json     # default a boolean without losing false
 ```
 
 ### Output formats and arguments
@@ -51,7 +52,8 @@ jq -r '.items[] | [.name, .env] | @tsv'  file.json
 jq --arg env prod '.items[] | select(.env == $env)' f.json   # pass a shell value safely
 jq --argjson n 5  '.items[0:$n]'  file.json             # numeric/JSON argument
 jq -n --arg v "$VALUE" '{key: $v}'                      # build JSON from scratch (-n null input)
-jq -s 'add'  a.json b.json         # slurp multiple inputs into one array
+jq -s '.'    a.json b.json         # slurp multiple inputs into one array
+jq -s 'add'  a.json b.json         # slurp, then merge: objects shallow (last wins), arrays concatenated
 ```
 
 ### Real pipelines
@@ -59,8 +61,8 @@ jq -s 'add'  a.json b.json         # slurp multiple inputs into one array
 ```bash
 az vm list -o json        | jq -r '.[].name'
 kubectl get pods -o json  | jq -r '.items[] | select(.status.phase != "Running") | .metadata.name'
-curl -s "$API"            | jq -r '.data[] | "\(.id)\t\(.name)"'
-aws ec2 describe-instances | jq -r '.Reservations[].Instances[].InstanceId'
+curl -fsS "$API"          | jq -r '.data[] | "\(.id)\t\(.name)"'
+aws ec2 describe-instances --output json | jq -r '.Reservations[].Instances[].InstanceId'
 ```
 
 ### Exit codes, error handling & safe quoting (production)
@@ -72,14 +74,14 @@ aws ec2 describe-instances | jq -r '.Reservations[].Instances[].InstanceId'
 if jq -e '.enabled' config.json >/dev/null; then echo "feature on"; fi
 jq -e '.items | length > 0' data.json >/dev/null || { echo "no items"; exit 1; }
 
-jq '.a?'                       # suppress "cannot index" errors on a missing/typed path
-jq '.a? // empty'              # missing -> produce nothing
-jq 'try .a.b catch "n/a"'      # explicit error handling
+jq '.a?'                       # no error if the input is the wrong type (a missing key is null anyway)
+jq '.a? // empty'              # missing, null or false -> produce nothing
+jq 'try .a.b catch "n/a"'      # catches errors such as a wrong type; for a missing key use //
 jq -r '@sh "rm -- \(.path)"'   # @sh shell-quotes every value - safe to hand to a shell
 
-jq 'sort_by(.created) | reverse'  file.json    # sort and de-duplicate
-jq 'unique_by(.id)'               file.json
-jq --stream -cn '...'             huge.json     # process a multi-GB file without loading it all
+jq 'sort_by(.created) | reverse'  file.json    # sort, newest first
+jq 'unique_by(.id)'               file.json    # de-duplicate on a key (output is sorted by it)
+jq -cn --stream 'fromstream(1 | truncate_stream(inputs))' huge.json   # array of objects: one per line, without loading it all
 ```
 
 > ✅ Drive control flow with `jq -e`, not a bare filter. Quote anything destined for a shell with `@sh`, and **never `eval` raw jq output**.
@@ -90,7 +92,7 @@ jq --stream -cn '...'             huge.json     # process a multi-GB file withou
 
 ## yq - YAML (and JSON/XML/TOML)
 
-[mikefarah `yq`](https://mikefarah.gitbook.io/yq/) (Go) applies jq-style syntax to YAML - most jq filters work unchanged.
+[mikefarah `yq`](https://mikefarah.gitbook.io/yq/) (Go) applies jq-style syntax to YAML. Paths, `select`, `map`, `group_by` and `//` work as in jq. Object keys need quotes (`{"name": .name}`), and `{id, name}`, `try`/`catch`, `add`, `def` and `reduce` are errors (for `reduce`, use `ireduce`).
 
 ```bash
 yq '.metadata.name'                          deploy.yaml
@@ -106,7 +108,8 @@ yq -o=props '.'          config.yaml     # flatten to key=value
 
 # Merge and env
 yq eval-all '. as $i ireduce ({}; . * $i)' base.yaml override.yaml   # deep merge
-yq '.a.b = env(HOME)'    file.yaml       # inject an environment variable
+yq '.a.b = strenv(TAG)'  file.yaml       # inject an environment variable as a string
+yq '.a.b = env(REPLICAS)' file.yaml      # env() parses it as YAML: 1.10 is a number, true a boolean
 ```
 
 > ⚠️ Two different tools are called `yq`. These examples are **mikefarah/yq v4** (Go - `yq --version` names `mikefarah/yq`). The Python `yq` (kislyuk) wraps `jq` and has different syntax (`yq -y '...'`); it reached its own 4.x in July 2026, so a `4.x` version number alone does not tell you which one you have. Pin and document which one your scripts assume.
@@ -115,7 +118,7 @@ yq '.a.b = env(HOME)'    file.yaml       # inject an environment variable
 
 ## sed - stream editing
 
-Line-oriented text transforms. The workhorse is substitution: `s/pattern/replacement/flags`.
+Edits text line by line. Most of the time you want substitution: `s/pattern/replacement/flags`.
 
 ```bash
 sed 's/old/new/'        file       # replace the FIRST match per line
@@ -137,21 +140,22 @@ sed -z 's/\n/, /g'      file       # -z: NUL-separated records (GNU) - lets you 
 
 ```bash
 sed -i     's/old/new/g' file      # GNU/Linux: edit in place
-sed -i ''  's/old/new/g' file      # BSD/macOS: REQUIRES a separate backup-suffix argument
+sed -i ''  's/old/new/g' file      # BSD/macOS: a suffix is REQUIRED, '' = no backup (fails on GNU)
 sed -i.bak 's/old/new/g' file      # both: edit in place, keep file.bak
 ```
 
-> ⚠️ `sed -i` is **not portable**: GNU attaches the optional suffix (`-i.bak`); BSD/macOS needs it as a separate argument (`-i ''`). In cross-platform scripts, standardise on `sed -i.bak` and delete the backups, or write to a temp file and `mv`.
+> ⚠️ `sed -i` is **not portable**: on GNU the suffix is optional and must be attached (`-i.bak`); on BSD/macOS it is required, so no backup means an empty one (`-i ''`), which GNU `sed` rejects. In cross-platform scripts, standardise on `sed -i.bak` and delete the backups, or write to a temp file and `mv`.
 
 ---
 
 ## awk - field processing
 
-`awk` splits each line into fields (`$1`, `$2`, ... `$NF`) and runs `pattern { action }` on every line. Ideal for columnar data.
+`awk` splits each line into fields (`$1`, `$2`, ... `$NF`) and runs `pattern { action }` on every line.
 
 ```bash
 awk '{print $1}'             file  # first field (whitespace-split)
-awk -F, '{print $1, $3}'     file  # comma-separated; print fields 1 and 3
+awk -F, '{print $1, $3}'     file  # comma-separated, no quoted fields; print fields 1 and 3
+gawk --csv '{print $1, $3}'  file  # real CSV with quoted commas (gawk 5.3+)
 awk -F'\t' '{print $NF}'     file  # last field (tab-separated)
 awk 'NR > 1'                 file  # skip the header row (NR = record number)
 awk '/ERROR/ {print}'        file  # lines matching a regex (grep-like)
@@ -170,7 +174,8 @@ awk 'BEGIN{OFS="\t"} {print $2, $1}' file  # swap columns 1 and 2, tab-separated
 awk -F: '{printf "%-20s %s\n", $1, $3}' /etc/passwd
 
 # Pass shell values and use string functions
-awk -v limit="$LIMIT" '$2 > limit {print $1}' file  # -v passes a shell value SAFELY (no injection)
+awk -v limit="$LIMIT" '$2 > limit {print $1}' file  # -v: no code injection, but \t and \n in the value are expanded
+P="$WIN_PATH" awk '$1 == ENVIRON["P"]'        file  # ENVIRON leaves backslashes alone
 awk '{gsub(/[0-9]+/, "N"); print}'           file   # gsub = replace all; sub = first only
 awk 'match($0, /id=([0-9]+)/, m) {print m[1]}' file  # capture groups into m[] (gawk)
 LC_ALL=C awk '...'                            file   # bytewise + markedly faster on ASCII data
@@ -182,17 +187,17 @@ LC_ALL=C awk '...'                            file   # bytewise + markedly faste
 
 ## Windows / PowerShell equivalents
 
-PowerShell passes **objects**, not text, so the Unix string tools map to cmdlets you can dot into - skipping fragile parsing entirely.
+PowerShell passes **objects**, not text, so you filter with a cmdlet and read a property instead of parsing a string.
 
 | Unix | PowerShell |
 |:--|:--|
-| `grep` | `Select-String -Pattern` |
-| `sed 's/a/b/'` | `... -replace 'a','b'` (regex) |
+| `grep` | `Select-String -CaseSensitive -Pattern` (ignores case without the switch) |
+| `sed 's/a/b/g'` | `... -creplace 'a','b'` (regex; `-replace` ignores case) |
 | `jq` | `ConvertFrom-Json` / `ConvertTo-Json` |
-| `awk '{print $2}'` | `... \| ForEach-Object { ($_ -split '\s+')[1] }` |
+| `awk '{print $2}'` | `... \| ForEach-Object { (-split $_)[1] }` |
 | `cut -d, -f1` | `Import-Csv` / `ConvertFrom-Csv`, then `.Column` |
-| `sort -u` | `Sort-Object -Unique` |
-| `wc -l` | `Measure-Object -Line` |
+| `sort -u` | `Sort-Object -Unique -CaseSensitive` (without the switch, `a` and `A` are duplicates) |
+| `wc -l` | `(Get-Content file).Count` (`Get-Content file \| Measure-Object -Line` skips blank lines) |
 | `which` | `Get-Command` / `where.exe` |
 | `tail -f` | `Get-Content -Wait -Tail 20` |
 
@@ -231,7 +236,7 @@ Resolve-DnsName example.com                    # dig/nslookup replacement
 
 ## just - command runner
 
-[`just`](https://just.systems) runs project tasks from a `justfile` - like `make` without the build-system baggage (no `.PHONY`, real arguments, no tab traps). Run `just` to list recipes, `just <recipe>` to run one.
+[`just`](https://just.systems) runs project tasks from a `justfile` - like `make` without the build-system baggage (no `.PHONY`, real arguments, no tab traps). Run `just --list` to list recipes, `just <recipe>` to run one. Bare `just` runs the recipe marked `[default]` (just 1.43+), or the first one in the file.
 
 ```bash
 brew install just            # macOS / Linux
@@ -240,19 +245,19 @@ scoop install just           # Windows (or: winget install Casey.Just)
 ```
 
 ```just
-# justfile - `just` lists recipes; the first recipe (or `default`) runs with no args
+# justfile - bare `just` runs the first recipe (or the one marked [default]), here the list
 set dotenv-load                       # auto-load a .env file into recipe environments
-set positional-arguments              # expose $1, $2 ... inside recipe scripts
+set positional-arguments              # expose $1, $2 ... inside recipes
 
 registry := "myregistry.io"           # variables
-tag := `git rev-parse --short HEAD`   # backticks run a command at parse time
+tag := `git rev-parse --short HEAD`   # runs before any recipe, even one that does not use it
 
 default:
     @just --list                      # @ hides the command line itself from output
 
 # A recipe with a dependency and a parameter (with a default value)
 build target="app": lint
-    docker build -t {{registry}}/{{target}}:{{tag}} .
+    docker build -t "{{registry}}/$1:{{tag}}" .
 
 lint:
     golangci-lint run ./...
@@ -261,25 +266,25 @@ lint:
 deploy env:
     #!/usr/bin/env bash
     set -euo pipefail
-    echo "deploying to {{env}}"
-    ./deploy.sh "{{env}}"
+    echo "deploying to $1"
+    ./deploy.sh "$1"
 ```
 
 ```bash
-just                 # list recipes
+just                 # run the first recipe, which lists the others here
 just build api       # run `build` with target=api (runs `lint` first via the dependency)
 just deploy prod     # parameters are positional
 just --choose        # interactive recipe picker (uses fzf)
 just --fmt           # format the justfile in place (just 1.50+; older releases need --unstable)
 ```
 
-> ✅ Each ordinary recipe line runs in its **own shell**, so `cd` and shell variables do not persist line-to-line - use a `#!/usr/bin/env bash` shebang recipe for multi-step logic. Interpolate with `{{var}}` and quote it in shell context (`"{{env}}"`) exactly as you would any expansion.
+> ✅ Each ordinary recipe line runs in its **own shell**, so `cd` and shell variables do not persist line-to-line - use a `#!/usr/bin/env bash` shebang recipe for multi-step logic. `{{var}}` is pasted into the script before the shell reads it, so `"{{env}}"` does not stop `$(...)` or a stray quote. For anything a caller passes in, use `"$1"` (with `set positional-arguments`) or `{{quote(env)}}`.
 
 ---
 
 ## Anti-patterns
 
-- 🚨 **Parsing JSON or YAML with `grep`/`sed`/`awk`** - they are line-oriented and break on nesting, escaping, multiline values, and key order. Use `jq` for JSON and `yq` for YAML, every time.
+- 🚨 **Parsing JSON or YAML with `grep`/`sed`/`awk`** - they are line-oriented and break on nesting, escaping, multiline values, and key order. Use `jq` for JSON and `yq` for YAML.
 - 🚨 **Interpolating shell variables into a `jq` program** - `jq ".name == \"$x\""` breaks on quotes and is injectable. Pass values with `--arg`/`--argjson` and reference `$x` inside the program.
 - ⚠️ **Assuming `sed -i` is portable** - GNU and BSD/macOS disagree on the backup-suffix argument. Use `-i.bak` (then clean up) or a temp file and `mv`.
 - ⚠️ **`cat file | grep` / `cat file | jq`** - a useless fork. Pass the file directly: `grep ... file`, `jq ... file`.
@@ -296,7 +301,7 @@ just --fmt           # format the justfile in place (just 1.50+; older releases 
 - [jq manual](https://jqlang.org/manual/) - filters, functions, formats
 - [mikefarah yq](https://mikefarah.gitbook.io/yq/) - YAML/JSON/XML processor
 - [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html) - addresses, commands, regex
-- [GNU awk (gawk) manual](https://www.gnu.org/software/gawk/manual/gawk.html) - the definitive awk reference
+- [GNU awk (gawk) manual](https://www.gnu.org/software/gawk/manual/gawk.html) - standard awk and the gawk extensions
 - [PowerShell `ConvertFrom-Json`](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/convertfrom-json) - JSON to objects
 - [Bash Cheatsheet](/docs/cheatsheets/bash-cheatsheet) - these tools used in real scripts
 - [PowerShell Cheatsheet](/docs/cheatsheets/powershell-cheatsheet) - object-pipeline patterns

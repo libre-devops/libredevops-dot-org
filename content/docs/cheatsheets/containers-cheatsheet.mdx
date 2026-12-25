@@ -5,7 +5,7 @@ description: Docker, Podman, Compose, Kubernetes, Helm, and container security p
 
 # Containers Cheat Sheet
 
-Docker, Podman, Compose, Kubernetes, and Helm patterns for platform engineers. Covers images, networking, volumes, security, debugging, and production deployment patterns.
+Commands and sample files for Docker, Podman, Compose, Kubernetes and Helm: images, networking, volumes, security, debugging and production deployments.
 
 > **Versions:** Docker Engine 29+ (Compose v5, BuildKit as the default builder) · Kubernetes 1.35+ (the oldest upstream-supported minor) · Helm 4 (Helm 3 receives security fixes only, until 10 February 2027) · kubectl 1.35+
 >
@@ -53,9 +53,9 @@ docker inspect my-app
 docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}' my-app   # top-level .NetworkSettings.IPAddress was removed in Engine 29
 docker inspect --format '{{json .State.Health}}' my-app | jq
 
-# Stats (live)
-docker stats --no-stream
-docker stats my-app
+# Stats
+docker stats --no-stream      # one reading, then exit
+docker stats my-app           # live
 ```
 
 ### Images
@@ -95,7 +95,7 @@ docker scout recommendations my-app:latest
 ```bash
 # Create networks
 docker network create --driver bridge app-net
-docker network create --driver overlay --attachable swarm-net
+docker network create --driver overlay --attachable swarm-net   # the host must be in a swarm
 
 # Connect / disconnect
 docker network connect  app-net my-app
@@ -106,11 +106,11 @@ docker network ls
 docker network inspect app-net
 
 # DNS between containers: use container name as hostname on shared network
-docker run -d --name db    --network app-net postgres:16
+docker run -d --name db    --network app-net -e POSTGRES_PASSWORD="$DB_PASSWORD" postgres:16   # exits at once without a password
 docker run -d --name api   --network app-net -e DB_HOST=db my-api:latest
 # api container resolves "db" via Docker DNS
 
-# Host networking (no NAT - Linux only)
+# Host networking (no NAT, -p is ignored): Linux, or Docker Desktop 4.34+ with Enable host networking on
 docker run --network host nginx
 ```
 
@@ -122,7 +122,8 @@ docker volume create my-data
 docker volume ls
 docker volume inspect my-data
 docker volume rm my-data
-docker volume prune
+docker volume prune           # unused anonymous volumes only
+docker volume prune -a        # unused named volumes too, and their data
 
 # Bind mounts
 docker run -v /host/path:/container/path:ro my-app
@@ -130,13 +131,13 @@ docker run -v /host/path:/container/path:ro my-app
 # tmpfs (in-memory, not persisted)
 docker run --tmpfs /tmp:size=100m,noexec my-app
 
-# Backup a volume
+# Backup a volume (stop its container first: a tar of a running database is not usable)
 docker run --rm \
   -v my-data:/data \
   -v "$(pwd)":/backup \
   alpine tar czf /backup/my-data-backup.tar.gz -C /data .
 
-# Restore
+# Restore (into an empty volume, with the container stopped)
 docker run --rm \
   -v my-data:/data \
   -v "$(pwd)":/backup \
@@ -147,10 +148,10 @@ docker run --rm \
 
 ```bash
 docker system df                    # disk usage
-docker system prune                 # stopped containers + dangling images + unused networks
-docker system prune -a              # also removes unused images
-docker system prune --volumes       # also removes unused volumes
-docker system prune -af --volumes   # full nuclear cleanup
+docker system prune                 # stopped containers + dangling images + unused networks + unused build cache
+docker system prune -a              # also every image no container uses, and all build cache
+docker system prune --volumes       # also unused anonymous volumes (named volumes are kept)
+docker system prune -af --volumes   # all of the above, no prompt
 ```
 
 ---
@@ -196,7 +197,8 @@ ENV NODE_ENV=production
 COPY --from=deps    /app/node_modules ./node_modules
 COPY --from=builder /app/dist        ./dist
 COPY --from=builder /app/package.json .
-USER node
+# the image's node user, as a number so that Kubernetes runAsNonRoot accepts it
+USER 1000
 EXPOSE 3000
 CMD ["node", "dist/index.js"]
 ```
@@ -207,8 +209,10 @@ CMD ["node", "dist/index.js"]
 # syntax=docker/dockerfile:1
 FROM python:3.12-slim AS builder
 # pinned uv binary from the official image - no pip install needed
-COPY --from=ghcr.io/astral-sh/uv:0.13 /uv /uvx /bin/
+COPY --from=ghcr.io/astral-sh/uv:0.14 /uv /uvx /bin/
 WORKDIR /app
+# use the image's Python, never download another
+ENV UV_PYTHON_DOWNLOADS=0
 COPY pyproject.toml uv.lock ./
 # dependencies only - src/ is copied in the final stage
 RUN --mount=type=cache,target=/root/.cache/uv \
@@ -219,7 +223,7 @@ WORKDIR /app
 COPY --from=builder /app/.venv /app/.venv
 COPY src ./src
 ENV PATH="/app/.venv/bin:$PATH"
-USER nobody
+USER 65534
 EXPOSE 8000
 CMD ["gunicorn", "src.app:app", "-b", "0.0.0.0:8000"]
 ```
@@ -250,8 +254,8 @@ GH_TOKEN="$(gh auth token)" docker buildx build \
 ```text
 .git
 .gitignore
-.env
-.env.*
+**/.env
+**/.env.*
 **/node_modules
 **/__pycache__
 **/*.pyc
@@ -274,7 +278,7 @@ tests
 # syntax=docker/dockerfile:1
 
 # Pin base image by digest for reproducibility
-FROM python:3.12.4-slim@sha256:abc123... AS base
+FROM python:3.12.16-slim@sha256:abc123... AS base
 
 # Combine RUN layers to minimise image size
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -284,8 +288,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # Use COPY --chown to avoid a separate chown layer
 COPY --chown=nobody:nogroup src/ /app/src/
 
-# Drop to non-root before CMD
-USER nobody
+# Drop to non-root before CMD (65534 is nobody; Kubernetes runAsNonRoot needs the number)
+USER 65534
 
 # Use exec form for CMD/ENTRYPOINT (no shell, proper signal handling)
 ENTRYPOINT ["/app/server"]
@@ -304,7 +308,7 @@ HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
 # Enable BuildKit (default in Docker 23+)
 DOCKER_BUILDKIT=1 docker build .
 
-# Create a multi-platform builder
+# Create a multi-platform builder (not needed with the containerd image store, the default on fresh Engine 29+ installs)
 docker buildx create --name multiarch --driver docker-container --use
 docker buildx inspect --bootstrap
 
@@ -314,7 +318,7 @@ docker buildx build \
   --push \
   -t myregistry.io/my-app:1.2.3 .
 
-# Build and load locally (single platform only)
+# Build and load locally (the classic image store takes one platform only)
 docker buildx build --load --platform linux/amd64 -t my-app:dev .
 
 # Bake (declarative multi-target builds)
@@ -350,20 +354,20 @@ target "worker" {
 
 ## Docker Compose
 
-### Production-grade compose file
+### Compose file for production
 
 ```yaml
 # compose.yaml (Compose Specification - the top-level "version" key is obsolete; Compose ignores it and warns)
 services:
   api:
-    image: myregistry.io/api:${IMAGE_TAG:-latest}
+    image: myregistry.io/api:${IMAGE_TAG:?set IMAGE_TAG}
     restart: unless-stopped
     ports:
       - "8080:8080"
     environment:
-      - DATABASE_URL=postgresql://app:${DB_PASSWORD}@db:5432/app
+      - DATABASE_URL=postgresql://app:${DB_PASSWORD:?set it in .env or the shell}@db:5432/app
       - REDIS_URL=redis://cache:6379
-    env_file:
+    env_file:   # sets variables in the container, does not fill in ${...}
       - .env.local
     depends_on:
       db:
@@ -394,7 +398,7 @@ services:
     environment:
       POSTGRES_DB:       app
       POSTGRES_USER:     app
-      POSTGRES_PASSWORD: ${DB_PASSWORD}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?set it in .env or the shell}
     volumes:
       - db-data:/var/lib/postgresql/data
       - ./init.sql:/docker-entrypoint-initdb.d/init.sql:ro
@@ -447,14 +451,15 @@ docker compose exec db psql -U app -d app
 # Environment override files
 docker compose -f compose.yaml -f compose.override.prod.yaml up -d
 
-# Watch (auto-rebuild on file changes - compose 2.22+)
+# Watch (rebuild or sync on file changes - Compose 2.22+; needs build: and develop.watch rules)
 docker compose watch
 
 # Run one-off command
 docker compose run --rm api python manage.py migrate
 
 # Config validation
-docker compose config
+docker compose config --quiet      # prints nothing when valid
+docker compose config              # the resolved file, passwords included: keep it out of CI logs
 
 # Pull all images
 docker compose pull
@@ -506,7 +511,7 @@ alias docker=podman
 
 ### Quadlet (systemd-native containers)
 
-Quadlet (Podman 4.4+) replaces `podman generate systemd`: you write declarative unit files and a systemd generator turns them into services. Seven types - `.container`, `.pod`, `.network`, `.volume`, `.kube`, `.build`, `.image` (plus `.artifact`).
+Quadlet (Podman 4.4+) replaces `podman generate systemd`: you write declarative unit files and a systemd generator turns them into services. It started with `.container`, `.network`, `.volume` and `.kube`; `.image` needs Podman 4.8, `.pod` 5.0, `.build` 5.2 and `.artifact` 5.7. Ubuntu 24.04 ships 4.9, so it has no `.pod`, `.build` or `.artifact`.
 
 Place them where the generator looks:
 - **Rootful (system):** `/etc/containers/systemd/`
@@ -518,7 +523,6 @@ A `name.container` generates `name.service`; the container is named `systemd-nam
 # ~/.config/containers/systemd/my-app.container
 [Unit]
 Description=My App Container
-After=network-online.target
 
 [Container]
 Image=myregistry.io/my-app:latest
@@ -533,21 +537,23 @@ HealthInterval=30s
 
 [Service]
 Restart=always
-TimeoutStartSec=60
+# the first start pulls the image, which can take minutes
+TimeoutStartSec=900
 
 [Install]
 WantedBy=default.target
 ```
 
 ```bash
-# Reload and start
+# Reload and start (`enable` fails on a generated unit; the [Install] section does that job)
 systemctl --user daemon-reload
-systemctl --user enable --now my-app.service
+systemctl --user start my-app.service
+loginctl enable-linger             # start at boot and keep running after logout
 systemctl --user status my-app.service
 journalctl --user -u my-app.service -f
 
 # Auto-update (requires AutoUpdate=registry in .container)
-systemctl --user enable podman-auto-update.timer
+systemctl --user enable --now podman-auto-update.timer   # runs daily
 podman auto-update --dry-run
 ```
 
@@ -574,10 +580,10 @@ Secret=db-password,type=env,target=DB_PASSWORD
 **Deploy a Kubernetes YAML as a quadlet (`.kube`):**
 
 ```ini
-# my-app.kube
+# my-stack.kube  (its name must differ from any .container file's: both generate NAME.service)
 [Kube]
 # a `podman kube play` manifest in the same directory
-Yaml=my-app.yaml
+Yaml=my-stack.yaml
 AutoUpdate=registry
 
 [Install]
@@ -588,20 +594,27 @@ WantedBy=default.target
 
 ```bash
 podman quadlet list                       # installed quadlets and their status
-podman quadlet print my-app.container     # show the resolved file
-# Debug generation without installing:
-/usr/lib/systemd/system-generators/podman-system-generator --dryrun
+podman quadlet print my-app.container     # print the source file as written
+systemctl --user cat my-app.service       # show the generated service
+# Print the generated units and any errors (drop --user for rootful)
+/usr/lib/systemd/system-generators/podman-system-generator --user --dryrun
+# The same for files you have not installed yet
+QUADLET_UNIT_DIRS="$PWD" /usr/lib/systemd/system-generators/podman-system-generator --user --dryrun
 ```
 
-> ✅ Quadlets are the production way to run Podman as first-class systemd services - restart policies, ordering, journald logging, and `podman-auto-update`, with **no daemon**. Keep secrets in **Podman secrets** (`Secret=`) or an `EnvironmentFile=`, never inline in the unit, and run `systemctl [--user] daemon-reload` after every edit.
+> ✅ Run Podman containers in production as quadlets. systemd handles restarts, ordering and journald logging, `podman-auto-update` pulls new images, and there is **no daemon**. Keep secrets in **Podman secrets** (`Secret=`) or an `EnvironmentFile=`, never inline in the unit, and run `systemctl [--user] daemon-reload` after every edit.
 
 ### Podman in WSL2
 
-```bash
-# Fix shared mount for rootless Podman
-sudo sh -c 'echo "mount --make-rshared /" > /etc/profile.d/02-shared-root.sh'
-sudo chmod +x /etc/profile.d/02-shared-root.sh
+```ini
+# /etc/wsl.conf (Windows 11 or Server 2022), then run `wsl --shutdown` from Windows
+[boot]
+systemd=true
+# stops rootless Podman warning that "/" is not a shared mount
+command=mount --make-rshared /
+```
 
+```bash
 # Enable socket (for Docker-compatible tools)
 systemctl --user enable --now podman.socket
 export DOCKER_HOST=unix://$XDG_RUNTIME_DIR/podman/podman.sock
@@ -626,7 +639,7 @@ kubectl config set-context --current --namespace=my-namespace
 kubectl get pods -A
 kubectl get pods --all-namespaces
 
-# kubens / kubectx (krew plugin)
+# kubens / kubectx (installed with krew they are `kubectl ns` and `kubectl ctx`)
 kubens my-namespace
 kubectx aks-prod
 ```
@@ -661,7 +674,8 @@ kubectl delete -f        manifest.yaml
 # Logs
 kubectl logs my-pod          -n my-namespace --follow --tail 100
 kubectl logs my-pod          -n my-namespace -c my-container   # multi-container pod
-kubectl logs -l app=my-app   -n my-namespace --follow           # label selector
+# By label: follows 5 log streams at most and starts from the last 10 lines, unless you raise both
+kubectl logs -l app=my-app   -n my-namespace --follow --tail 100 --max-log-requests 20
 
 # Previous container (if crashed)
 kubectl logs my-pod -n my-namespace --previous
@@ -682,8 +696,11 @@ kubectl cp ./local-file my-pod:/tmp/local-file -n my-namespace
 # Ephemeral debug container (Kubernetes 1.23+)
 kubectl debug -it my-pod --image=busybox --target=my-container -n my-namespace
 
-# Node shell (via privileged debug pod)
-kubectl debug node/aks-nodepool1-abc123 -it --image=mcr.microsoft.com/azurelinux/busybox:1.36
+# Node shell in a privileged debug pod: run `chroot /host` for the node's own filesystem
+kubectl debug node/aks-nodepool1-abc123 -it --profile=sysadmin --image=mcr.microsoft.com/azurelinux/busybox:1.36
+# The pod stays behind when you exit, so delete it
+kubectl get pods | grep node-debugger
+kubectl delete pod <node-debugger-pod>
 ```
 
 ### Apply and rollouts
@@ -775,7 +792,8 @@ kubectl create clusterrolebinding node-reader-binding \
 
 # Check permissions
 kubectl auth can-i list pods --as=system:serviceaccount:my-namespace:my-sa -n my-namespace
-kubectl auth can-i '*' '*' -n my-namespace    # is current user cluster-admin?
+kubectl auth can-i '*' '*' -n my-namespace    # everything in this namespace?
+kubectl auth can-i '*' '*' -A                 # everything in every namespace, as cluster-admin has?
 ```
 
 ### Resource definitions (YAML patterns)
@@ -791,7 +809,7 @@ metadata:
     app: my-app
     version: "1.2.3"
 spec:
-  replicas: 3
+  replicas: 3   # leave out from the first apply if a HorizontalPodAutoscaler sets the count
   selector:
     matchLabels:
       app: my-app
@@ -924,6 +942,7 @@ metadata:
   namespace: my-namespace
 spec:
   parentRefs:
+    # its listener must allow this namespace: allowedRoutes.namespaces.from defaults to Same
     - name:      shared-gateway
       namespace: gateway-system
   hostnames: [myapp.example.com]
@@ -938,7 +957,7 @@ spec:
 ```
 
 ```yaml
-# HorizontalPodAutoscaler (with custom metrics)
+# HorizontalPodAutoscaler (CPU and memory, needs metrics-server)
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
@@ -985,7 +1004,7 @@ spec:
           restartPolicy: OnFailure
           containers:
             - name:  backup
-              image: myregistry.io/db-backup:latest
+              image: myregistry.io/db-backup:1.2.3
               env:
                 - name: DB_PASSWORD
                   valueFrom:
@@ -1011,6 +1030,7 @@ spec:
 
 ```yaml
 # NetworkPolicy - default deny all ingress, allow only from same namespace
+# Without a network plugin that enforces NetworkPolicy this applies cleanly and blocks nothing
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -1045,6 +1065,7 @@ curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-4 |
 
 # Repos (skip the archived "stable" repo and ingress-nginx; Bitnami's free catalogue was
 # cut back in 2025, with most images moved to the unmaintained bitnamilegacy namespace)
+# cert-manager recommends its OCI chart, no repo needed: oci://quay.io/jetstack/charts/cert-manager
 helm repo add cert-manager         https://charts.jetstack.io
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
@@ -1061,21 +1082,25 @@ helm search hub  nginx     # Artifact Hub
 helm install my-release cert-manager/cert-manager \
   --namespace cert-manager \
   --create-namespace \
-  --version v1.21.3 \
+  --version v1.22.0 \
   --values    values.yaml \
   --set       crds.enabled=true
 
 # Upgrade (or install if missing) - Helm 4 renamed --atomic to --rollback-on-failure
+# Repeat --version and every --set, or you get the newest chart and its default values
 helm upgrade --install my-release cert-manager/cert-manager \
   --namespace cert-manager \
   --create-namespace \
+  --version   v1.22.0 \
   --values    values.yaml \
+  --set       crds.enabled=true \
   --rollback-on-failure \
   --timeout   5m0s \
   --wait
 
 # Diff before upgrade (requires helm-diff plugin)
-helm diff upgrade my-release cert-manager/cert-manager -n cert-manager --values values.yaml
+helm diff upgrade my-release cert-manager/cert-manager -n cert-manager \
+  --version v1.22.0 --values values.yaml --set crds.enabled=true
 
 # Status / history
 helm status   my-release -n cert-manager
@@ -1184,8 +1209,13 @@ spec:
 # Helm 4 verifies plugin signatures by default, and git URLs can't be verified - pass
 # --verify=false for git sources, or install a signed release tarball (.tgz + .prov) instead
 helm plugin install https://github.com/databus23/helm-diff --verify=false
-helm plugin install https://github.com/jkroepke/helm-secrets --verify=false
 helm plugin install https://github.com/helm-unittest/helm-unittest --verify=false
+
+# helm-secrets is three signed plugins on Helm 4 (a git install leaves out the `helm secrets` command)
+curl -fsSL https://github.com/jkroepke.gpg -o jkroepke.asc
+helm plugin install https://github.com/jkroepke/helm-secrets/releases/download/v4.7.12/secrets-4.7.12.tgz --keyring jkroepke.asc
+helm plugin install https://github.com/jkroepke/helm-secrets/releases/download/v4.7.12/secrets-getter-4.7.12.tgz --keyring jkroepke.asc
+helm plugin install https://github.com/jkroepke/helm-secrets/releases/download/v4.7.12/secrets-post-renderer-4.7.12.tgz --keyring jkroepke.asc
 ```
 
 > **See also:** [Azure - AKS](/docs/cheatsheets/azure-cheatsheet) for cluster provisioning and Day-2 operations. [AWS - EKS](/docs/cheatsheets/aws-cheatsheet) for EKS-specific kubeconfig and access patterns.
@@ -1239,27 +1269,27 @@ spec:
 
 ```bash
 # Trivy (most common)
-trivy image myregistry.io/my-app:latest
-trivy image --severity HIGH,CRITICAL myregistry.io/my-app:latest
-trivy image --ignore-unfixed myregistry.io/my-app:latest
-trivy fs --scanners vuln,config .           # scan local filesystem + Dockerfile
+trivy image myregistry.io/my-app:1.2.3
+trivy image --severity HIGH,CRITICAL myregistry.io/my-app:1.2.3
+trivy image --ignore-unfixed myregistry.io/my-app:1.2.3
+trivy fs --scanners vuln,misconfig .        # scan local filesystem + Dockerfile
 
 # Grype
-grype myregistry.io/my-app:latest
+grype myregistry.io/my-app:1.2.3
 grype dir:.
 
 # Docker Scout
-docker scout cves myregistry.io/my-app:latest
-docker scout compare myregistry.io/my-app:latest myregistry.io/my-app:1.2.2
+docker scout cves myregistry.io/my-app:1.2.3
+docker scout compare --to myregistry.io/my-app:1.2.2 myregistry.io/my-app:1.2.3
 
 # Syft (SBOM generation)
-syft myregistry.io/my-app:latest -o spdx-json > sbom.spdx.json
-syft myregistry.io/my-app:latest -o cyclonedx-json > sbom.cyclonedx.json
+syft myregistry.io/my-app:1.2.3 -o spdx-json > sbom.spdx.json
+syft myregistry.io/my-app:1.2.3 -o cyclonedx-json > sbom.cyclonedx.json
 ```
 
 ### Image signing & verification (cosign) ✅
 
-Scanning tells you what is *in* an image; signing proves *who built it* and that it has not been tampered with since. Prefer **keyless** signing (Sigstore Fulcio + the Rekor transparency log): the signature is bound to an OIDC identity such as a GitHub Actions workflow, so there is no long-lived key to leak.
+A signature proves who signed an image and that it has not changed since. A scan shows neither. Prefer **keyless** signing (Sigstore Fulcio + the Rekor transparency log): the signature is bound to an OIDC identity such as a GitHub Actions workflow, so there is no long-lived key to leak.
 
 ```bash
 # Keyless sign in CI - identity comes from the OIDC token, no key material to manage
@@ -1284,7 +1314,7 @@ cosign sign   --key cosign.key myregistry.io/my-app@sha256:<digest>
 cosign verify --key cosign.pub myregistry.io/my-app@sha256:<digest>
 ```
 
-Always sign and verify by **immutable digest** (`@sha256:...`), never a mutable tag. Enforce signatures at admission with the Sigstore **policy-controller** or **Kyverno** so the cluster *rejects* unsigned images, rather than relying on a CI check that can be bypassed.
+Always sign and verify by **immutable digest** (`@sha256:...`), never a mutable tag. Enforce signatures at admission with the Sigstore **policy-controller** or **Kyverno** so the cluster rejects unsigned images. A check in CI can be bypassed.
 
 ### OPA / Gatekeeper policies
 
@@ -1303,12 +1333,23 @@ spec:
     - target: admission.k8s.gatekeeper.sh
       rego: |
         package k8snolatesttag
+        containers[c] { c := input.review.object.spec.containers[_] }
+        containers[c] { c := input.review.object.spec.initContainers[_] }
+        containers[c] { c := input.review.object.spec.ephemeralContainers[_] }
         violation[{"msg": msg}] {
-          container := input.review.object.spec.containers[_]
+          container := containers[_]
           endswith(container.image, ":latest")
           msg := sprintf("Container '%v' uses :latest tag", [container.name])
         }
+        # no tag at all also means latest
+        violation[{"msg": msg}] {
+          container := containers[_]
+          parts := split(container.image, "/")
+          not contains(parts[count(parts) - 1], ":")
+          msg := sprintf("Container '%v' has no image tag", [container.name])
+        }
 ---
+# Apply this after the template: Gatekeeper creates the K8sNoLatestTag kind from it
 apiVersion: constraints.gatekeeper.sh/v1beta1
 kind: K8sNoLatestTag
 metadata:
@@ -1321,7 +1362,7 @@ spec:
     namespaces: ["production"]
 ```
 
-> **See also:** [Security](/docs/cheatsheets/security-cheatsheet) - broader hardening techniques including network scanning, TLS inspection, and Linux hardening that complement container security posture.
+> **See also:** [Security](/docs/cheatsheets/security-cheatsheet) for network scanning, TLS inspection and Linux hardening.
 
 ---
 
@@ -1331,6 +1372,7 @@ spec:
 
 ```yaml
 # Service account annotated with UAMI client ID
+# The identity also needs a federated credential for system:serviceaccount:my-namespace:my-sa
 apiVersion: v1
 kind: ServiceAccount
 metadata:
@@ -1357,7 +1399,7 @@ spec:
       serviceAccountName: my-sa
       containers:
         - name: my-app
-          image: myregistry.io/my-app:latest
+          image: myregistry.io/my-app:1.2.3
           # No env block needed: the webhook sets AZURE_CLIENT_ID (from the service account
           # annotation), AZURE_TENANT_ID, AZURE_FEDERATED_TOKEN_FILE and AZURE_AUTHORITY_HOST
 ```
@@ -1365,7 +1407,7 @@ spec:
 ### Cluster access with Azure RBAC (the AKS equivalent of EKS access entries)
 
 ```bash
-# Enable Azure RBAC for Kubernetes
+# Enable Azure RBAC for Kubernetes (if Entra ID integration is off, run az aks update with --enable-aad first)
 az aks update -n aks-myapp-prod -g rg-myapp-prod-uksouth --enable-azure-rbac
 
 # Let a user fetch kubeconfig (pair with an "Azure Kubernetes Service RBAC Reader/Writer" role for in-cluster rights)
@@ -1392,15 +1434,17 @@ az role assignment create \
 kubectl get pods -A | grep Evicted | awk '{print $1, $2}' | \
   xargs -n2 kubectl delete pod -n
 
-# Force delete all pods in Terminating state
+# 🚨 Force delete all pods in Terminating state, in every namespace, including pods still shutting down normally
+# A StatefulSet pod can still be running when its replacement starts, which can lose data
 kubectl get pods -A | grep Terminating | awk '{print $1, $2}' | \
   xargs -n2 bash -c 'kubectl delete pod -n $0 $1 --grace-period=0 --force'
 
-# Get resource requests vs limits for all pods in a namespace
+# CPU request, CPU limit, memory request, memory limit for each container in a namespace
 kubectl get pods -n my-namespace -o json | jq -r '
   .items[] | .metadata.name as $name |
   .spec.containers[] |
-  [$name, .name, (.resources.requests.cpu // "none"), (.resources.limits.cpu // "none")] |
+  [$name, .name, (.resources.requests.cpu // "none"), (.resources.limits.cpu // "none"),
+   (.resources.requests.memory // "none"), (.resources.limits.memory // "none")] |
   @tsv'
 
 # List all images running in a namespace
@@ -1409,11 +1453,17 @@ kubectl get pods -n my-namespace -o jsonpath='{range .items[*]}{range .spec.cont
 # Watch pods with auto-refresh
 watch -n2 kubectl get pods -n my-namespace
 
-# Get all non-running pods
-kubectl get pods -A --field-selector=status.phase!=Running
+# Pods in phase Pending, Failed or Unknown
+kubectl get pods -A --field-selector=status.phase!=Running,status.phase!=Succeeded
 
-# Drain a node (evicts pods gracefully)
-kubectl drain my-node --ignore-daemonsets --delete-emptydir-data --force
+# Crash-looping pods (their phase is usually still Running, so the filter above misses them)
+kubectl get pods -A | grep CrashLoopBackOff
+
+# Drain a node (evicts pods gracefully, emptyDir data is lost)
+# Add --force only if it stops on pods with no controller: they are deleted and nothing recreates them
+kubectl drain my-node --ignore-daemonsets --delete-emptydir-data
+
+# Put the node back into service after the maintenance
 kubectl uncordon my-node
 
 # Top (resource usage - requires metrics-server)
@@ -1435,9 +1485,9 @@ kubectl annotate pod my-pod my-annotation=value -n my-namespace
 ## Anti-patterns
 
 - ⚠️ **Using `:latest` tag in production** - non-deterministic; a new pull can silently change behaviour. Pin to a specific version tag or digest (`image@sha256:...`).
-- 🚨 **Running containers as root** - unnecessary privilege; use `USER nobody` in Dockerfile and `runAsNonRoot: true` in pod spec. Most apps do not need root.
+- 🚨 **Running containers as root** - unnecessary privilege; use a numeric user in the Dockerfile (`USER 65534` is nobody) and `runAsNonRoot: true` in the pod spec. With `USER nobody` and no `runAsUser`, the kubelet cannot tell that the user is not root and refuses to start the container. Most apps do not need root.
 - ⚠️ **No resource `requests`/`limits` in Kubernetes** - without `requests`, a container can be scheduled on an overloaded node; without `limits`, it can OOM the node. Always set both.
 - 🚨 **Storing sensitive values in `ConfigMap`** - ConfigMaps are plain text to anyone who can read them and are never treated as sensitive. Use `Secret` objects (separate RBAC, and encrypted at rest when the cluster enables it), and consider an external secrets operator (ESO, Vault Agent) for production.
-- 🚨 **`docker system prune -af --volumes` on a shared host** - irreversibly destroys all stopped containers, images, and volumes, including ones used by other projects or users on the same machine.
-- ⚠️ **`kubectl delete pod --force --grace-period=0` as a routine fix** - bypasses graceful shutdown; the underlying cause (disk pressure, node issue, stuck finalizer) still needs investigation. Use this only for truly stuck pods.
+- 🚨 **`docker system prune -af --volumes` on a shared host** - irreversibly deletes every stopped container, every image no container uses, unused networks, all build cache and unused anonymous volumes, including ones that belong to other projects or users on the same machine. Named volumes are kept.
+- ⚠️ **`kubectl delete pod --force --grace-period=0` as a routine fix** - bypasses graceful shutdown; the underlying cause (disk pressure, node issue, stuck finalizer) still needs investigation. Use it only when a pod is stuck.
 - ⚠️ **No `readinessProbe`** - without it, Kubernetes routes traffic to a pod immediately on startup, before the app is ready to serve. Always define readiness (and liveness) probes.

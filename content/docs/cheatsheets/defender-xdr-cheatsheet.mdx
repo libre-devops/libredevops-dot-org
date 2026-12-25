@@ -425,7 +425,7 @@ from azure.identity import (
     DefaultAzureCredential,        # env -> workload identity -> managed identity -> az cli
     ClientSecretCredential,
     ManagedIdentityCredential,
-    WorkloadIdentityCredential,    # OIDC in AKS / federated CI
+    WorkloadIdentityCredential,    # AKS, or any host that writes a federated token file
 )
 
 # One credential, many audiences - request the right scope per call.

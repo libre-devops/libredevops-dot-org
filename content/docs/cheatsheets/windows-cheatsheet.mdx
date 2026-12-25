@@ -5,9 +5,9 @@ description: Windows administration for platform engineers - winget and Scoop, s
 
 # Windows Cheat Sheet
 
-Windows administration for platform and DevOps engineers - the OS-level commands you reach for on workstations, build agents, and Windows Server. PowerShell-first, with `cmd`/`sc.exe`/`netsh`/`DISM` where they remain the right tool. For the PowerShell *language* and Azure automation see the [PowerShell cheatsheet](/docs/cheatsheets/powershell-cheatsheet); for Windows *hardening* see [Security](/docs/cheatsheets/security-cheatsheet#windows-hardening).
+Windows administration for platform and DevOps engineers - the OS-level commands you reach for on workstations, build agents, and Windows Server. PowerShell-first, with `cmd`/`sc.exe`/`netsh`/`DISM` where they are still the right tool. For the PowerShell *language* and Azure automation see the [PowerShell cheatsheet](/docs/cheatsheets/powershell-cheatsheet); for Windows *hardening* see [Security](/docs/cheatsheets/security-cheatsheet#windows-hardening).
 
-> **Versions:** Windows 11 and Windows Server 2019/2022/2025 · PowerShell 7+ (most cmdlets also work in Windows PowerShell 5.1) · WSL2. Windows 10 reached end of support on 14 October 2025; only 22H2 devices enrolled in Extended Security Updates (ESU) still get security fixes, for up to three years for organisations. Run an **elevated** terminal for machine-scope changes.
+> **Versions:** Windows 11 and Windows Server 2019/2022/2025 · PowerShell 7+ (most cmdlets also work in Windows PowerShell 5.1) · WSL2. Windows 10 22H2 reached end of support on 14 October 2025 and needs Extended Security Updates (ESU) to keep getting security fixes, for up to three years for organisations. LTSC releases have [their own dates](https://learn.microsoft.com/en-us/windows/release-health/release-information). Run an **elevated** terminal for machine-scope changes and the commands marked elevated.
 >
 > **Last reviewed:** December 2026
 
@@ -30,21 +30,22 @@ winget export -o packages.json
 winget import -i packages.json --accept-package-agreements --accept-source-agreements
 ```
 
-> ✅ In CI/unattended runs add `--accept-package-agreements --accept-source-agreements --silent`. `winget` ships (as part of **App Installer**) with Windows 10/11 and Server 2025. Server 2019/2022 aren't on Microsoft's supported list - bootstrap it with `Repair-WinGetPackageManager` from the `Microsoft.WinGet.Client` module, or use Scoop/Chocolatey.
+> ✅ In CI/unattended runs add `--accept-package-agreements --accept-source-agreements --silent`. The CLI is [not supported as SYSTEM](https://learn.microsoft.com/en-us/windows/package-manager/winget/troubleshooting): there, use the `Microsoft.WinGet.Client` module, and only for apps installed machine-wide. `winget` ships (as part of **App Installer**) with Windows 10/11 and Server 2025. Server 2019/2022 aren't on Microsoft's supported list - bootstrap it with `Repair-WinGetPackageManager` from the `Microsoft.WinGet.Client` module, or use Scoop/Chocolatey.
 
 ### Scoop (no admin, per-user) 🏠 Personal dev setup
 
-Scoop installs developer tools without requiring admin - ideal for dev machines and CI agents.
+Scoop installs developer tools into your own profile without admin rights. Good for dev machines and CI agents.
 
 ```powershell
-# Install Scoop
+# Install Scoop from a normal shell: the installer refuses to run elevated (except in CI)
 Set-ExecutionPolicy RemoteSigned -Scope CurrentUser
 irm get.scoop.sh | iex
 
-# Buckets and tools
+# Buckets and tools (git first: Scoop needs it to add a bucket)
+scoop install git
 scoop bucket add extras
 scoop bucket add versions
-scoop install git gh terraform packer kubectl helm azure-cli pwsh
+scoop install gh terraform packer kubectl helm azure-cli pwsh
 scoop install vscode starship
 
 scoop update *                                      # update everything
@@ -56,7 +57,8 @@ scoop search terraform
 ## System Information & Inventory
 
 ```powershell
-Get-ComputerInfo | Select-Object CsName, OsName, OsVersion, OsBuildNumber, WindowsVersion, CsTotalPhysicalMemory
+Get-ComputerInfo | Select-Object CsName, OsName, OsVersion, OsBuildNumber, CsTotalPhysicalMemory
+(Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion').DisplayVersion   # 25H2, 26H2 (WindowsVersion is stuck at 2009)
 (Get-CimInstance Win32_OperatingSystem).Caption     # edition/version, quick
 [System.Environment]::OSVersion.Version             # build number
 
@@ -67,10 +69,10 @@ Get-CimInstance Win32_BIOS      | Select-Object Manufacturer, SerialNumber
 Get-CimInstance Win32_Processor | Select-Object Name, NumberOfCores, NumberOfLogicalProcessors
 
 Confirm-SecureBootUEFI                              # Secure Boot state (elevated, UEFI)
-Get-Tpm                                             # TPM presence/readiness
+Get-Tpm                                             # TPM presence/readiness (elevated)
 ```
 
-> ⚠️ `wmic.exe` has been removed from supported Windows 11 releases (August 2026 update for 24H2/25H2) and is no longer a Feature on Demand. Port any `wmic ...` one-liners to `Get-CimInstance`, as above.
+> ⚠️ `wmic.exe` has been [removed from Windows 11](https://learn.microsoft.com/en-us/windows/whats-new/removed-features) 24H2 and later (August 2026) and is no longer a Feature on Demand there. On Windows Server 2025 it still is. Port any `wmic ...` one-liners to `Get-CimInstance`, as above.
 
 ---
 
@@ -80,7 +82,7 @@ Get-Tpm                                             # TPM presence/readiness
 
 ```powershell
 Get-Process | Sort-Object CPU -Descending |
-    Select-Object -First 15 Name, Id, CPU, @{n='WS(MB)';e={[math]::Round($_.WorkingSet/1MB)}}
+    Select-Object -First 15 Name, Id, CPU, @{n='WS(MB)';e={[math]::Round($_.WorkingSet64/1MB)}}
 Stop-Process -Name node -Force                      # kill by name
 Stop-Process -Id 1234                               # kill by PID
 
@@ -167,9 +169,9 @@ Get-NetFirewallRule | Where-Object Enabled -eq 'True' |
 New-NetFirewallRule -DisplayName "Allow 8080 In" -Direction Inbound -LocalPort 8080 -Protocol TCP -Action Allow
 Remove-NetFirewallRule -DisplayName "Allow 8080 In"
 
-# Scope a rule to a source subnet - least exposure
-New-NetFirewallRule -DisplayName "Allow RDP from mgmt" -Direction Inbound -LocalPort 3389 `
-    -Protocol TCP -Action Allow -RemoteAddress 10.0.0.0/24
+# Scope the built-in RDP rules to a source subnet (a second, narrower allow rule would not restrict them)
+# Use your own subnet: RDP from anywhere else stops working
+Set-NetFirewallRule -DisplayGroup "Remote Desktop" -RemoteAddress 10.0.0.0/24
 ```
 
 ---
@@ -200,7 +202,7 @@ Get-LocalGroupMember -Group "Administrators"         # audit who is a local admi
 Disable-LocalUser -Name "Guest"
 ```
 
-> ✅ Audit `Get-LocalGroupMember Administrators` on servers regularly - local-admin sprawl is a top finding. Prefer domain/Entra groups over per-machine local accounts.
+> ✅ Audit `Get-LocalGroupMember Administrators` on servers regularly - local-admin sprawl is a common finding. Prefer domain/Entra groups over per-machine local accounts.
 
 ---
 
@@ -210,7 +212,8 @@ Disable-LocalUser -Name "Guest"
 Get-ScheduledTask | Where-Object State -ne 'Disabled' | Select-Object TaskName, State
 Get-ScheduledTaskInfo -TaskName "Nightly"            # last/next run + last result
 
-$action  = New-ScheduledTaskAction -Execute "pwsh.exe" -Argument "-File C:\scripts\job.ps1"
+# Keep a SYSTEM task's script where only admins can write: standard users can write to a new folder under C:\
+$action  = New-ScheduledTaskAction -Execute "pwsh.exe" -Argument '-File "C:\Program Files\Scripts\job.ps1"'
 $trigger = New-ScheduledTaskTrigger -Daily -At 2am
 Register-ScheduledTask -TaskName "Nightly" -Action $action -Trigger $trigger `
     -User "SYSTEM" -RunLevel Highest
@@ -244,7 +247,9 @@ wevtutil el                                          # list every log name
 
 ```powershell
 Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion' |
-    Select-Object ProductName, CurrentBuild
+    Select-Object DisplayVersion, CurrentBuild, UBR      # ProductName still says Windows 10 on Windows 11
+# New-ItemProperty does not create the key, so make it first
+if (-not (Test-Path 'HKCU:\Software\MyApp')) { New-Item -Path 'HKCU:\Software\MyApp' | Out-Null }
 New-ItemProperty -Path 'HKCU:\Software\MyApp' -Name 'LogLevel' -Value 'Info' -PropertyType String -Force
 Set-ItemProperty -Path 'HKCU:\Software\MyApp' -Name 'LogLevel' -Value 'Debug'
 Remove-ItemProperty -Path 'HKCU:\Software\MyApp' -Name 'LogLevel'
@@ -263,8 +268,8 @@ reg add  "HKCU\Software\MyApp" /v LogLevel /t REG_SZ /d Info /f
 DISM /Online /Cleanup-Image /RestoreHealth           # repair the component store (run first if sfc fails)
 sfc /scannow                                         # verify/repair protected system files
 
-Get-WindowsOptionalFeature -Online | Where-Object State -eq 'Enabled'
-Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Windows-Subsystem-Linux -NoRestart
+Get-WindowsOptionalFeature -Online | Where-Object State -eq 'Enabled'    # elevated
+Enable-WindowsOptionalFeature -Online -FeatureName VirtualMachinePlatform -All -NoRestart    # for WSL2; wsl --install does it for you
 Install-WindowsFeature -Name Web-Server -IncludeManagementTools    # Windows Server roles
 ```
 
@@ -279,10 +284,11 @@ Enter-PSSession  -ComputerName web01 -Credential (Get-Credential)
 
 # Enable RDP (registry + firewall group)
 Set-ItemProperty 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name fDenyTSConnections -Value 0
+Set-NetFirewallRule -DisplayGroup "Remote Desktop" -RemoteAddress 10.0.0.0/24   # your management subnet (default: any source)
 Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
 ```
 
-> ✅ Prefer **WinRM over HTTPS**, Kerberos, or **OpenSSH** (it ships with Windows) for remote management. Setting `WSMan:\localhost\Client\TrustedHosts` to `*` disables server-identity checks and enables MITM - scope it to named hosts instead.
+> ✅ Prefer **WinRM over HTTPS**, Kerberos, or **OpenSSH** for remote management. The OpenSSH server is [installed by default](https://learn.microsoft.com/en-us/windows-server/administration/openssh/openssh_install_firstuse) on Server 2025 and is an optional feature to add on Windows 11 and Server 2019/2022. Setting `WSMan:\localhost\Client\TrustedHosts` to `*` disables server-identity checks and enables MITM - scope it to named hosts instead.
 
 ---
 
@@ -325,7 +331,7 @@ wsl --export Ubuntu-24.04 ubuntu-backup.tar          # back up before destructiv
 wsl --unregister Ubuntu-24.04     # 🚨 permanently destroys the distro's filesystem
 ```
 
-Cap the resources the WSL2 VM may use via `~/.wslconfig`:
+Cap the resources the WSL2 VM may use via `~/.wslconfig`. This overwrites the file, so if you already have one, add the settings by hand:
 
 ```powershell
 @"
@@ -343,18 +349,20 @@ localhostForwarding=true
 
 ## Sysinternals
 
-The essential deep-diagnostic toolkit - install the suite, or run a single tool live.
+Microsoft's own diagnostic tools. Install the whole suite, or run one tool on its own.
 
 ```powershell
 winget install --id Microsoft.Sysinternals.Suite -e
-# or run a tool directly, no install:
+# or run a tool directly, no install (needs the WebClient service, not installed by default on Windows Server):
 \\live.sysinternals.com\tools\procexp64.exe
+# or download one tool:
+Invoke-WebRequest https://live.sysinternals.com/procexp64.exe -OutFile procexp64.exe
 ```
 
 | Tool | Use |
 |:--|:--|
 | **Process Explorer** (`procexp`) | Task Manager on steroids - handles, DLLs, which process owns a file/port |
-| **Process Monitor** (`procmon`) | Live file/registry/network/process tracing - what a program *actually* touches |
+| **Process Monitor** (`procmon`) | Live file/registry/network/process tracing - what a program touches |
 | **Autoruns** | Everything set to start automatically (persistence hunting) |
 | **PsExec** | Run a process on a remote machine or as `SYSTEM` |
 | **Handle** | Which process has a file or directory locked |
@@ -379,7 +387,7 @@ winget install --id Microsoft.Sysinternals.Suite -e
 ## References
 
 - [winget documentation](https://learn.microsoft.com/en-us/windows/package-manager/winget/) - the built-in package manager
-- [Sysinternals](https://learn.microsoft.com/en-us/sysinternals/) - the deep-diagnostic suite
+- [Sysinternals](https://learn.microsoft.com/en-us/sysinternals/) - the diagnostic tools
 - [Get-WinEvent](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.diagnostics/get-winevent) - event-log querying
 - [WSL documentation](https://learn.microsoft.com/en-us/windows/wsl/) - install, configure, `.wslconfig`
 - [PowerShell Cheatsheet](/docs/cheatsheets/powershell-cheatsheet) - the language, Azure auth, and shell profiles

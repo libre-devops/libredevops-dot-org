@@ -1,13 +1,13 @@
 ---
 title: AWS Cheatsheet
-description: AWS platform engineering reference - CLI mastery, IAM patterns, core services, and operational workflows. Assumes AWS CLI v2 / CDK v2 / boto3 1.34+.
+description: AWS CLI v2 commands for sign-in, IAM, S3, EC2, VPC, Lambda, EKS, ECR, RDS, secrets, CloudWatch, CloudFormation, CDK and cost.
 ---
 
 # AWS Cheat Sheet
 
-Advanced AWS reference for platform and DevOps engineers. Covers CLI patterns, IAM deeply, core services, and real operational workflows.
+AWS CLI commands and policy samples for platform and DevOps engineers, with the most detail on IAM.
 
-> **Versions:** AWS CLI v2 / boto3 1.34+ / CDK v2. CLI v1 behaviour differs significantly on auto-pagination and `--cli-binary-format`. Examples target `eu-west-2` as default region - adjust as needed.
+> **Versions:** AWS CLI v2 / boto3 1.34+ / CDK v2. CLI v2 sends long output to a pager and reads binary parameters as base64 unless you pass `--cli-binary-format raw-in-base64-out`; v1 does neither. v1 is in [maintenance mode](https://aws.amazon.com/blogs/developer/cli-v1-maintenance-mode-announcement/) and support ends on 15 July 2027. Examples target `eu-west-2` as default region - adjust as needed.
 >
 > **Last reviewed:** December 2026
 
@@ -15,7 +15,7 @@ Advanced AWS reference for platform and DevOps engineers. Covers CLI patterns, I
 
 ## Authentication & Credentials
 
-### Named profiles ⚠️ Static long-lived credentials - use SSO or instance profiles wherever possible
+### Named profiles ⚠️ Static long-lived credentials - use IAM Identity Center or instance profiles wherever possible
 
 ```bash
 aws configure                          # configure the default profile
@@ -48,7 +48,8 @@ output = json
 region         = eu-west-2
 output         = json
 role_arn       = arn:aws:iam::123456789012:role/DeployRole
-source_profile = default          # assume role from default credentials
+# assume the role with the default profile's credentials (a comment needs its own line)
+source_profile = default
 ```
 
 ### AWS SSO / IAM Identity Center ✅ Current preferred auth pattern for human access (as of 2026)
@@ -77,11 +78,21 @@ aws configure sso
 aws sso login --profile my-sso
 aws sso login --sso-session my-org     # one login for every profile that shares the session
 
-# Log out
-aws sso logout
-
 # Use profile for any command
 aws s3 ls --profile my-sso
+
+# Log out (of every SSO session)
+aws sso logout
+```
+
+### Console sign-in with `aws login` (no Identity Center)
+
+Needs CLI 2.32.0 or later and the `SignInLocalDevelopmentAccess` managed policy on the IAM identity. It [signs in with your console credentials](https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-sign-in.html), so there is no access key to store, and refreshes the temporary credentials for up to 12 hours:
+
+```bash
+aws login --profile my-dev
+aws sts get-caller-identity --profile my-dev
+aws logout --profile my-dev
 ```
 
 ### Assume a role (cross-account or elevated) 🛠️ Operational pattern
@@ -125,7 +136,7 @@ export AWS_SECRET_ACCESS_KEY=...
 export AWS_SESSION_TOKEN=...        # required when using temporary credentials
 ```
 
-Priority order (simplified): CLI flags > env vars > the profile's settings (assume role, SSO, `~/.aws/credentials`) > container credentials > EC2 instance profile
+Priority order (simplified): CLI flags > env vars > the profile's settings (assume role, SSO, `~/.aws/credentials`) > container credentials > EC2 instance profile. While `AWS_ACCESS_KEY_ID` is set, credentials do not come from `AWS_PROFILE`: unset the key variables first, or pass `--profile`, which beats both.
 
 ### Who am I?
 
@@ -163,7 +174,7 @@ aws ec2 describe-instances \
   --query 'Reservations[-1].Instances[0].InstanceId' \
   --output text
 
-# Keys of a map
+# Key and value of each tag
 aws s3api get-bucket-tagging --bucket my-bucket \
   --query 'TagSet[*].[Key,Value]' \
   --output table
@@ -186,6 +197,8 @@ AWS CLI v2 auto-paginates. Override with:
 --no-paginate                          # return first page only
 --page-size 50                         # items per API call (reduces throttling)
 --max-items 200                        # total items returned
+--no-cli-pager                         # print straight to the terminal, not through less
+export AWS_PAGER=""                    # the same for the whole shell
 
 # Manual token-based pagination - --max-items returns a NextToken; pass it back as --starting-token
 aws s3api list-objects-v2 --bucket my-bucket --max-items 100
@@ -236,7 +249,7 @@ aws resourcegroupstaggingapi get-resources \
 
 ## IAM
 
-> 🛠️ Deeper reference - IAM is the most consequential surface in AWS. The sections below cover policy structure, trust policies, OIDC federation, and permission boundaries. For quick lookups, jump to a specific subsection.
+> 🛠️ Deeper reference - a mistake in IAM can open the whole account, so there is more here on policy structure, trust policies, OIDC federation and permissions boundaries than on any other service.
 
 ### Policies - view and manage
 
@@ -259,6 +272,11 @@ aws iam create-policy-version \
   --policy-arn arn:aws:iam::123456789012:policy/MyPolicy \
   --policy-document file://policy-v2.json \
   --set-as-default
+
+# A policy holds five versions at most - delete an old one to make room
+aws iam delete-policy-version \
+  --policy-arn arn:aws:iam::123456789012:policy/MyPolicy \
+  --version-id v1
 ```
 
 ### Policy JSON structure
@@ -291,6 +309,8 @@ aws iam create-policy-version \
 
 ### Condition operators in policies
 
+Every operator in a `Condition` block must match (AND). With the operators below, any one of the values listed for a key is enough (OR). Copy only the ones you need: this whole block never matches, because it asks for a role and `aws:username` does not exist for a role session.
+
 ```json
 {
   "Condition": {
@@ -301,7 +321,7 @@ aws iam create-policy-version \
       "aws:MultiFactorAuthPresent": "true"
     },
     "IpAddress": {
-      "aws:SourceIp": ["10.0.0.0/8", "172.16.0.0/12"]
+      "aws:SourceIp": ["203.0.113.0/24", "198.51.100.0/24"]
     },
     "ArnLike": {
       "aws:PrincipalArn": "arn:aws:iam::123456789012:role/Deploy*"
@@ -312,6 +332,8 @@ aws iam create-policy-version \
   }
 }
 ```
+
+`aws:SourceIp` works with [public ranges only](https://docs.aws.amazon.com/IAM/latest/UserGuide/reference_policies_condition-keys.html#condition-keys-sourceip) and is missing from a request that comes through a VPC endpoint. For private ranges use `aws:VpcSourceIp` with `aws:SourceVpc` or `aws:SourceVpce`.
 
 ### Roles
 
@@ -417,7 +439,7 @@ Trust policy for the role:
 }
 ```
 
-Repositories created, renamed or transferred on github.com after 15 July 2026 get GitHub's immutable `sub` format, `repo:OWNER@OWNER-ID/REPO@REPO-ID:...`, so a name-only pattern stops matching them. Use the numeric IDs for those repositories, or list both forms (as above) while migrating. Narrow `:*` to a branch or environment (`:ref:refs/heads/main`, `:environment:prod`) for deploy roles.
+Repositories created, renamed or transferred on github.com after 15 July 2026, and older ones where the organisation or repository has opted in, get GitHub's [immutable `sub` format](https://docs.github.com/en/actions/reference/security/oidc), `repo:OWNER@OWNER-ID/REPO@REPO-ID:...`, so a name-only pattern stops matching them. Use the numeric IDs for those repositories, or list both forms (as above) while migrating. Narrow `:*` to a branch or environment (`:ref:refs/heads/main`, `:environment:prod`) for deploy roles.
 
 GitHub Actions workflow:
 
@@ -440,7 +462,7 @@ jobs:
       - run: aws sts get-caller-identity
 ```
 
-### Permission boundaries
+### Permissions boundaries
 
 Limits the maximum effective permissions of an identity - useful for delegating IAM management without granting privilege escalation:
 
@@ -475,7 +497,8 @@ aws accessanalyzer validate-policy \
 
 ```bash
 aws s3 mb s3://my-bucket --region eu-west-2
-aws s3 rb s3://my-bucket --force    # delete bucket and all contents
+aws s3 rb s3://my-bucket --force    # delete all objects, then the bucket
+# On a versioned bucket --force fails: delete every version and delete marker first (s3api delete-objects)
 
 aws s3 ls                            # list all buckets
 aws s3 ls s3://my-bucket/prefix/ --recursive --human-readable --summarize
@@ -488,7 +511,8 @@ aws s3 mv s3://my-bucket/old.txt s3://my-bucket/new.txt
 
 aws s3 sync ./local/ s3://my-bucket/prefix/
 aws s3 sync s3://my-bucket/ ./local/ --delete             # mirror, remove extras
-aws s3 sync ./local/ s3://my-bucket/ --exclude "*.log" --include "*.json"
+aws s3 sync ./local/ s3://my-bucket/ --exclude "*.log"                  # everything except .log files
+aws s3 sync ./local/ s3://my-bucket/ --exclude "*" --include "*.json"   # only .json files (the later filter wins)
 
 aws s3 rm s3://my-bucket/file.txt
 aws s3 rm s3://my-bucket/prefix/ --recursive
@@ -509,10 +533,11 @@ aws s3api list-object-versions --bucket my-bucket --prefix path/to/file.txt
 aws s3api get-object --bucket my-bucket --key file.txt --version-id "VERSION_ID" output.txt
 
 # Default encryption - S3 already applies SSE-S3 (AES-256) to new objects since January 2023;
-# set SSE-KMS when you need your own key, key policy and CloudTrail audit of key use
+# set SSE-KMS when you need your own key, key policy and CloudTrail audit of key use.
+# Give the key ARN: an alias is looked up in the account of whoever writes the object
 aws s3api put-bucket-encryption --bucket my-bucket --server-side-encryption-configuration '{
   "Rules": [{
-    "ApplyServerSideEncryptionByDefault": { "SSEAlgorithm": "aws:kms", "KMSMasterKeyID": "alias/my-key" },
+    "ApplyServerSideEncryptionByDefault": { "SSEAlgorithm": "aws:kms", "KMSMasterKeyID": "arn:aws:kms:eu-west-2:123456789012:key/1234abcd-12ab-34cd-56ef-1234567890ab" },
     "BucketKeyEnabled": true
   }]
 }'
@@ -611,8 +636,10 @@ aws ec2 wait instance-stopped  --instance-ids i-0abc123
 
 ### Connect without SSH
 
+Both commands need the [Session Manager plugin](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-install-plugin.html) on your own machine, beside the AWS CLI.
+
 ```bash
-# SSM Session Manager (requires SSM agent + IAM permissions)
+# SSM Session Manager (the instance needs the SSM agent + IAM permissions)
 aws ssm start-session --target i-0abc123
 
 # Port forward via SSM (e.g., RDS on private subnet)
@@ -635,22 +662,20 @@ aws ssm get-parameter \
   --query 'Parameter.Value' \
   --output text
 
-# Get latest Ubuntu 22.04 LTS AMI
-aws ec2 describe-images \
-  --owners 099720109477 \
-  --filters "Name=name,Values=ubuntu/images/hvm-ssd/ubuntu-jammy-22.04-amd64-server-*" "Name=state,Values=available" \
-  --query 'sort_by(Images,&CreationDate)[-1].ImageId' \
+# Get latest Ubuntu 26.04 LTS AMI (24.04 uses the same path; 22.04 needs ebs-gp2 in place of ebs-gp3)
+aws ssm get-parameter \
+  --name /aws/service/canonical/ubuntu/server/26.04/stable/current/amd64/hvm/ebs-gp3/ami-id \
+  --query 'Parameter.Value' \
   --output text
 
-# Create an AMI from a running instance
+# Create an AMI from a running instance (--no-reboot skips the default reboot, so unwritten data is not in the image)
 aws ec2 create-image \
   --instance-id i-0abc123 \
   --name "my-server-$(date +%Y%m%d)" \
   --no-reboot
 
-# Deregister and delete snapshot
-aws ec2 deregister-image --image-id ami-0abc123
-aws ec2 delete-snapshot --snapshot-id snap-0abc123
+# Deregister and delete its snapshots (a snapshot that another AMI uses is kept)
+aws ec2 deregister-image --image-id ami-0abc123 --delete-associated-snapshots
 ```
 
 ### Security groups
@@ -792,7 +817,12 @@ aws ec2 create-vpc-endpoint \
   --route-table-ids $RTB_PRV \
   --vpc-endpoint-type Gateway
 
-# Secrets Manager interface endpoint
+# Secrets Manager interface endpoint, with a security group that allows HTTPS from the VPC
+SG_ID=$(aws ec2 create-security-group \
+  --group-name vpce-sg --description "HTTPS to VPC endpoints" \
+  --vpc-id $VPC_ID --query 'GroupId' --output text)
+aws ec2 authorize-security-group-ingress --group-id $SG_ID --protocol tcp --port 443 --cidr 10.0.0.0/16
+
 aws ec2 create-vpc-endpoint \
   --vpc-id $VPC_ID \
   --service-name com.amazonaws.eu-west-2.secretsmanager \
@@ -820,18 +850,21 @@ aws lambda create-function \
   --memory-size 256 \
   --environment 'Variables={ENV=prod,LOG_LEVEL=INFO}' \
   --vpc-config SubnetIds=subnet-0abc123,SecurityGroupIds=sg-0abc123
+aws lambda wait function-active-v2 --function-name my-function
 
 # Update code
 aws lambda update-function-code \
   --function-name my-function \
   --zip-file fileb://function.zip
+aws lambda wait function-updated-v2 --function-name my-function   # the next update fails while this one is in progress
 
-# Update configuration
+# Update configuration (--environment replaces every variable, so list them all)
 aws lambda update-function-configuration \
   --function-name my-function \
   --timeout 60 \
   --memory-size 512 \
-  --environment 'Variables={ENV=prod,DB_HOST=mydb.cluster.rds.amazonaws.com}'
+  --environment 'Variables={ENV=prod,LOG_LEVEL=INFO,DB_HOST=mydb.cluster.rds.amazonaws.com}'
+aws lambda wait function-updated-v2 --function-name my-function   # until then an invoke still runs the old configuration
 
 # Invoke synchronously
 aws lambda invoke \
@@ -871,9 +904,9 @@ aws lambda delete-function --function-name my-function
 ```bash
 aws lambda create-function-url-config \
   --function-name my-function \
-  --auth-type NONE            # or AWS_IAM for authenticated access
+  --auth-type AWS_IAM         # signed requests only; NONE lets anyone who has the URL run the function
 
-# With NONE, the CLI doesn't add the public resource policy for you. New function URLs
+# Only for NONE (public): the CLI doesn't add the public resource policy for you. New function URLs
 # (since October 2025) need both statements below, added as separate calls
 aws lambda add-permission --function-name my-function \
   --statement-id UrlPolicyInvokeURL \
@@ -922,22 +955,23 @@ aws eks update-nodegroup-config \
   --nodegroup-name my-ng \
   --scaling-config minSize=2,maxSize=10,desiredSize=4
 
-# Add-ons (the versions below are examples - list the valid ones for your cluster version first)
+# Add-ons (the version below is an example - list the valid ones for your cluster version first)
 aws eks list-addons --cluster-name my-cluster
 aws eks describe-addon --cluster-name my-cluster --addon-name vpc-cni
 aws eks describe-addon-versions --addon-name vpc-cni --kubernetes-version 1.35 \
   --query 'addons[0].addonVersions[*].addonVersion' --output text
 
+# Without --addon-version you get the default for your cluster version.
+# --pod-identity-associations needs the eks-pod-identity-agent add-on (below)
 aws eks create-addon \
   --cluster-name my-cluster \
   --addon-name aws-ebs-csi-driver \
-  --addon-version v1.28.0-eksbuild.1 \
-  --service-account-role-arn arn:aws:iam::123456789012:role/EBSCSIRole
+  --pod-identity-associations serviceAccount=ebs-csi-controller-sa,roleArn=arn:aws:iam::123456789012:role/EBSCSIRole
 
 aws eks update-addon \
   --cluster-name my-cluster \
   --addon-name vpc-cni \
-  --addon-version v1.18.0-eksbuild.1
+  --addon-version v1.23.2-eksbuild.12
 
 # Fargate profiles
 aws eks create-fargate-profile \
@@ -958,6 +992,7 @@ aws eks create-pod-identity-association \
 # Access entries (EKS RBAC for IAM - replaces the deprecated aws-auth ConfigMap).
 # Switch the cluster to API auth first; the change is one-way (CONFIG_MAP -> API_AND_CONFIG_MAP -> API)
 aws eks update-cluster-config --name my-cluster --access-config authenticationMode=API_AND_CONFIG_MAP
+aws eks wait cluster-active --name my-cluster   # finish the change before adding entries
 
 aws eks create-access-entry \
   --cluster-name my-cluster \
@@ -988,6 +1023,9 @@ aws ecr create-repository \
   --encryption-configuration encryptionType=AES256
 
 # Scan on push - configure it once at registry level (repository-level scanOnPush is deprecated)
+# This replaces the setting for the whole registry: check first, or ENHANCED (Amazon Inspector) goes back to BASIC
+aws ecr get-registry-scanning-configuration
+
 aws ecr put-registry-scanning-configuration \
   --scan-type BASIC \
   --rules '[{"scanFrequency":"SCAN_ON_PUSH","repositoryFilters":[{"filter":"*","filterType":"WILDCARD"}]}]'
@@ -1014,14 +1052,14 @@ UNTAGGED=$(aws ecr list-images --repository-name my-app \
   --query 'imageIds[*]' --output json)
 [ "$UNTAGGED" != "[]" ] && aws ecr batch-delete-image --repository-name my-app --image-ids "$UNTAGGED"
 
-# Lifecycle policy - keep last 10 tagged images
+# Lifecycle policy - keep the last 10 images tagged v* (use ["*"] to cover every tag)
 aws ecr put-lifecycle-policy \
   --repository-name my-app \
   --lifecycle-policy-text '{
     "rules": [{
       "rulePriority": 1,
-      "description": "Keep last 10 images",
-      "selection": {"tagStatus":"tagged","tagPrefixList":["v"],"countType":"imageCountMoreThan","countNumber":10},
+      "description": "Keep last 10 v* images",
+      "selection": {"tagStatus":"tagged","tagPatternList":["v*"],"countType":"imageCountMoreThan","countNumber":10},
       "action": {"type":"expire"}
     }]
   }'
@@ -1037,21 +1075,23 @@ aws rds describe-db-instances \
   --query 'DBInstances[*].[DBInstanceIdentifier,DBInstanceStatus,Endpoint.Address,DBInstanceClass]' \
   --output table
 
-# Start / stop (stops billing for the instance, not storage)
+# Start / stop (stops billing for the instance, not storage; RDS starts it again after 7 days)
 aws rds start-db-instance --db-instance-identifier mydb
-aws rds stop-db-instance  --db-instance-identifier mydb
 aws rds wait db-instance-available --db-instance-identifier mydb
+aws rds stop-db-instance  --db-instance-identifier mydb
+aws rds stop-db-cluster   --db-cluster-identifier my-aurora-cluster   # Aurora: stop the cluster, not the instance
 
 # Create a snapshot
 aws rds create-db-snapshot \
   --db-instance-identifier mydb \
   --db-snapshot-identifier mydb-$(date +%Y%m%d-%H%M)
 
-# Restore from snapshot
+# Restore from snapshot (without --vpc-security-group-ids it gets the VPC's default security group)
 aws rds restore-db-instance-from-db-snapshot \
   --db-instance-identifier mydb-restored \
   --db-snapshot-identifier mydb-20240601-1200 \
   --db-instance-class db.t3.medium \
+  --vpc-security-group-ids sg-0abc123 \
   --no-multi-az
 
 # Modify instance
@@ -1076,10 +1116,12 @@ aws rds failover-db-cluster --db-cluster-identifier my-aurora-cluster
 ### Secrets Manager
 
 ```bash
-# Create a secret
+# Create a secret from a file (typed on the command line it stays in shell history).
+# secret.json: {"username":"admin","password":"...","host":"mydb.rds.amazonaws.com"}
 aws secretsmanager create-secret \
   --name /myapp/prod/db-credentials \
-  --secret-string '{"username":"admin","password":"sup3r-s3cr3t","host":"mydb.rds.amazonaws.com"}'
+  --secret-string file://secret.json
+shred -u secret.json
 
 # Get the secret value
 aws secretsmanager get-secret-value \
@@ -1094,10 +1136,12 @@ aws secretsmanager get-secret-value \
   --output text \
   | jq -r '.password'
 
-# Store a new value (for managed rotation use: aws secretsmanager rotate-secret)
+# Store a new value (to set up or start rotation: aws secretsmanager rotate-secret)
+# It replaces the whole value, so keep every key in the file
 aws secretsmanager put-secret-value \
   --secret-id /myapp/prod/db-credentials \
-  --secret-string '{"username":"admin","password":"newpassword"}'
+  --secret-string file://secret.json
+shred -u secret.json
 
 # List all secrets
 aws secretsmanager list-secrets \
@@ -1118,12 +1162,15 @@ aws secretsmanager delete-secret \
 ### SSM Parameter Store
 
 ```bash
-# Put a parameter
+# Put a parameter from a file (no newline at the end of the file: it would be stored too).
+# Without --key-id it is encrypted with the default aws/ssm key
 aws ssm put-parameter \
   --name /myapp/prod/db-url \
-  --value "postgres://admin:pass@mydb:5432/appdb" \
+  --value file://db-url.txt \
   --type SecureString \
+  --key-id alias/my-app-key \
   --overwrite
+shred -u db-url.txt
 
 # Get a single parameter (--with-decryption needed for SecureString)
 aws ssm get-parameter \
@@ -1198,11 +1245,11 @@ QUERY_ID=$(aws logs start-query \
     | limit 50' \
   --query 'queryId' --output text)
 
-# Get results
-aws logs get-query-results --query-id $QUERY_ID
+# Get results (run again until the status is Complete)
+aws logs get-query-results --query-id "$QUERY_ID"
 
 # Common Insights queries:
-# Error rate by minute (filter before stats - @message is gone after aggregation):
+# Errors per minute (filter before stats - @message is gone after aggregation):
 #   filter @message like /ERROR/
 #   | stats count(*) as errors by bin(1m)
 
@@ -1219,10 +1266,10 @@ aws logs get-query-results --query-id $QUERY_ID
 ### Alarms
 
 ```bash
-# Create an alarm (Lambda error rate)
+# Create an alarm (Lambda error count)
 aws cloudwatch put-metric-alarm \
-  --alarm-name "lambda-error-rate-high" \
-  --alarm-description "Lambda errors > 5 in 5 minutes" \
+  --alarm-name "lambda-errors-high" \
+  --alarm-description "5 or more Lambda errors in 5 minutes" \
   --metric-name Errors \
   --namespace AWS/Lambda \
   --dimensions Name=FunctionName,Value=my-function \
@@ -1242,7 +1289,7 @@ aws cloudwatch describe-alarms \
 
 # Set alarm state manually (for testing)
 aws cloudwatch set-alarm-state \
-  --alarm-name "lambda-error-rate-high" \
+  --alarm-name "lambda-errors-high" \
   --state-value ALARM \
   --state-reason "Testing"
 ```
@@ -1302,8 +1349,10 @@ aws cloudformation execute-change-set \
   --stack-name my-stack \
   --change-set-name my-change-xxx
 
-# Drift detection
-aws cloudformation detect-stack-drift --stack-name my-stack
+# Drift detection (runs in the background: read the results once the status is DETECTION_COMPLETE)
+DRIFT_ID=$(aws cloudformation detect-stack-drift --stack-name my-stack \
+  --query StackDriftDetectionId --output text)
+aws cloudformation describe-stack-drift-detection-status --stack-drift-detection-id "$DRIFT_ID"
 aws cloudformation describe-stack-resource-drifts \
   --stack-name my-stack \
   --stack-resource-drift-status-filters MODIFIED DELETED
@@ -1351,10 +1400,11 @@ cdk destroy --all --force
 cdk list
 cdk list --long
 
-# Hotswap (fast deploy for Lambda/ECS - skips CloudFormation for supported changes)
+# Hotswap - development only: updates Lambda/ECS directly, causes drift, skips changes it cannot hotswap
 cdk deploy --hotswap
+cdk deploy --hotswap-fallback           # CloudFormation deploy when a change needs one
 
-# Watch mode - auto-deploy on file change
+# Watch mode - development only: deploys on file change, with hotswap by default
 cdk watch
 ```
 
@@ -1391,7 +1441,7 @@ class NetworkStack(cdk.Stack):
 
         self.vpc = ec2.Vpc(self, "Vpc",
             ip_addresses=ec2.IpAddresses.cidr("10.0.0.0/16"),
-            max_azs=3,
+            max_azs=3,  # one NAT gateway per AZ, each billed (nat_gateways=1 for a single one)
             subnet_configuration=[
                 ec2.SubnetConfiguration(name="Public",  subnet_type=ec2.SubnetType.PUBLIC,  cidr_mask=24),
                 ec2.SubnetConfiguration(name="Private", subnet_type=ec2.SubnetType.PRIVATE_WITH_EGRESS, cidr_mask=24),
@@ -1406,16 +1456,18 @@ class NetworkStack(cdk.Stack):
 ## Cost & Billing
 
 ```bash
+# aws ce needs Cost Explorer enabled, and each request costs $0.01
+
 # Current month spend by service
 aws ce get-cost-and-usage \
-  --time-period Start=$(date +%Y-%m-01),End=$(date +%Y-%m-%d) \
+  --time-period Start=$(date +%Y-%m-01),End=$(date -d tomorrow +%Y-%m-%d) \
   --granularity MONTHLY \
   --metrics BlendedCost \
   --group-by Type=DIMENSION,Key=SERVICE \
   --query 'ResultsByTime[0].Groups[*].[Keys[0],Metrics.BlendedCost.Amount]' \
   --output table
 
-# Last 30 days by account (requires Cost Explorer enabled)
+# Last 30 days by account
 aws ce get-cost-and-usage \
   --time-period Start=$(date -d '30 days ago' +%Y-%m-%d),End=$(date +%Y-%m-%d) \
   --granularity DAILY \
@@ -1452,9 +1504,10 @@ aws budgets create-budget \
 
 ## Useful Global Patterns
 
-### Find all resources with a specific tag across services
+### Find resources with a specific tag across services
 
 ```bash
+# One Region per call: repeat with --region for each Region you use
 aws resourcegroupstaggingapi get-resources \
   --tag-filters Key=Environment,Values=prod \
   --query 'ResourceTagMappingList[*].[ResourceARN]' \
@@ -1472,6 +1525,7 @@ aws ec2 describe-instances \
 ### Bulk tag resources
 
 ```bash
+# Up to 20 ARNs per call, all in the same Region
 aws resourcegroupstaggingapi tag-resources \
   --resource-arn-list \
     arn:aws:s3:::my-bucket \
@@ -1489,7 +1543,7 @@ assume_role() {
     --role-arn "$role_arn" \
     --role-session-name "script-$(date +%s)" \
     --query 'Credentials' \
-    --output json)
+    --output json) || return 1
 
   AWS_ACCESS_KEY_ID=$(echo "$creds"     | jq -r .AccessKeyId) \
   AWS_SECRET_ACCESS_KEY=$(echo "$creds" | jq -r .SecretAccessKey) \
@@ -1502,19 +1556,19 @@ assume_role arn:aws:iam::123456789012:role/ReadOnlyRole \
   aws s3 ls s3://prod-bucket/
 ```
 
-### Wait for CloudFormation with live events
+### Watch a CloudFormation stack until it finishes
 
 ```bash
 watch_stack() {
-  local stack="$1"
+  local stack="$1" state
   while true; do
-    status=$(aws cloudformation describe-stacks \
+    state=$(aws cloudformation describe-stacks \
       --stack-name "$stack" \
       --query 'Stacks[0].StackStatus' \
       --output text 2>/dev/null)
-    echo "$(date +%T)  $stack  $status"
+    echo "$(date +%T)  $stack  $state"
     # stop on any terminal state (or if the stack has gone); *_IN_PROGRESS means keep waiting
-    [[ "$status" != *_IN_PROGRESS ]] && break
+    [[ "$state" != *_IN_PROGRESS ]] && break
     sleep 10
   done
 }
@@ -1522,23 +1576,22 @@ watch_stack() {
 watch_stack my-stack
 ```
 
-
 ---
 
 ## Anti-patterns
 
-- ⚠️ **Hardcoded AWS credentials** - in source code, environment files checked into git, or CI/CD pipeline variables as plaintext. Use IAM roles, SSO, or Secrets Manager.
+- ⚠️ **Hardcoded AWS credentials** - in source code, environment files checked into git, or CI/CD pipeline variables as plaintext. Use IAM roles, IAM Identity Center, or Secrets Manager.
 
 - ⚠️ **`AdministratorAccess` for CI/CD pipelines** - scope the policy to the exact actions the pipeline needs. Broad permissions turn a compromised pipeline into a full account takeover.
 
 - 🚨 **`"Resource": "*"` in IAM policies unless genuinely necessary** - wildcards break the principle of least privilege and make policy auditing meaningless.
 
-- 🚨 **Sharing `~/.aws/credentials` across team members or machines** - each principal should have its own credentials. Use SSO with per-person sessions instead.
+- 🚨 **Sharing `~/.aws/credentials` across team members or machines** - each principal should have its own credentials. Use IAM Identity Center with per-person sessions instead.
 
-- 🚨 **Database passwords in SSM Parameter Store as `String` type** - use `SecureString` (KMS-encrypted). Plain strings are readable by anyone with `ssm:GetParameter`.
+- 🚨 **Database passwords in SSM Parameter Store as `String` type** - use `SecureString` with a customer managed KMS key (`--key-id`). Anyone with `ssm:GetParameter` can read a plain string, and also a `SecureString` on the default `aws/ssm` key, because [every IAM principal in the account can decrypt with that key](https://docs.aws.amazon.com/systems-manager/latest/userguide/sysman-paramstore-access.html).
 
 - ⚠️ **`aws s3 sync --delete` without testing first** - it will remove files from the destination that don't exist in the source. Always dry-run with `--dryrun` first.
 
-- ⚠️ **`aws ec2 terminate-instances` without confirming the instance ID** - there is no undo. Use `--dry-run` to check permissions first.
+- ⚠️ **`aws ec2 terminate-instances` without confirming the instance ID** - there is no undo. Look the ID up first with `aws ec2 describe-instances --instance-ids i-0abc123` and check its Name tag. `--dry-run` only checks your permissions.
 
 - 🔬 **`--output json` piped to `grep`** - use `--query` (JMESPath) or pipe to `jq` instead. Grepping JSON is fragile and breaks on whitespace changes.

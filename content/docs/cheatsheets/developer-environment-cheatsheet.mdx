@@ -1,13 +1,13 @@
 ---
 title: Developer Environment Cheatsheet
-description: VS Code and JetBrains IDE setup for Azure DevOps engineering - extensions, settings, keybindings, language integrations, WSL integration, and platform-specific configuration for Linux and Windows. Assumes VS Code 1.90+ and JetBrains Toolbox 3.x.
+description: "VS Code and JetBrains setup on Linux and Windows: extensions, settings.json, fonts, WSL, Copilot, shortcuts, and paths for Terraform, Python and Go."
 ---
 
 # Developer Environment Cheat Sheet
 
-A practical reference for configuring VS Code and JetBrains IDEs as a production Azure DevOps engineering workstation, covering extensions, settings, language integrations, WSL, and platform-specific quirks.
+How to set up VS Code and the JetBrains IDEs on Fedora and Windows for Terraform, Python, Go, PowerShell and Azure work.
 
-> **Versions:** VS Code 1.90+ · JetBrains Toolbox 3.x · Windows 11 / Fedora 44
+> **Versions:** VS Code 1.125+ · JetBrains Toolbox 3.x · Windows 11 / Fedora 44+
 >
 > **Last reviewed:** December 2026
 
@@ -23,7 +23,7 @@ sudo rpm --import https://packages.microsoft.com/keys/microsoft.asc
 sudo sh -c 'echo -e "[code]\nname=Visual Studio Code\nbaseurl=https://packages.microsoft.com/yumrepos/vscode\nenabled=1\ngpgcheck=1\ngpgkey=https://packages.microsoft.com/keys/microsoft.asc" > /etc/yum.repos.d/vscode.repo'
 sudo dnf install code -y
 
-# Or via Flatpak
+# Or via Flatpak (unofficial, sandboxed: needs extra set-up to use the host's terraform, uv or go)
 flatpak install flathub com.visualstudio.code
 ```
 
@@ -34,15 +34,16 @@ flatpak install flathub com.visualstudio.code
 winget install Microsoft.VisualStudioCode
 
 # Scoop (if you manage all tools via Scoop)
+scoop install git    # Scoop needs git to add a bucket
 scoop bucket add extras
 scoop install extras/vscode
 ```
 
-The installer adds the `code` command to your `%PATH%` (keep the **Add to PATH** option selected) and Scoop creates a `code` shim, so open a new PowerShell window afterwards. The `Shell Command: Install 'code' command in PATH` palette command is a macOS step, not a Windows one.
+The installer adds the `code` command to your `%PATH%` (keep the **Add to PATH** option selected) and Scoop adds the VS Code `bin` folder to it. Open a new PowerShell window afterwards. The `Shell Command: Install 'code' command in PATH` palette command is for macOS only.
 
 ### Recommended Extensions
 
-Install from the command line or the Extensions panel (`Ctrl+Shift+X`). On Windows with WSL, run these from inside the WSL terminal to install them in the WSL context as well.
+Install from the command line or the Extensions panel (`Ctrl+Shift+X`).
 
 ```bash
 # Core - language support
@@ -69,13 +70,14 @@ code --install-extension ms-vscode-remote.remote-containers # Dev containers
 # Productivity
 code --install-extension usernamehw.errorlens          # Inline error messages
 code --install-extension streetsidesoftware.code-spell-checker  # Spell check
+code --install-extension EdwinSulaiman.jetbrains-rider-dark-theme  # Theme set in settings.json below
 ```
 
-> ⚠️ **WSL note:** Language extensions (Terraform, Python, Go, etc.) must be installed in **both** the Windows and WSL contexts. VS Code will prompt you when you open a WSL folder, or run `code --install-extension <id>` from inside the WSL terminal.
+> ⚠️ **WSL note:** Most extensions installed on Windows do not work on a WSL folder until you install them in WSL too. That includes the language extensions, GitLens and the spell checker. Run the same commands from the WSL terminal, or accept the prompt VS Code shows when you open the folder. You only need the language extensions on Windows as well if you open Windows folders. Themes and Error Lens run on the Windows side.
 
 ### settings.json (Linux / Fedora) 🏠 Personal config
 
-Place this at `~/.config/Code/User/settings.json`. Adjust the Python interpreter path to match your uv-managed install (run `uv python find 3.14` to confirm).
+Place this at `~/.config/Code/User/settings.json`, then change two paths to match your machine. `uv python find --managed-python 3.14` prints the Python one and `which terraform` prints the Terraform one. The Terraform language server will not start with a path it cannot find.
 
 ```json
 {
@@ -124,18 +126,19 @@ Place this at `~/.config/Code/User/settings.json`. Adjust the Python interpreter
     "python.defaultInterpreterPath": "${env:HOME}/.local/share/uv/python/cpython-3.14-linux-x86_64-gnu/bin/python3.14",
     "[python]": {
         "editor.defaultFormatter": "charliermarsh.ruff",
-        "editor.formatOnSave": true
+        "editor.formatOnSave": true,
+        "editor.codeActionsOnSave": {
+            "source.fixAll": "explicit",
+            "source.organizeImports": "explicit"
+        }
     },
-    "ruff.fixAll": true,
-    "ruff.organizeImports": true,
 
     "[go]": {
         "editor.defaultFormatter": "golang.go",
         "editor.formatOnSave": true
     },
-    "go.useLanguageServer": true,
 
-    "powershell.powerShellDefaultVersion": "PowerShell (x64)",
+    "powershell.powerShellDefaultVersion": "PowerShell",
     "[powershell]": {
         "editor.defaultFormatter": "ms-vscode.powershell",
         "editor.formatOnSave": true,
@@ -155,9 +158,9 @@ Place this at `~/.config/Code/User/settings.json`. Adjust the Python interpreter
 
 ### settings.json (Windows) 🏠 Personal config
 
-Place this at `%APPDATA%\Code\User\settings.json` (`$env:APPDATA\Code\User\settings.json` in PowerShell). The key differences from Linux are the terminal profiles, terraform binary path, and Python interpreter path.
+Place this at `%APPDATA%\Code\User\settings.json` (`$env:APPDATA\Code\User\settings.json` in PowerShell). The main differences from Linux are the terminal profiles and the Terraform and Python paths.
 
-Run `uv python find 3.14` in PowerShell and `(Get-Command terraform).Source` to get the exact paths for your install.
+Get your own paths with `uv python find --managed-python 3.14` and `(Get-Command terraform).Source` in PowerShell. Type the Terraform path in full: that setting does not expand `${env:...}`, and the language server will not start with a path it cannot find.
 
 ```json
 {
@@ -213,23 +216,24 @@ Run `uv python find 3.14` in PowerShell and `(Get-Command terraform).Source` to 
         "editor.formatOnSave": true
     },
     "terraform.languageServer.enable": true,
-    "terraform.languageServer.terraform.path": "${env:USERPROFILE}\\scoop\\shims\\terraform.exe",
+    "terraform.languageServer.terraform.path": "C:\\Users\\you\\scoop\\shims\\terraform.exe",
     "terraform.validation.enableEnhancedValidation": true,
     "terraform.experimentalFeatures.prefillRequiredFields": true,
 
-    "python.defaultInterpreterPath": "${env:LOCALAPPDATA}\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
+    "python.defaultInterpreterPath": "${env:APPDATA}\\uv\\python\\cpython-3.14-windows-x86_64-none\\python.exe",
     "[python]": {
         "editor.defaultFormatter": "charliermarsh.ruff",
-        "editor.formatOnSave": true
+        "editor.formatOnSave": true,
+        "editor.codeActionsOnSave": {
+            "source.fixAll": "explicit",
+            "source.organizeImports": "explicit"
+        }
     },
-    "ruff.fixAll": true,
-    "ruff.organizeImports": true,
 
     "[go]": {
         "editor.defaultFormatter": "golang.go",
         "editor.formatOnSave": true
     },
-    "go.useLanguageServer": true,
 
     "powershell.powerShellDefaultVersion": "PowerShell (x64)",
     "[powershell]": {
@@ -264,7 +268,7 @@ Place this at `~/.config/Code/User/keybindings.json` (Linux) or `%APPDATA%\Code\
 
 ### WSL Integration (Windows) ✅
 
-The Remote - WSL extension lets VS Code run its server inside WSL while the UI stays on Windows. This is the recommended way to develop on Windows - your tools, interpreter, and file system all live in WSL where paths are predictable and Linux tooling works natively.
+The Remote - WSL extension runs the VS Code server inside WSL and leaves the UI on Windows. Develop this way on Windows if you can: your tools, interpreter and files are all in WSL, so paths are predictable and Linux tools run natively.
 
 ```bash
 # Open the current WSL directory in VS Code from your WSL terminal
@@ -274,105 +278,73 @@ code .
 code --remote wsl+Ubuntu /home/youruser/project
 ```
 
-When a WSL window is open, the VS Code status bar shows the WSL distro name (bottom-left). Extensions installed on Windows are not automatically available in WSL - VS Code will show a prompt to install them in the WSL context, or run from inside the WSL terminal:
+The status bar shows the distro name (bottom-left) when a WSL window is open.
 
-```bash
-# Install all required extensions in the WSL context
-code --install-extension hashicorp.terraform
-code --install-extension ms-python.python
-code --install-extension charliermarsh.ruff
-code --install-extension golang.go
-code --install-extension ms-vscode.powershell
-code --install-extension eamodio.gitlens
-code --install-extension usernamehw.errorlens
-```
+The WSL extension connects to your default distro. Change it with `wsl --set-default Ubuntu` (there is no VS Code setting for it), or use `WSL: Connect to WSL using Distro...` for a one-off.
 
-WSL-specific settings (interpreter paths, terminal profile) are stored separately from your Windows settings. Set them via `Ctrl+Shift+P` -> `Open Remote Settings (WSL)` - this writes to `~/.vscode-server/data/Machine/settings.json` inside the WSL distro. A WSL window reuses your **Windows** user settings with these remote settings layered on top; the Linux `settings.json` above is only read by a native Linux install of VS Code, so copy the Linux-specific paths into the remote settings. The WSL extension connects to your default distro: change it with `wsl --set-default Ubuntu` (there is no VS Code setting for it), or use `WSL: Connect to WSL using Distro...` for a one-off.
+A WSL window uses your **Windows** user settings with the WSL remote settings on top. Only a native Linux install of VS Code reads the Linux `settings.json` above, so copy the Linux paths and the PowerShell name from it into the remote settings: `Ctrl+Shift+P` -> `Open Remote Settings (WSL)`. They are saved in `~/.vscode-server/data/Machine/settings.json` inside the distro.
 
 ### Terraform Integration ✅
 
-The `hashicorp.terraform` extension uses `terraform-ls` (the language server) which **requires `terraform init` to have been run** before provider-aware completion is available. Without it you get only basic HCL syntax.
+The `hashicorp.terraform` extension uses `terraform-ls` (the language server). Always run `terraform init` first, so that it has the schemas for the provider versions you use. Until then it only has its built-in schemas for official and partner providers. Completion works with those, but they may not match your version, and there are none for community or private providers.
 
 ```bash
 # 1. Run init in your workspace - this populates .terraform/providers/
 terraform init
 
 # 2. Confirm the language server is running
-# VS Code: Ctrl+Shift+P -> "Terraform: Show Language Server Output"
+# VS Code: View -> Output, then pick "HashiCorp Terraform" in the drop-down
 ```
 
-Key settings that improve the experience significantly:
+What the Terraform settings in settings.json do:
 
-- `terraform.languageServer.terraform.path` - explicit path avoids PATH lookup failures, especially important when terraform is installed via Homebrew (Linux), Scoop (Windows), or tfenv
-- `terraform.experimentalFeatures.prefillRequiredFields` - scaffolds all required arguments when completing a resource block, closest equivalent to JetBrains behaviour
-- `terraform.validation.enableEnhancedValidation` - surfaces type and reference errors inline without running `terraform validate`
+- `terraform.languageServer.terraform.path` - the full path to the binary. Set it if Terraform came from Homebrew (Linux), Scoop (Windows) or tfenv, where looking it up on PATH can fail
+- `terraform.experimentalFeatures.prefillRequiredFields` - fills in all the required arguments when you complete a resource block, the closest you get to what JetBrains does
+- `terraform.validation.enableEnhancedValidation` - on by default. Flags missing, unexpected and deprecated attributes and blocks, and undeclared `var.*` and `local.*` references, as you type. It does not check types: run `terraform validate` for those
 
-**Finding the terraform binary path:**
+Where `terraform.exe` ends up on Windows:
 
-```bash
-# Linux / WSL
-which terraform
+| Installed with | Path |
+|----------------|------|
+| Scoop (user-level) | `%USERPROFILE%\scoop\shims\terraform.exe` |
+| Chocolatey | `C:\ProgramData\chocolatey\bin\terraform.exe` |
+| winget (user-level) | `%LOCALAPPDATA%\Microsoft\WinGet\Links\terraform.exe` |
 
-# PowerShell (Windows)
-(Get-Command terraform).Source
-```
-
-**Scoop install path** (user-level): `%USERPROFILE%\scoop\shims\terraform.exe`
-
-**Chocolatey install path**: `C:\ProgramData\chocolatey\bin\terraform.exe`
-
-**winget** does not install to a predictable path - use `(Get-Command terraform).Source` to find it, then hardcode it in settings.
+winget only creates that link with Developer Mode on or from an elevated shell. Otherwise it puts the package folder under `%LOCALAPPDATA%\Microsoft\WinGet\Packages\` on your PATH, and `(Get-Command terraform).Source` gives you the path to use.
 
 ### Python Integration (uv) ✅
 
-When managing Python with `uv`, VS Code needs to point at the uv-managed interpreter rather than the system Python.
+Point VS Code at the Python that uv installed and leave the system one alone. Fedora's own tools (firewalld, for one) run on the system Python, so packages you install into it can break them. With uv you also get the version you want.
 
 ```bash
-# Linux / WSL - find the exact interpreter path
-uv python find 3.14
-# Example: /home/you/.local/share/uv/python/cpython-3.14-linux-x86_64-gnu/bin/python3.14
+# Linux, WSL and Windows - install Python 3.14, then find the exact interpreter path
+uv python install 3.14
+uv python find --managed-python 3.14
+# Linux / WSL example: /home/you/.local/share/uv/python/cpython-3.14-linux-x86_64-gnu/bin/python3.14
+# Windows example:     C:\Users\you\AppData\Roaming\uv\python\cpython-3.14-windows-x86_64-none\python.exe
 ```
 
-```powershell
-# Windows - find the exact interpreter path
-uv python find 3.14
-# Example: C:\Users\you\AppData\Local\uv\python\cpython-3.14.5-windows-x86_64-none\python.exe
-```
+Set `python.defaultInterpreterPath` in settings.json to that path, or select it via `Ctrl+Shift+P` -> `Python: Select Interpreter`.
 
-Set `python.defaultInterpreterPath` in settings.json to the output path, or select it via `Ctrl+Shift+P` -> `Python: Select Interpreter`.
-
-Install Ruff as a uv tool so it is available to the VS Code extension:
+The Ruff extension ships with its own copy of Ruff and uses it only when it finds none in your Python environment or on `PATH`. If you want `ruff` in the terminal too, install it as a uv tool:
 
 ```bash
-# Linux / WSL
-uv tool install ruff
-
-# Windows (PowerShell)
+# Linux, WSL and Windows
 uv tool install ruff
 ```
 
 ### Go Integration
 
-The Go extension requires `gopls` (the Go language server). Install it after installing Go:
+The Go extension runs `gopls` (the Go language server) by default for navigation, completion and inline diagnostics, so there is nothing to switch on in settings.json. It tries to install `gopls` if it is missing. To install or update it yourself:
 
 ```bash
-# Linux / WSL
+# Linux, WSL and Windows
 go install golang.org/x/tools/gopls@latest
 ```
-
-```powershell
-# Windows
-go install golang.org/x/tools/gopls@latest
-```
-
-`go.useLanguageServer: true` in settings.json enables full navigation, completion, and inline diagnostics via gopls.
 
 ### GitHub Copilot ✅
 
-Toggle Copilot inline suggestions without reloading VS Code:
-
-- **Status bar icon** (bottom-right): one click to enable/disable for the session or per language
-- **settings.json**: disable per language type
+The Copilot icon in the status bar (bottom-right) turns inline suggestions on or off, for the session or per language, without a reload. To do it in settings.json:
 
 ```json
 "github.copilot.enable": {
@@ -382,7 +354,7 @@ Toggle Copilot inline suggestions without reloading VS Code:
 }
 ```
 
-Set `"*": true` to re-enable globally. To switch off and hide every AI feature (chat and inline suggestions) rather than just auto-triggered completions, set `"chat.disableAIFeatures": true`. Useful when validating that your setup works without AI assistance.
+Set `"*": true` to turn it back on everywhere. That setting only covers the completions that appear as you type. `"chat.disableAIFeatures": true` switches off and hides every AI feature, chat and inline suggestions included. Use it to check that your setup works without them.
 
 ### Keyboard Shortcuts Reference
 
@@ -395,24 +367,22 @@ Set `"*": true` to re-enable globally. To switch off and hide every AI feature (
 | Close tab | `Ctrl+W` |
 | Navigate tabs | `Ctrl+Tab` / `Ctrl+Shift+Tab` |
 | Go to definition | `F12` |
-| Peek definition | `Alt+F12` |
+| Peek definition | `Alt+F12` (Linux: `Ctrl+Shift+F10`) |
 | Find references | `Shift+F12` |
 | Rename symbol | `F2` |
-| Format document | `Shift+Alt+F` |
+| Format document | `Shift+Alt+F` (Linux: `Ctrl+Shift+I`) |
 | Toggle line comment | `Ctrl+/` |
-| Multi-cursor | `Ctrl+Alt+Down` |
+| Multi-cursor | `Ctrl+Alt+Down` (Linux: `Shift+Alt+Down`) |
 | Select all occurrences | `Ctrl+Shift+L` |
 | Open settings (JSON) | `Ctrl+Shift+P` -> `Open User Settings (JSON)` |
 | Open keybindings (JSON) | `Ctrl+Shift+P` -> `Open Keyboard Shortcuts (JSON)` |
 
 ### Anti-patterns
 
-- ⚠️ **Opening a Terraform workspace cold** - if you haven't run `terraform init`, the language server has no provider schema and completion is nearly useless. Always init first.
-- ⚠️ **Installing the old community Terraform extension** - the extension by Anton Kulikov is unmaintained. Use `hashicorp.terraform` (publisher: HashiCorp) exclusively. Both installed simultaneously causes conflicts.
-- ⚠️ **Pointing Python interpreter at the system Python** - system Python on Fedora and Windows is used by the OS and tooling. Use the uv-managed interpreter to avoid polluting system packages and to get the version you actually want.
-- 🔬 **Relying on `editor.formatOnSave` without pinning a formatter** - if multiple formatters are installed for the same language, VS Code prompts or uses the wrong one. Always set `editor.defaultFormatter` explicitly per language block.
-- ⚠️ **Working on Windows without `"files.eol": "\n"`** - without this, VS Code creates new files with CRLF line endings on Windows. This causes spurious diffs and can break shell scripts and Dockerfiles that run in Linux contexts. Set it globally in your Windows settings.json.
-- ⚠️ **Editing WSL files from Windows Explorer or non-WSL tools** - accessing `\\wsl.localhost\` from Windows tools like File Explorer is fine for one-off copies, but editing files this way bypasses WSL's file system notifications and can cause permission and line-ending issues. Always edit WSL files through VS Code's Remote-WSL connection or from inside the WSL terminal.
+- ⚠️ **Installing the old community Terraform extension** - the one by Anton Kulikov is unmaintained, and it conflicts with `hashicorp.terraform` (publisher: HashiCorp) if you have both. Use only the HashiCorp one.
+- 🔬 **Relying on `editor.formatOnSave` without pinning a formatter** - with more than one formatter installed for a language, VS Code prompts or uses the wrong one. Set `editor.defaultFormatter` in each language block.
+- ⚠️ **Working on Windows without `"files.eol": "\n"`** - VS Code then creates new files with CRLF line endings, which causes spurious diffs and can break shell scripts and Dockerfiles that run on Linux. Set it globally in your Windows settings.json.
+- ⚠️ **Editing WSL files from Windows Explorer or non-WSL tools** - `\\wsl.localhost\` is fine for one-off copies. Editing through it bypasses WSL's file system notifications and can cause permission and line-ending problems. Edit WSL files in a VS Code WSL window or from the WSL terminal.
 
 ---
 
@@ -420,7 +390,7 @@ Set `"*": true` to re-enable globally. To switch off and hide every AI feature (
 
 ### Installation via Toolbox (Linux) ✅
 
-JetBrains Toolbox is the recommended way to install and update all JetBrains IDEs. It manages bundled JRE versions and keeps IDEs up to date automatically.
+Install the IDEs through JetBrains Toolbox. It updates them for you and looks after the JRE each one ships with.
 
 ```bash
 # Download Toolbox - grab the latest tar.gz from https://www.jetbrains.com/toolbox-app/
@@ -429,32 +399,32 @@ mkdir -p ~/.local/share/JetBrains/toolbox-app
 tar -xzf jetbrains-toolbox-*.tar.gz --strip-components=1 -C ~/.local/share/JetBrains/toolbox-app
 
 # Symlink the binary to PATH (Toolbox 3.x keeps it under bin/)
+mkdir -p ~/.local/bin
 ln -sf ~/.local/share/JetBrains/toolbox-app/bin/jetbrains-toolbox ~/.local/bin/jetbrains-toolbox
 
-# Launch - Toolbox manages everything else from here
+# Launch
 jetbrains-toolbox &
 ```
 
-> ⚠️ **Common mistake on Linux:** copying only the `jetbrains-toolbox` binary and not the full directory causes exit code 255 at launch. Toolbox looks for its bundled JRE at `<install-dir>/bin/jre/lib/server/libjvm.so` - the full directory must be present.
+> ⚠️ **Common mistake on Linux:** if you copy only the `jetbrains-toolbox` binary, it exits with code 255 at launch. Toolbox looks for its bundled JRE at `<install-dir>/bin/jre/lib/server/libjvm.so`, so it needs the full directory.
 
 ### Installation via Toolbox (Windows)
-
-On Windows, Toolbox is a standard installer. It handles everything including JRE management and icon registration automatically.
 
 ```powershell
 # winget (recommended)
 winget install JetBrains.Toolbox
 
 # Scoop
+scoop install git    # Scoop needs git to add a bucket
 scoop bucket add extras
 scoop install extras/jetbrains-toolbox
 ```
 
-Toolbox installs to `%LOCALAPPDATA%\JetBrains\Toolbox\` and adds a system tray icon. Individual IDEs are installed and updated from the Toolbox UI.
+Toolbox installs to `%LOCALAPPDATA%\JetBrains\Toolbox\` and adds a system tray icon. Install and update the IDEs from the Toolbox UI. The JRE and the application icons need no extra steps on Windows.
 
 ### Recommended Plugins
 
-Install from the IDE's plugin marketplace (`Ctrl+Alt+S` -> Plugins) or via the Toolbox plugin list. Plugins are shared across all JetBrains IDEs that support them.
+Install from the IDE's plugin marketplace (`Ctrl+Alt+S` -> Plugins). Each IDE has its own set. To get the same ones everywhere, turn on `Settings -> Backup and Sync` in each IDE with the same JetBrains account and choose to sync across all JetBrains IDEs.
 
 | Plugin | Purpose |
 |--------|---------|
@@ -469,7 +439,7 @@ Install from the IDE's plugin marketplace (`Ctrl+Alt+S` -> Plugins) or via the T
 
 ### Font Setup (Linux)
 
-JetBrains IDEs require the font to be installed system-wide or in `~/.local/share/fonts/`. Set it under `Settings -> Editor -> Font`.
+Install the font system-wide or in `~/.local/share/fonts/`.
 
 ```bash
 # JetBrainsMono Nerd Font - install to user font directory
@@ -481,12 +451,13 @@ fc-cache -fv
 fc-list | grep -i "JetBrainsMono"
 ```
 
-Recommended font settings in the IDE: JetBrainsMono Nerd Font, size 13, line height 1.4, ligatures enabled.
+Then set it under `Settings -> Editor -> Font`: JetBrainsMono Nerd Font, size 13, line height 1.4, **Enable ligatures** ticked.
 
 ### Font Setup (Windows)
 
 ```powershell
 # Via Scoop (recommended - handles updates automatically)
+scoop install git    # Scoop needs git to add a bucket
 scoop bucket add nerd-fonts
 scoop install nerd-fonts/JetBrainsMono-NF
 
@@ -496,29 +467,27 @@ scoop install nerd-fonts/JetBrainsMono-NF
 # "Install" (no admin) installs to %LOCALAPPDATA%\Microsoft\Windows\Fonts (user-only)
 ```
 
-After installation, restart the JetBrains IDE and set the font under `Settings -> Editor -> Font`. Ligatures are enabled via the `Enable ligatures` checkbox on the same page.
+Restart the IDE afterwards, then use the same font settings as on Linux.
 
-> ⚠️ **User vs system install:** If you installed the font as user-only (no admin), other users and elevated processes will not see it. For a shared machine or if the IDE runs elevated, install for all users.
+> ⚠️ **User vs system install:** other users and elevated processes do not see a font installed for your user only. Install it for all users on a shared machine, or if the IDE runs elevated.
 
 ### KDE / Wayland - Icon Cache (Linux) ⚠️
 
-After Toolbox installs or updates an IDE, the application icons may not appear in KDE's application launcher until the icon cache is refreshed.
+After Toolbox installs or updates an IDE, its icon may not show in KDE's application launcher until you refresh the icon cache.
 
 ```bash
 gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor && kbuildsycoca6 --noincremental
 ```
 
-Add as a shell alias if you use Toolbox regularly:
+As a shell alias, if you use Toolbox a lot:
 
 ```bash
 alias fix-jb-icons='gtk-update-icon-cache -f -t ~/.local/share/icons/hicolor && kbuildsycoca6 --noincremental'
 ```
 
-This is not an issue on Windows - Toolbox handles icon registration automatically.
-
 ### Keyboard Shortcuts Reference
 
-| Action | IntelliJ / Rider (Linux + Windows) |
+| Action | IntelliJ keymap (Linux + Windows) |
 |--------|-------------------------------------|
 | Find action | `Ctrl+Shift+A` |
 | Search everywhere | `Shift` double-tap |
@@ -536,9 +505,10 @@ This is not an issue on Windows - Toolbox handles icon registration automaticall
 | Split editor | `Ctrl+Shift+A` -> "Split Right" |
 | VCS operations | `` Alt+` `` |
 
+In Rider these need the IntelliJ keymap (`Settings -> Keymap`). Most are different in its Visual Studio and VS Code keymaps.
+
 ### Anti-patterns
 
-- ⚠️ **Using the IDE-bundled terminal instead of your configured terminal emulator** - the bundled terminal bypasses your shell profile (`~/.bashrc` on Linux, PowerShell profile on Windows), so goenv, uv, starship, and aliases are not loaded. Either source your profile explicitly or configure the shell path under `Settings -> Tools -> Terminal`.
-- 🔬 **Installing every available plugin** - JetBrains plugins run in-process and each one adds to startup time and memory. Install only what you actively use; disable the rest.
-- ⚠️ **Ignoring the `.idea/` directory in shared repos without team agreement** - some `.idea/` files (run configurations, code style) are worth committing; others (workspace.xml, shelf/) are personal. Use the `.gitignore` template from JetBrains and agree with your team which files to track.
-- ⚠️ **On Windows: opening WSL project files via a mapped network drive instead of the UNC path** - mapping `\\wsl.localhost\Ubuntu` as a drive letter and opening projects through it causes significantly slower indexing and file watching. Open WSL projects directly via `File -> Open` using the `\\wsl.localhost\Ubuntu\home\...` UNC path, or open them from inside the WSL terminal with the IDE's `idea .` / `rider .` launcher.
+- 🔬 **Installing every available plugin** - plugins run inside the IDE process and each one adds startup time and memory. Disable the ones you do not use.
+- ⚠️ **Ignoring the `.idea/` directory in shared repos without team agreement** - run configurations and code style are worth committing, but `workspace.xml` and `shelf/` are personal. Start from the JetBrains `.gitignore` template and agree with your team which files to track.
+- ⚠️ **On Windows: opening WSL project files via a mapped network drive instead of the UNC path** - indexing and file watching are much slower through a drive letter mapped to `\\wsl.localhost\Ubuntu`. Use `File -> Open` with the `\\wsl.localhost\Ubuntu\home\...` path, or run `idea .` or `rider .` in the WSL terminal.
