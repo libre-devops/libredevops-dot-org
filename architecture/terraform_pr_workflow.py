@@ -2,7 +2,7 @@
 
 Renders the gated change flow for Terraform: a protected repo, a pull request,
 the required CI checks and plan, the CODEOWNER approval gate, and the merge that
-triggers an apply of the reviewed plan into Azure. Output is written as SVG into
+triggers an apply of the approved plan into Azure. Output is written as SVG into
 ``public/assets/diagrams`` so the docs can embed it directly.
 
 Run via ``just diagrams`` (or ``uv run python terraform_pr_workflow.py``).
@@ -80,7 +80,7 @@ with Diagram(
 
     review = Decision("CODEOWNER\napproval +\nchecks green?")
     merge = Action("Merge to main\n(squash)")
-    apply = Terraform("terraform apply\n(reviewed plan)")
+    apply = Terraform("terraform apply\n(approved plan)")
     azure = Subscriptions("Azure\nsubscription")
 
     # Main path: branch to pull request to the required checks
@@ -90,10 +90,10 @@ with Diagram(
     # Plan feeds the review gate
     plan >> Edge(color=ACCENT, fontcolor=ACCENT, penwidth="2", label="plan reviewed") >> review
 
-    # Approved path (green) merges and applies the reviewed plan
+    # Approved path (green) merges and applies the approved plan
     review >> Edge(color=APPROVED, fontcolor=APPROVED, penwidth="2", label="approved") >> merge
     merge >> Edge(color=APPROVED, penwidth="2") >> apply
-    apply >> Edge(color=APPROVED, fontcolor=APPROVED, penwidth="2", label="apply reviewed plan") >> azure
+    apply >> Edge(color=APPROVED, fontcolor=APPROVED, penwidth="2", label="apply approved plan") >> azure
 
     # Changes-requested loop (red, dashed) back to the pull request.
     # constraint=false so this back-edge does not influence rank ordering -
