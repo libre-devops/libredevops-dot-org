@@ -50,7 +50,7 @@ The command line never sees a plan. `terraform plan` does have a `-policies` fla
 | This must hold once everything is applied | A `check` block or a `postcondition` |
 | This setting is known to be bad | Trivy in CI |
 | Our own rule on the plan, in any pipeline | Conftest, for example with [terraform-rego-policies](https://github.com/libre-devops/terraform-rego-policies) |
-| Our own rule on the plan, in HCP Terraform | Terraform policy |
+| Our own rule on the plan, in HCP Terraform | Terraform policy, for example from [terraform-tfpolicy-policies](https://github.com/libre-devops/terraform-tfpolicy-policies) |
 | This must hold however the resource was made | Azure Policy |
 
 > **Rule:** Terraform policy adds to Azure Policy and does not replace it. It sees only what goes through Terraform in a workspace with the policy set attached.
@@ -85,7 +85,7 @@ terraform-azurerm-storage-account/
 └── README.md                        # lists every policy
 ```
 
-- **`policies/` is flat.** `tfpolicy` does not look in subfolders, and says nothing about the files it leaves out.
+- **`policies/` is flat in a module.** `tfpolicy` does not look in subfolders, and says nothing about the files it leaves out.
 - **One subject per file**, named in snake_case, with a test file of the same name. In a module, name it after the repository without `terraform-` and `azurerm-` (`storage_account`, `azapi_storage_account`), so that the files of several modules can sit in one folder.
 - **The endings are exact**: `.policy.hcl` and `.policytest.hcl`, in lower case. A file called `storage.policytests.hcl` is skipped without a word.
 - **`tests/` can be shared with `terraform test`.** Each tool ignores the other's files, and so do `terraform fmt`, `terraform validate`, tflint, Trivy and terraform-docs.
@@ -95,6 +95,30 @@ terraform-azurerm-storage-account/
 Every file in a folder shares its inputs, its file-level locals and its provider versions. Two files that declare the same input, the same file-level local, or the same type and label stop the run with an error. Policies copied from several modules end up in one folder, the one the policy set reads, so names have to be unique across all of them.
 
 > **Rule:** Keep locals inside the policy that uses them, and make each label unique for its resource type. Policies that others will copy, such as those in a module, declare no inputs and no file-level locals, so they can sit beside anybody else's.
+
+### A repository of policies
+
+Policies for many resources are easier to find, and to copy, with a folder for each resource. Every folder is then a scope of its own, with the tests beside the policies:
+
+```
+terraform-tfpolicy-policies/
+├── policies/
+│   ├── README.md              # lists every folder and its policies
+│   ├── azurerm/
+│   │   ├── key_vault/
+│   │   └── storage_account/
+│   │       ├── azurerm_storage_account.policy.hcl
+│   │       └── azurerm_storage_account.policytest.hcl
+│   └── msgraph/
+│       └── authorization_policy/
+└── README.md
+```
+
+- **Name the files after the whole resource type**, provider included, so that files from any of the folders can be copied into one.
+- **Check each folder on its own**, so that none depends on another. Give `tfpolicy` one folder at a time. `Invoke-LdoTfPolicyCheck` and `ldo terraform policy check` go through all the folders below the one you name, and look for the tests beside the policies when you give no test folder.
+- **Check all the files together in one folder as well**. That finds a label that is used twice, before somebody who copies both files does.
+
+[terraform-tfpolicy-policies](https://github.com/libre-devops/terraform-tfpolicy-policies) is laid out like this, and its policies are there to copy.
 
 ---
 
@@ -168,6 +192,16 @@ condition = attrs.https_traffic_only_enabled == true
 
 # ❌ Null passes, because null != false is true
 condition = attrs.https_traffic_only_enabled != false
+```
+
+A text that was left out is not always null in a plan. In some nested blocks, such as `request_routing_rule` of an application gateway, it is an empty string, and it can be one in any resource that already exists. When every value but none is fine, `core::compact` drops both:
+
+```hcl
+# ✅ Fails on null and on an empty string
+condition = core::length(core::compact([rule.redirect_configuration_name])) > 0
+
+# ❌ Passes when the name is left out, because the plan holds an empty string
+condition = rule.redirect_configuration_name != null
 ```
 
 ### Guard with a conditional, not with `&&`
@@ -372,7 +406,7 @@ resource "azurerm_storage_account" "open_to_every_network" {
 - **Name the policy file in `targets`**, in full. The path starts at the policies folder, and a shortened name can match other files as well.
 - **Break one thing per failing mock** and keep everything else compliant. `expect_failure` is met by any policy that fails, so a mock with two faults hides one of them.
 - **Write every attribute the policies read.** One left out of a mock is an error, where a real plan has null. To test null, write null. Inside a nested block a missing one is null without a word, so write out the value a bad mock is about. An attribute the provider does not have is an error too.
-- **Cover the edges**: null, an empty list, no block, and the exact limit.
+- **Cover the edges**: null, an empty string, an empty list, no block, and the exact limit. To see which of them stands for a setting that was left out, plan a resource without it and read `terraform show -json`.
 - **For a policy with a filter**, add one bad resource that the filter picks and one that it must leave alone.
 - **Set `meta = { operation = "no-op" }`** to test an unchanged resource, in lower case. It is never assumed, and `"NO-OP"` is ignored.
 - Functions and inputs cannot be used in a test file. File-level locals can.
@@ -383,7 +417,8 @@ Each of these ends with exit code 0:
 
 | What happened | What catches it |
 |:--|:--|
-| The folder has no policies, or has them only in a subfolder | `Invoke-LdoTfPolicyCheck` stops |
+| The folder has no policies | `Invoke-LdoTfPolicyCheck` stops |
+| The policies are in a subfolder, and `tfpolicy` was given the one above it | `Invoke-LdoTfPolicyCheck` checks the subfolders too |
 | There are no tests, even when a policy is not valid | `Invoke-LdoTfPolicyCheck` stops |
 | A mock is skipped, or of a type that no policy covers | The proof below, unless another mock does its job |
 | A policy has no `enforce` block | The rule `enforce_missing` |
@@ -515,10 +550,10 @@ A Libre DevOps module carries policies for the resources it manages, in `policie
 
 ### Policies in your organisation
 
-1. **Copy** the `policies/` folder of a module, at a release tag, into a repository of your own. A policy set follows a branch, so pointing it at somebody else's repository lets their next push change your runs.
+1. **Copy** what you need, at a release tag, into one folder in a repository of your own: folders from [terraform-tfpolicy-policies](https://github.com/libre-devops/terraform-tfpolicy-policies), or the `policies/` folder of a module. Many policies are in both, and one that is there twice stops the run, so take each from one place. A policy set follows a branch, so pointing it at somebody else's repository lets their next push change your runs.
 2. **Attach** the set to one project first, one whose providers are inside the ranges the policies were checked at, and read the warnings. They are the list of things to fix or to accept.
 3. **Raise** `enforcement_level` to `mandatory_overridable`, then to `mandatory`, one policy at a time, once it has been quiet for a while.
-4. **Compare** when you move the module to a new version, and copy again.
+4. **Compare** when a new version comes out, and copy again.
 
 How many policy sets an organisation can have, and whether a set can follow a repository, depends on its HCP Terraform plan. A set holds one framework only, so Sentinel or OPA policies stay in sets of their own.
 
@@ -529,7 +564,7 @@ How many policy sets an organisation can have, and whether a set can follow a re
 ## Anti-patterns
 
 - 🚨 **`terraform plan -policies` as the only gate** - without an HCP Terraform organisation that includes Terraform policy it judges nothing and exits 0. Check policies with `tfpolicy`, and plans with Conftest or a policy set.
-- 🚨 **`!=` in a condition** - null passes. Ask for the good value with `==`.
+- 🚨 **`!=` in a condition** - null passes, and so does an empty string. Ask for the good value with `==`.
 - 🚨 **`core::try` around a schema attribute** - a misspelt name passes `validate`, passes the tests, and passes every resource. Read it directly.
 - 🚨 **A failing mock with several faults** - one policy meets `expect_failure` for all of them, and a dead policy goes unnoticed. One fault per mock.
 - 🚨 **A new policy as `mandatory`** - it judges what already exists, so it stops runs that have nothing to do with it. Start as `advisory`, and never leave the level out.
@@ -537,7 +572,7 @@ How many policy sets an organisation can have, and whether a set can follow a re
 - ⚠️ **`||` between two settings** - there is no answer while one of them is unknown. Use `core::anytrue`.
 - ⚠️ **A filter on the setting being judged** - the bad resources are skipped, not failed. Filter on what the resource is.
 - ⚠️ **`core::alltrue` over a list that may be empty** - it is true. Check the length as well when there must be one.
-- ⚠️ **Policies in subfolders** - `tfpolicy` ignores them and exits 0. Keep the folder flat.
+- ⚠️ **Policies below the folder you name** - `tfpolicy` ignores them and exits 0. Point it at each folder in turn, or keep one flat folder.
 - ⚠️ **File-level locals in policies that others copy** - two files with the same name stop the run. Keep locals inside the policy.
 - 🔬 **An input named like an environment variable** - the variable replaces the default. Use long, specific names.
 - 🔬 **A policy for something the provider already refuses** - it can never fail. Delete it.
@@ -552,6 +587,7 @@ How many policy sets an organisation can have, and whether a set can follow a re
 - [LibreDevOpsHelpers](https://github.com/libre-devops/powershell-helpers) - the functions named on this page
 - [ldo](https://github.com/libre-devops/ldo-cli) and [ldo-go](https://github.com/libre-devops/ldo-go-cli) - the same checks as commands
 - [terraform-azure](https://github.com/libre-devops/terraform-azure) - the GitHub action
+- [terraform-tfpolicy-policies](https://github.com/libre-devops/terraform-tfpolicy-policies) - policies to copy, in a folder for each resource
 - [terraform-rego-policies](https://github.com/libre-devops/terraform-rego-policies) - Conftest policies for the plan, in any pipeline
 - [Terraform Standards](/docs/documents/terraform-standards) - the modules these policies describe
 - [CI/CD Standards](/docs/documents/cicd-standards) - where the checks sit in a pipeline

@@ -399,6 +399,17 @@ export const PROJECTS: Project[] = [
         ],
     },
     {
+        title: 'Terraform policies',
+        description: 'Policies for tfpolicy and HCP Terraform, ready to copy: a folder for each Azure, Microsoft Entra and Defender resource, with a few good policies for it and their tests.',
+        icon: 'terraform',
+        language: 'HCL',
+        repo: 'https://github.com/libre-devops/terraform-tfpolicy-policies',
+        links: [
+            { label: 'All policies', href: 'https://github.com/libre-devops/terraform-tfpolicy-policies/blob/main/policies/README.md' },
+            { label: 'Standards', href: '/docs/documents/terraform-policy-standards' },
+        ],
+    },
+    {
         title: 'Azure naming convention',
         description: 'The Azure naming convention as terraform-compliance features generated from its published JSON, so naming is checked in the pipeline rather than in review, and cannot drift from the standard.',
         icon: 'azure',
