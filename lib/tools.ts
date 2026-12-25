@@ -83,6 +83,29 @@ export const TOOLS: Tool[] = [
             { name: 'Azure-Sentinel rule validator: long lookbacks', url: 'https://github.com/Azure/Azure-Sentinel/blob/master/.script/tests/detectionTemplateSchemaValidation/Models/ModelValidationAttributes/FrequencyLimitationForLongPeriodQuery.cs' },
         ],
     },
+    {
+        slug: 'federated-credential-builder',
+        title: 'Federated credential builder',
+        purpose: 'Paste a failed OIDC login or describe the pipeline, and copy the federated credential that matches it.',
+        group: 'Azure',
+        keywords: ['workload identity federation', 'federated identity credential', 'GitHub Actions OIDC', 'immutable subject', 'AADSTS70021', 'AADSTS700211', 'AADSTS700212', 'AADSTS700213', 'AADSTS7002138', 'no matching federated identity record found'],
+        takes: 'entries',
+        checked: '2026-12-25',
+        badge: 'New',
+        sources: [
+            { name: 'GitHub: OpenID Connect reference', url: 'https://docs.github.com/en/actions/reference/security/oidc' },
+            { name: 'GitHub: REST API for the OIDC subject', url: 'https://docs.github.com/en/rest/actions/oidc' },
+            { name: 'GitLab: Connect to cloud services', url: 'https://docs.gitlab.com/ci/cloud_services/' },
+            { name: 'GitLab: OpenID Connect in Azure', url: 'https://docs.gitlab.com/ci/cloud_services/azure/' },
+            { name: 'Azure DevOps: workload identity service connections', url: 'https://learn.microsoft.com/en-us/azure/devops/pipelines/release/configure-workload-identity' },
+            { name: 'Azure DevOps: troubleshoot a workload identity service connection', url: 'https://learn.microsoft.com/en-us/azure/devops/pipelines/release/troubleshoot-workload-identity' },
+            { name: 'Microsoft Entra: federated credential considerations', url: 'https://learn.microsoft.com/en-us/entra/workload-id/workload-identity-federation-considerations' },
+            { name: 'Microsoft Entra: move GitHub credentials to immutable subjects', url: 'https://learn.microsoft.com/en-us/entra/workload-id/workload-identities-github-immutable-subjects' },
+            { name: 'azure/login: OIDC errors', url: 'https://github.com/Azure/login#oidc-login-fails-with-aadsts700213--aadsts7002138-no-matching-federated-identity-record' },
+            { name: 'azurerm_federated_identity_credential', url: 'https://registry.terraform.io/providers/hashicorp/azurerm/latest/docs/resources/federated_identity_credential' },
+            { name: 'azuread_application_federated_identity_credential', url: 'https://registry.terraform.io/providers/hashicorp/azuread/latest/docs/resources/application_federated_identity_credential' },
+        ],
+    },
 ];
 
 export const toolHref = (t: Tool) => t.href ?? `/docs/tools/${t.slug}/`;
