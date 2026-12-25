@@ -18,3 +18,4 @@ export const IndicatorPivot = dynamic(() => import('./indicator-pivot').then((m)
 export const ModuleCallCheck = dynamic(() => import('./module-call-check').then((m) => m.ModuleCallCheck));
 export const RoleFinder = dynamic(() => import('./role-finder').then((m) => m.RoleFinder));
 export const WorkloadNamer = dynamic(() => import('./workload-namer').then((m) => m.WorkloadNamer));
+export const GraphPermissionFinder = dynamic(() => import('./graph-permission-finder').then((m) => m.GraphPermissionFinder));

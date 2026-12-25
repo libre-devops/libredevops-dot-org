@@ -1,0 +1,21 @@
+---
+title: Graph permission finder
+description: Paste a script that calls Microsoft Graph and get the least privileged permission for each call, with the Terraform that grants them.
+---
+
+import { GraphPermissionFinder } from '@/components/tools/lazy'
+import { ToolShell } from '@/components/tools/tool-shell'
+
+# Graph permission finder
+
+<ToolShell slug="graph-permission-finder"><GraphPermissionFinder /></ToolShell>
+
+## What it leaves out
+
+- **Gaps in the data.** The least privileged mark comes from the data behind Graph Explorer, and it is a hint. About one in ten of the calls on the v1.0 reference pages is missing from it, and some that need two permissions are listed with one. If a call is refused with the permission shown, its reference page has the full answer.
+- **Roles and licences.** A permission is not always enough. With delegated access, updating an incident also takes [a Microsoft Entra role such as Security Operator](https://learn.microsoft.com/en-us/graph/api/security-incident-update#permissions), and some APIs need a licence. The page cannot see either.
+- **Other APIs.** The Defender for Endpoint API, SharePoint REST and Exchange Web Services have permissions of their own.
+- **SDK code.** It reads addresses and Microsoft Graph PowerShell commands. A call built from SDK objects, such as `client.users.get()` in Python, is not found.
+- **What is granted already.** It never signs in, so compare the list with what the identity has.
+
+[Graph Permissions Explorer](https://graphpermissions.merill.net/) goes the other way: pick a permission and see every call and property it opens.
