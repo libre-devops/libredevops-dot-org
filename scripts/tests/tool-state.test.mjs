@@ -24,7 +24,8 @@ test('keys it does not know are ignored', () => assert.deepEqual(readChoices(SPE
 test('a cut or altered link gives nothing', async () => {
     assert.deepEqual(await readEntries(SPEC, '#in=abc'), {});
     assert.deepEqual(await readEntries(SPEC, '#in=%%%'), {});
-    const wrong = deflateRawSync(JSON.stringify({ paste: 5, gb: 'x', __proto__: 1, other: 2 })).toString('base64url');
+    // Written as text: in an object literal, __proto__ would set the prototype and never reach the link.
+    const wrong = deflateRawSync('{"paste":5,"gb":"x","__proto__":{"gb":9},"other":2}').toString('base64url');
     assert.deepEqual(await readEntries(SPEC, `#in=${wrong}`), {});
     assert.deepEqual(await readEntries(SPEC, `#in=${deflateRawSync('null').toString('base64url')}`), {});
 });
