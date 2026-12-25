@@ -1,16 +1,57 @@
-diff --git a/node_modules/nextra-theme-docs/dist/components/navbar/index.client.js b/node_modules/nextra-theme-docs/dist/components/navbar/index.client.js
-index 8598843..998f84d 100644
---- a/node_modules/nextra-theme-docs/dist/components/navbar/index.client.js
-+++ b/node_modules/nextra-theme-docs/dist/components/navbar/index.client.js
-@@ -165,7 +165,7 @@ const ClientNavbar = (t0) => {
+diff --git a/node_modules/nextra-theme-docs/dist/components/copy-page.js b/node_modules/nextra-theme-docs/dist/components/copy-page.js
+index 11a4d45..2da97f4 100644
+--- a/node_modules/nextra-theme-docs/dist/components/copy-page.js
++++ b/node_modules/nextra-theme-docs/dist/components/copy-page.js
+@@ -178,7 +178,7 @@ const CopyPage = (t0) => {
    }
-   let t4;
-   if ($[10] !== themeConfig.search) {
--    t4 = themeConfig.search && /* @__PURE__ */ jsx("div", { className: "x:max-md:hidden", children: themeConfig.search });
-+    t4 = themeConfig.search && /* @__PURE__ */ jsx("div", { className: "x:flex-1", children: themeConfig.search });
-     $[10] = themeConfig.search;
-     $[11] = t4;
-   } else {
+   let t11;
+   if ($[15] !== handleCopy) {
+-    t11 = /* @__PURE__ */ jsx(Select, { anchor: t6, className: "x:rounded-none", options: t9, value: "", selectedOption: t10, onChange: (value) => {
++    t11 = /* @__PURE__ */ jsx(Select, { anchor: t6, title: "More copy options", className: "x:rounded-none", options: t9, value: "", selectedOption: t10, onChange: (value) => {
+       if (value === "copy") {
+         handleCopy();
+         return;
+diff --git a/node_modules/nextra-theme-docs/dist/components/sidebar.js b/node_modules/nextra-theme-docs/dist/components/sidebar.js
+index b6e7d77..33c007e 100644
+--- a/node_modules/nextra-theme-docs/dist/components/sidebar.js
++++ b/node_modules/nextra-theme-docs/dist/components/sidebar.js
+@@ -129,7 +129,8 @@ const Folder = (t0) => {
+       href: item.route,
+       prefetch: false
+     } : {
+-      "data-href": item.route
++      "data-href": item.route,
++      "aria-expanded": open
+     }, className: t6, onClick: handleClick2, onFocus, children: [
+       t7,
+       t10
+@@ -235,7 +236,7 @@ const File = (t0) => {
+   }
+   let t5;
+   if ($[9] !== href || $[10] !== item.title || $[11] !== onFocus || $[12] !== t4) {
+-    t5 = /* @__PURE__ */ jsx(Anchor, { href, className: t4, onFocus, prefetch: false, children: item.title });
++    t5 = /* @__PURE__ */ jsx(Anchor, { href, "aria-current": active ? "page" : void 0, className: t4, onFocus, prefetch: false, children: item.title });
+     $[9] = href;
+     $[10] = item.title;
+     $[11] = onFocus;
+@@ -425,7 +426,7 @@ const MobileNav = () => {
+   }
+   let t9;
+   if ($[17] !== t5 || $[18] !== t6 || $[19] !== t7 || $[20] !== t8) {
+-    t9 = /* @__PURE__ */ jsxs("aside", { className: t5, children: [
++    t9 = /* @__PURE__ */ jsxs("aside", { "aria-label": "Docs pages", className: t5, children: [
+       t6,
+       t7,
+       t8
+@@ -574,7 +575,7 @@ const Sidebar = () => {
+   }
+   let t12;
+   if ($[28] !== sidebarControlsId || $[29] !== t10 || $[30] !== t11 || $[31] !== t6) {
+-    t12 = /* @__PURE__ */ jsxs("aside", { id: sidebarControlsId, className: t6, children: [
++    t12 = /* @__PURE__ */ jsxs("aside", { id: sidebarControlsId, "aria-label": "Docs pages", className: t6, children: [
+       t10,
+       t11
+     ] });
 diff --git a/node_modules/nextra-theme-docs/dist/schemas.js b/node_modules/nextra-theme-docs/dist/schemas.js
 index 060d0b9..f17054e 100644
 --- a/node_modules/nextra-theme-docs/dist/schemas.js

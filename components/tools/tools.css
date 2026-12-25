@@ -2,7 +2,7 @@
 .tool-shell {
   --tool-accent: var(--accent-text); --tool-fill: var(--accent-fill); --tool-line: #6e7681; --tool-quiet: #8d96a0;
   --tool-ok: #3fb950; --tool-warn: #d29922; --tool-bad: #ff7b72;
-  --tool-top: var(--nextra-navbar-height, 64px);
+  --tool-top: var(--bars, 64px);
   container: tool / inline-size;
   margin-top: 1rem;
   color: var(--text-secondary);
@@ -11,7 +11,6 @@
   --tool-line: #7a828c; --tool-quiet: #59636e;
   --tool-ok: #116329; --tool-warn: #7d4e00; --tool-bad: #a40e26;
 }
-body:not(.banner-hidden) .tool-shell { --tool-top: calc(var(--site-header-height) + var(--nextra-navbar-height, 64px)); }
 article .tool-shell a { color: var(--tool-accent); text-decoration: underline; text-underline-offset: 2px; }
 .tool-shell :is(a, button, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--tool-accent); outline-offset: 2px; box-shadow: none; }
 .tool-purpose { font-size: 1.05rem; color: var(--text-primary); margin: 0 0 .5rem; }

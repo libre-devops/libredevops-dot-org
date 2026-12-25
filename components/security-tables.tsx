@@ -5,6 +5,7 @@ import { memo, useEffect, useMemo, useState, type KeyboardEvent } from 'react';
 
 import { securityTables } from '@/components/security-tables-data';
 import { CopyButton } from '@/components/tools/copy-button';
+import { ToolCheck } from '@/components/tools/tool-check';
 import { EmptyState, ResultCount, ToolSearch } from '@/components/tools/tool-controls';
 import { ToolNote, ToolSelect } from '@/components/tools/tool-fields';
 import { takeIncomingSearch } from '@/lib/search-memory';
@@ -214,6 +215,7 @@ export function SecurityTablesTable() {
 
     return (
         <div className="tool-shell">
+            <ToolCheck />
             <div className="tool-body">
                 <ToolSearch label="Search" value={f.q} onChange={set('q')} placeholder="SigninLogs, Okta, E5" />
                 <div className={`tool-grid ${styles.filters}`}>

@@ -10,17 +10,17 @@ export function ThemeToggle() {
     const mounted = useMounted();
 
     if (!mounted) {
-        return <button type="button" aria-label="Toggle theme" className="theme-toggle" />;
+        return <button type="button" aria-label="Switch theme" className="theme-toggle" />;
     }
 
     return (
         <button
             type="button"
-            aria-label="Toggle theme"
+            aria-label={resolvedTheme === 'dark' ? 'Switch to light theme' : 'Switch to dark theme'}
             className="theme-toggle"
             onClick={() => setTheme(resolvedTheme === 'dark' ? 'light' : 'dark')}
         >
-            {resolvedTheme === 'dark' ? <Sun size={16} /> : <Moon size={16} />}
+            {resolvedTheme === 'dark' ? <Sun size={16} aria-hidden="true" /> : <Moon size={16} aria-hidden="true" />}
         </button>
     );
 }

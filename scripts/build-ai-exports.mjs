@@ -18,6 +18,8 @@ const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const CONTENT = join(ROOT, 'content', 'docs');
 const PUBLIC = join(ROOT, 'public');
 const SITE = 'https://libredevops.org';
+// The MIT licence asks for its notice to travel with a copy.
+const LICENCE = 'MIT licence, Copyright (c) 2022 libre-devops: https://github.com/libre-devops/libredevops-dot-org/blob/main/LICENSE';
 
 // Which files each standard applies to, as GitHub Copilot `applyTo` globs (comma-separated).
 const APPLY_TO = {
@@ -145,14 +147,14 @@ async function main() {
             md = md.replace(POINTER, () => list);
         }
         if (route === '/docs/documents/defender-xdr-sentinel-tables') md = md.replace(POINTER, tableList);
-        const header = `<!-- Source: ${url} - Libre DevOps. Markdown copy generated from the site. -->\n\n`;
+        const header = `<!-- Source: ${url} - Libre DevOps. Markdown copy generated from the site. ${LICENCE} -->\n\n`;
         await write(join(PUBLIC, 'md', `${route.slice(1)}.md`), header + md);
         pages.push({ route, url, title: fm.title ?? route, description: fm.description ?? '', file });
 
         const topic = file.match(/documents\/(.+)-standards\.mdx$/)?.[1];
         if (topic) {
             const applyTo = APPLY_TO[topic] ?? '**';
-            const intro = `<!-- ${fm.title} from Libre DevOps (${url}). Keep, cut or adapt sections to suit your repository. -->\n\n`;
+            const intro = `<!-- ${fm.title} from Libre DevOps (${url}). Keep, cut or adapt sections to suit your repository. ${LICENCE} -->\n\n`;
             await write(
                 join(PUBLIC, 'ai', topic, `${topic}.instructions.md`),
                 `---\napplyTo: "${applyTo}"\n---\n\n${intro}${md}`,

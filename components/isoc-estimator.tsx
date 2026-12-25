@@ -5,6 +5,7 @@ import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 
 import { securityTables } from '@/components/security-tables-data';
 import { CopyButton } from '@/components/tools/copy-button';
+import { ToolCheck } from '@/components/tools/tool-check';
 import { ToolArea, ToolCode, ToolInput, ToolNote, ToolSelect } from '@/components/tools/tool-fields';
 import { ToolTable, type ToolColumn } from '@/components/tools/tool-table';
 import {
@@ -187,6 +188,7 @@ export function IsocEstimator() {
 
     return (
         <div className="tool-shell">
+            <ToolCheck />
             <div className="tool-body">
                 {/* One sentence for a screen reader, in place of the whole result on every change. */}
                 <p className="tool-sr-only" role="status">{est ? spoken(est, example) : held}</p>

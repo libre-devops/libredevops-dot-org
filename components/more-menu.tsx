@@ -34,13 +34,18 @@ export function MoreMenu() {
     }, [open]);
 
     return (
-        <div className="more-menu" ref={rootRef}>
+        <div
+            className="more-menu"
+            ref={rootRef}
+            onBlur={(e) => {
+                if (e.relatedTarget && !e.currentTarget.contains(e.relatedTarget)) setOpen(false);
+            }}
+        >
             <button
                 ref={buttonRef}
                 type="button"
                 className="social-link more-menu-button"
                 aria-label="More links"
-                aria-haspopup="true"
                 aria-expanded={open}
                 aria-controls={menuId}
                 onClick={() => setOpen((v) => !v)}

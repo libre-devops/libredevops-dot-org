@@ -1,7 +1,8 @@
-import { ClipboardCheck, Lock } from 'lucide-react';
+import { Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { ToolBoundary } from '@/components/tools/tool-boundary';
+import { ToolCheck } from '@/components/tools/tool-check';
 import { toolBySlug } from '@/lib/tools';
 
 export interface ToolShellProps {
@@ -27,9 +28,7 @@ export function ToolShell({ slug, children }: ToolShellProps) {
                     <Lock size={14} aria-hidden="true" /> Runs in your browser. Nothing you type or paste is sent anywhere.
                 </p>
             )}
-            <p className="tool-check">
-                <ClipboardCheck size={14} aria-hidden="true" /> Always validate the output yourself before you use it.
-            </p>
+            <ToolCheck />
             <ToolBoundary title={tool.title}>
                 <div className="tool-body">{children}</div>
             </ToolBoundary>

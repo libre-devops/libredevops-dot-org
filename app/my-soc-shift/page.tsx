@@ -109,7 +109,7 @@ function Out({ href, children }: { href: string; children: React.ReactNode }) {
 
 export default function MySocShiftPage() {
     return (
-        <main>
+        <main id="main-content">
             <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(STRUCTURED_DATA) }} />
             <article className="content-section" data-pagefind-body>
                 <div className={`content-container content-container--wide ${styles.page}`}>

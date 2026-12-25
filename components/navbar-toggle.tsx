@@ -1,6 +1,6 @@
 'use client';
 
-import { Eye, EyeOff } from 'lucide-react';
+import { PanelTopClose, PanelTopOpen } from 'lucide-react';
 import { useEffect, useSyncExternalStore } from 'react';
 
 import {
@@ -43,17 +43,19 @@ export function NavbarToggle() {
         return () => window.removeEventListener('keydown', onKey);
     }, []);
 
-    const toggle = () => setBannerHidden(!hidden);
+    const label = hidden ? 'Show site header' : 'Hide site header';
+    const Icon = hidden ? PanelTopOpen : PanelTopClose;
 
     return (
         <button
-            onClick={toggle}
-            className="docs-change-btn"
-            aria-label={hidden ? 'Show site banner (Ctrl+\\)' : 'Hide site banner (Ctrl+\\)'}
-            title={hidden ? 'Show site banner (Ctrl+\\)' : 'Hide site banner (Ctrl+\\)'}
+            type="button"
+            onClick={() => setBannerHidden(!hidden)}
+            className="docs-bar-button"
+            aria-label={label}
+            aria-keyshortcuts={'Control+\\'}
+            title={`${label} (Ctrl+\\)`}
         >
-            {hidden ? <Eye size={14} /> : <EyeOff size={14} />}
-            {hidden ? 'Show banner' : 'Hide banner'}
+            <Icon size={18} aria-hidden="true" />
         </button>
     );
 }

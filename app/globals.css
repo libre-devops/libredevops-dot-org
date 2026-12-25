@@ -5,14 +5,17 @@
   --bg-tertiary:   #21262d;
   --text-primary:  #f0f6fc;
   --text-secondary:#b1bac4;
-  --text-tertiary: #7d8590;
+  --text-tertiary: #9198a1;
   --brand-primary: #2b0a3d;
   --brand-dark:    #180422;
   --brand-accent:  #8b5cf6;
   /* The accent as text, and behind white text: --brand-accent alone falls short of AA in both. */
   --accent-text:   #a78bfa;
   --accent-fill:   #7c3aed;
+  --focus-ring:    #c4b5fd;
   --border-color:  #30363d;
+  /* The edge of a field, which has to stand out from the page (3:1). Cards keep --border-color. */
+  --border-control:#6e7681;
   --shadow-sm:     0 1px 3px rgba(0,0,0,0.25);
   --shadow-md:     0 4px 12px rgba(0,0,0,0.35);
   --shadow-lg:     0 12px 32px rgba(0,0,0,0.5);
@@ -26,6 +29,12 @@
   --cb-muted:      #9198a1;
   /* Nextra requires --nextra-bg as space-separated RGB (used in rgb()/rgba()) */
   --nextra-bg:     13 17 23;
+  /* Nextra builds its links, current page, focus and selected result from these: --accent-text as
+     HSL, a little lighter so that a link in inline code still reads in a table. */
+  --nextra-primary-hue:        255deg;
+  --nextra-primary-saturation: 92%;
+  --nextra-primary-lightness:  78%;
+  --nextra-content-width:      90rem;
 }
 
 /* Light theme overrides */
@@ -35,12 +44,15 @@
   --bg-tertiary:   #eaeef2;
   --text-primary:  #1c2128;
   --text-secondary:#424a53;
-  --text-tertiary: #656d76;
+  --text-tertiary: #57606a;
   --accent-text:   #6d28d9;
+  --focus-ring:    #6d28d9;
   --border-color:  #d0d7de;
-  --cb-bg:         #0d1117;
-  --cb-header-bg:  #161b22;
+  --border-control:#6e7781;
   --nextra-bg:     246 248 250;
+  --nextra-primary-hue:        263deg;
+  --nextra-primary-saturation: 70%;
+  --nextra-primary-lightness:  50%;
 }
 
 /* ── Base ──────────────────────────────────────────────────────── */
@@ -62,17 +74,76 @@ html, body {
 
 body {
   max-width: 100%;
-  overflow-x: hidden;
+  overflow-x: clip; /* hidden would make body scroll on its own, and nothing inside it could be sticky */
 }
 
 * {
   box-sizing: border-box;
 }
 
-a {
-  color: inherit;
-  text-decoration: none;
-  transition: color 0.2s ease;
+/* In a layer, so that Nextra's link styles win over it inside the docs. */
+@layer reset {
+  a {
+    color: inherit;
+    text-decoration: none;
+    transition: color 0.2s ease;
+  }
+}
+
+/* One focus style for every control, Nextra's included. */
+:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+[class*='nextra-focus']:focus-visible {
+  box-shadow: none;
+}
+
+.visually-hidden,
+.tool-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.skip-link {
+  position: absolute;
+  left: 0.75rem;
+  top: -5rem;
+  z-index: 200;
+  padding: 0.6rem 1rem;
+  border-radius: var(--radius-sm);
+  color: var(--text-primary);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-control);
+}
+
+.skip-link:focus {
+  top: 0.6rem;
+}
+
+/* The skip link at the top of the page goes to the same place as Nextra's, and comes before the header. */
+.nextra-skip-nav {
+  display: none;
+}
+
+/* Always dark, whatever the theme of the page. */
+.site-header,
+.cb-wrapper,
+.hero-terminal {
+  --focus-ring: #c4b5fd;
+}
+
+.cb-wrapper,
+.hero-terminal {
+  --accent-text: #a78bfa;
+  --border-color: #30363d;
+  --text-tertiary: #9198a1;
 }
 
 /* ── Navbar / header ───────────────────────────────────────────── */
@@ -92,8 +163,9 @@ a {
 
 .site-nav {
   max-width: 1440px;
+  height: var(--site-header-height);
   margin: 0 auto;
-  padding: 0.85rem 2rem;
+  padding: 0 2rem;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -300,6 +372,11 @@ a {
   transition: all 0.2s ease;
 }
 
+button.btn-primary {
+  font-family: inherit;
+  cursor: pointer;
+}
+
 .btn-primary:hover {
   background: #6d28d9;
   color: #ffffff;
@@ -333,7 +410,7 @@ a {
   font-size: 0.8rem;
   font-weight: 600;
   background: rgba(139, 92, 246, 0.1);
-  color: var(--brand-accent);
+  color: var(--accent-text);
   border: 1px solid rgba(139, 92, 246, 0.3);
   transition: all 0.2s ease;
   white-space: nowrap;
@@ -341,66 +418,37 @@ a {
 
 .docs-change-btn:hover {
   background: rgba(139, 92, 246, 0.2);
-  color: var(--brand-accent);
+  color: var(--accent-text);
   border-color: var(--brand-accent);
 }
 
-/* ── Scroll to top / bottom controls ───────────────────────────── */
+/* ── Scroll to top ─────────────────────────────────────────────── */
 .scroll-nav {
   position: fixed;
-  left: calc(1rem + env(safe-area-inset-left, 0px));
-  bottom: calc(1.5rem + env(safe-area-inset-bottom, 0px));
-  display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
-  z-index: 40;
-}
-
-.scroll-nav-btn {
+  right: calc(1rem + env(safe-area-inset-right, 0px));
+  bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
+  z-index: 25; /* under the docs bar and the search results */
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 2.5rem;
   height: 2.5rem;
   border-radius: 999px;
-  background: rgba(139, 92, 246, 0.12);
-  color: var(--brand-accent);
-  border: 1px solid rgba(139, 92, 246, 0.3);
-  backdrop-filter: blur(8px);
-  opacity: 0.55;
+  color: var(--accent-text);
+  background: var(--bg-secondary);
+  border: 1px solid var(--border-control);
+  box-shadow: var(--shadow-sm);
   cursor: pointer;
-  transition: opacity 0.2s ease, background 0.2s ease, transform 0.2s ease;
 }
 
-.scroll-nav-btn:hover,
-.scroll-nav-btn:focus-visible {
-  opacity: 1;
-  background: rgba(139, 92, 246, 0.22);
-  transform: translateY(-1px);
-  outline: none;
+.scroll-nav:hover {
+  border-color: var(--accent-text);
 }
 
-@media (max-width: 768px) {
-  .scroll-nav {
-    left: calc(0.75rem + env(safe-area-inset-left, 0px));
-    bottom: calc(1rem + env(safe-area-inset-bottom, 0px));
-  }
-
-  .scroll-nav-btn {
-    width: 2.25rem;
-    height: 2.25rem;
-    opacity: 0.7;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .scroll-nav-btn {
-    transition: none;
-  }
-
-  .scroll-nav-btn:hover,
-  .scroll-nav-btn:focus-visible {
-    transform: none;
+/* The contents list beside a docs page ends with its own link to the top. */
+@media (min-width: 1280px) {
+  body:has(.nextra-toc a) .scroll-nav {
+    display: none;
   }
 }
 
@@ -459,7 +507,7 @@ a {
 }
 
 .content-link {
-  color: var(--brand-accent);
+  color: var(--accent-text);
   text-decoration: underline;
   text-decoration-color: rgba(139, 92, 246, 0.4);
   text-underline-offset: 2px;
@@ -467,7 +515,7 @@ a {
 }
 
 .content-link:hover {
-  color: var(--brand-accent);
+  color: var(--accent-text);
   text-decoration-color: var(--brand-accent);
 }
 
@@ -481,7 +529,7 @@ a {
   font-size: 0.8rem;
   font-weight: 600;
   background: rgba(139, 92, 246, 0.1);
-  color: var(--brand-accent);
+  color: var(--accent-text);
   border: 1px solid rgba(139, 92, 246, 0.3);
   transition: all 0.2s ease;
   white-space: nowrap;
@@ -490,7 +538,7 @@ a {
 .project-card-link:hover {
   background: rgba(139, 92, 246, 0.2);
   border-color: var(--brand-accent);
-  color: var(--brand-accent);
+  color: var(--accent-text);
 }
 
 .project-card-link--docs {
@@ -622,7 +670,7 @@ a {
 
 .cb-copy:hover {
   background: rgba(139, 92, 246, 0.12);
-  color: var(--brand-accent);
+  color: var(--accent-text);
   border-color: rgba(139, 92, 246, 0.35);
 }
 
@@ -635,11 +683,22 @@ a {
   padding: 1rem 1.1rem !important;
   font-size: 0.85rem;
   line-height: 1.65;
-  background: var(--cb-bg) !important;
-  /* Always show horizontal scrollbar track on mobile so users know it scrolls */
+  /* A long line runs on under a violet edge, on the side that has more. The first two layers scroll
+     with the code and cover the edge where the code ends. */
+  background:
+    linear-gradient(to right, var(--cb-bg) 40%, transparent) left / 3rem 100% no-repeat local,
+    linear-gradient(to left, var(--cb-bg) 40%, transparent) right / 3rem 100% no-repeat local,
+    linear-gradient(to right, rgba(139, 92, 246, 0.4), transparent) left / 0.9rem 100% no-repeat scroll,
+    linear-gradient(to left, rgba(139, 92, 246, 0.4), transparent) right / 0.9rem 100% no-repeat scroll,
+    var(--cb-bg) !important;
   scrollbar-width: thin;
   scrollbar-color: var(--border-color) transparent;
   color: var(--cb-text);
+}
+
+/* The block hides what sticks out of it, so its focus ring goes inside. */
+.cb-pre:focus-visible {
+  outline-offset: -2px;
 }
 
 .cb-pre::-webkit-scrollbar {
@@ -656,26 +715,36 @@ a {
 }
 
 /* ── Print / Export PDF ────────────────────────────────────────── */
+/* Dark ink on white, whichever theme is on screen, and nothing that only works on a screen. */
 @media print {
-  /* Hide chrome that has no place in a printed doc.
-     Nextra's navbar / sidebar / TOC are fixed/sticky and otherwise repeat
-     on every page when sent to the print pipeline. */
+  @page {
+    margin: 12mm;
+  }
+
   .site-header,
-  .print-btn-wrapper,
+  .site-footer,
   .scroll-nav,
+  .page-toc,
+  .page-tools,
   .nextra-navbar,
-  .nextra-sidebar-container,
+  .nextra-sidebar,
   .nextra-toc,
   .nextra-breadcrumb,
   .nextra-mobile-nav,
-  .nextra-banner-container,
-  aside[class*="nextra"],
-  nav[class*="nextra"],
-  footer {
+  .subheading-anchor,
+  .cb-header,
+  .ai-export,
+  article button,
+  article > :has(> button),
+  article main ~ * {
     display: none !important;
   }
 
-  /* Reset page padding/margins so content uses the full sheet */
+  html, body {
+    background: #fff !important;
+    color: #111 !important;
+  }
+
   .nextra-content,
   main,
   article {
@@ -685,57 +754,76 @@ a {
     width: 100% !important;
   }
 
-  /* Reset page background */
-  html, body {
-    background: #fff !important;
+  main :is(h1, h2, h3, h4, h5, h6, p, li, td, th, dt, dd, blockquote, strong, em, a, code, span, summary, figcaption) {
     color: #111 !important;
+    -webkit-text-fill-color: #111 !important;
   }
 
-  /* Code blocks: white background, visible border, no shadow */
+  main :not(pre) > code {
+    background: #f3f4f6 !important;
+    border-color: #d0d7de !important;
+  }
+
+  main :is(tr, th, td) {
+    background: transparent !important;
+    border-color: #999 !important;
+  }
+
+  main tr {
+    break-inside: avoid;
+  }
+
+  main thead {
+    display: table-header-group;
+  }
+
+  .note {
+    background: none !important;
+    border-color: #999 !important;
+  }
+
+  .note--rule {
+    border-left-color: #111 !important;
+  }
+
   .cb-wrapper {
+    margin: 0.5rem 0 0.8rem;
     border: 1px solid #ccc !important;
     box-shadow: none !important;
+    background: #fff !important;
+    /* Whole on one page when it fits, and between two lines when it does not. */
+    overflow: visible;
     break-inside: avoid;
-    page-break-inside: avoid;
-  }
-
-  .cb-header {
-    background: #f6f8fa !important;
-    border-bottom-color: #ccc !important;
   }
 
   .cb-pre {
     background: #fff !important;
-    color: #111 !important;
     white-space: pre-wrap !important;
-    word-break: break-word !important;
+    overflow-wrap: anywhere;
     overflow: visible !important;
+    font-size: 8.5pt !important;
+    line-height: 1.4 !important;
+    padding: 0.5rem 0.7rem !important;
   }
 
-  /* Shiki token colors are too dark on white; reset to near-black */
-  .cb-pre span {
-    color: #111 !important;
+  article main :is(p, li, td, th, blockquote) {
+    font-size: 10pt;
+    line-height: 1.45;
   }
 
-  /* Avoid page break immediately after a heading */
+  article main h1 { font-size: 18pt; }
+  article main h2 { font-size: 14pt; margin-top: 1.2rem; }
+  article main h3 { font-size: 11.5pt; margin-top: 0.9rem; }
+
   h1, h2, h3, h4 {
     break-after: avoid;
-    page-break-after: avoid;
   }
 }
 
-/* Mobile: wrap long lines instead of scrolling */
 @media (max-width: 768px) {
-  .cb-wrapper {
-    max-width: 100%;
-    overflow: hidden;
-  }
-
   .cb-pre {
     font-size: 0.8rem;
-    white-space: pre-wrap;
-    word-break: break-word;
-    overflow-x: hidden;
+    padding: 0.85rem 0.9rem !important;
   }
 }
 
@@ -824,7 +912,7 @@ a {
 }
 
 .hero-terminal-output {
-  color: #7d8590;
+  color: #9198a1;
   font-size: 0.8rem;
   padding-left: 1.4rem;
   line-height: 1.6;
@@ -902,7 +990,7 @@ a {
   font-weight: 700;
   letter-spacing: 0.12em;
   text-transform: uppercase;
-  color: var(--brand-accent);
+  color: var(--accent-text);
   margin-bottom: 0.35rem;
 }
 
@@ -952,13 +1040,13 @@ a {
   font-size: 0.9rem;
   font-weight: 600;
   color: #ffffff;
-  background: var(--brand-accent);
-  border: 1px solid var(--brand-accent);
+  background: var(--accent-fill);
+  border: 1px solid var(--accent-fill);
   transition: background 0.2s ease, box-shadow 0.2s ease;
 }
 
 .standards-band-cta:hover {
-  background: #7c3aed;
+  background: #6d28d9;
   box-shadow: 0 0 20px rgba(139, 92, 246, 0.4);
 }
 
@@ -982,7 +1070,7 @@ a {
   align-items: center;
   gap: 0.3rem;
   margin-left: 0.15rem;
-  color: var(--brand-accent);
+  color: var(--accent-text);
   font-weight: 600;
 }
 
@@ -1029,7 +1117,7 @@ a {
   /* Navbar: logo pinned left, nav links right-aligned. Social and contact
      links live in the More menu, so nothing overflows sideways. */
   .site-nav {
-    padding: 0.6rem 0.75rem;
+    padding: 0 0.75rem;
     gap: 0.5rem;
   }
 
@@ -1096,28 +1184,146 @@ a {
   }
 }
 
-/* ── Site-header height token ──────────────────────────────────── */
-/* Used to offset the Nextra navbar so it sticks below ours when   */
-/* the banner is visible. Matches .site-nav padding + 36px logo.   */
+/* ── Bars that stay at the top ─────────────────────────────────── */
+/* --bars is how much of the screen they take: the site header, then the docs bar with the search box.
+   What sticks below them, and where a link to a heading lands, is worked out from it. */
 :root {
-    --site-header-height: 3.95rem; /* desktop: 2×0.85rem padding + 36px logo */
+    --site-header-height: 4.125rem;
+    --bars: calc(var(--site-header-height) + var(--nextra-navbar-height, 0px));
+}
+
+html:has(body.banner-hidden),
+html.banner-hidden-preload {
+    --bars: var(--nextra-navbar-height, 0px);
 }
 
 @media (max-width: 768px) {
     :root {
-        --site-header-height: 3.45rem; /* mobile: 2×0.6rem padding + 36px logo */
+        --site-header-height: 3.45rem;
     }
 }
 
-/* Nextra navbar: stick below our site-header when banner is visible */
-body:not(.banner-hidden) .nextra-navbar {
-    top: var(--site-header-height) !important;
+/* On a phone, two bars would take a sixth of the screen for as long as somebody reads. The header
+   scrolls away there and the bar with the search box and the menu stays. */
+@media (max-width: 767px), (max-height: 480px) {
+    html:has(body .docs-bar) {
+        --bars: var(--nextra-navbar-height, 0px);
+    }
+
+    body:has(.docs-bar) .site-header {
+        position: relative;
+    }
 }
 
-/* When banner is hidden, Nextra navbar returns to the very top */
-body.banner-hidden .nextra-navbar,
-html.banner-hidden-preload .nextra-navbar {
-    top: 0 !important;
+html:has(body .docs-bar) {
+    scroll-padding-top: calc(var(--bars) + 1rem);
+}
+
+/* A control in a bar that stays is already in view. With the padding, the browser scrolls the page for
+   every key typed in the search box. */
+html:has(:is(.site-header, .docs-bar) :focus) {
+    scroll-padding-top: 0;
+}
+
+.docs-bar {
+    position: sticky;
+    top: calc(var(--bars) - var(--nextra-navbar-height));
+    z-index: 30;
+    background: rgb(var(--nextra-bg) / 0.92);
+    border-bottom: 1px solid var(--border-color);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+}
+
+/* Zoomed to 400%, a laptop screen is about 256 px tall: nothing stays. */
+@media (max-height: 300px) {
+    html:has(body .docs-bar) {
+        --bars: 0px;
+    }
+
+    .docs-bar {
+        position: static;
+    }
+}
+
+.docs-bar-inner {
+    display: flex;
+    align-items: center;
+    gap: 0.6rem;
+    height: var(--nextra-navbar-height);
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 0 max(1.5rem, env(safe-area-inset-right)) 0 max(1.5rem, env(safe-area-inset-left));
+}
+
+.docs-bar-home {
+    display: none;
+    font-weight: 700;
+    white-space: nowrap;
+}
+
+html.banner-hidden-preload .docs-bar-home,
+body.banner-hidden .docs-bar-home {
+    display: block;
+}
+
+.docs-bar-search {
+    flex: 0 1 24rem;
+    min-width: 0;
+    margin-right: auto;
+}
+
+.docs-bar-search input {
+    width: 100%;
+    border: 1px solid var(--border-control);
+}
+
+.docs-bar-button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    flex-shrink: 0;
+    width: 2.4rem;
+    height: 2.4rem;
+    padding: 0;
+    border: 0;
+    border-radius: 8px;
+    color: var(--text-secondary);
+    background: none;
+    cursor: pointer;
+}
+
+.docs-bar-button:hover {
+    color: var(--text-primary);
+    background: var(--bg-tertiary);
+}
+
+.nextra-sidebar {
+    top: var(--bars);
+    height: calc(100dvh - var(--bars));
+}
+
+.nextra-toc > div {
+    top: var(--bars);
+    max-height: calc(100dvh - var(--bars));
+}
+
+@media (min-width: 768px) {
+    .docs-bar-menu {
+        display: none;
+    }
+}
+
+/* Nextra only moves the closed phone menu off the screen, which leaves its 45 links in the tab order.
+   While it is open, nothing behind it can take focus. */
+body:has(.docs-bar-menu[aria-expanded='false']) .nextra-mobile-nav {
+    display: none;
+}
+
+@media (max-width: 767px) {
+    body:has(.docs-bar-menu[aria-expanded='true']) .nextra-mobile-nav ~ * {
+        visibility: hidden;
+    }
 }
 
 /* Docs reading mode - hide the site banner when user opts out.
@@ -1160,11 +1366,10 @@ body.banner-hidden .site-header {
     width: 100%;
     padding: 0.65rem 1rem 0.65rem 2.5rem;
     border-radius: var(--radius-md);
-    border: 1px solid var(--border-color);
+    border: 1px solid var(--border-control);
     background: var(--bg-secondary);
     color: var(--text-primary);
     font-size: 0.9rem;
-    outline: none;
     transition: border-color 0.2s ease, box-shadow 0.2s ease;
     /* Remove browser default search cancel button */
     -webkit-appearance: none;
@@ -1175,65 +1380,331 @@ body.banner-hidden .site-header {
     color: var(--text-tertiary);
 }
 
-.cheatsheet-search-input:focus {
-    border-color: rgba(139, 92, 246, 0.5);
-    box-shadow: 0 0 0 3px rgba(139, 92, 246, 0.12);
-}
-
 .cheatsheet-search-empty {
     margin-top: 2rem;
     color: var(--text-secondary);
     font-size: 0.95rem;
 }
 
-/* ── Docs prose: internal vs external link distinction ─────────── */
-/* Links to internal pages (href="/...") are rendered in brand purple */
-/* so readers can distinguish them from external documentation links. */
-/* Scoped to <article> so sidebar and navbar links are unaffected.   */
-article a[href^="/"] {
+/* ── Docs prose ────────────────────────────────────────────────── */
+/* Links in the text get their colour and underline from Nextra, except those a component writes. */
+:is(.tools-index, .tool-link) a {
     color: var(--accent-text);
-    text-decoration-color: rgba(139, 92, 246, 0.35);
-    text-underline-offset: 2px;
+    text-decoration: underline;
 }
 
-article a[href^="/"]:hover {
+.nextra-search-results mark {
+    color: #ffffff;
+    background: var(--accent-fill);
+}
+
+.nextra-search-results [role='option'][data-focus] {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+}
+
+/* A `>` block. The look comes from the label it opens with (lib/note-kind.ts). */
+.note {
+    margin: 1.25rem 0 0;
+    padding: 0.65rem 1rem;
+    border-left: 3px solid var(--border-control);
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: var(--bg-secondary);
+}
+
+.note > p:not(:first-child) {
+    margin-top: 0.6rem;
+}
+
+.note--rule {
+    border-left: 4px solid var(--brand-accent);
+    background: rgba(139, 92, 246, 0.12);
+    color: var(--text-primary);
+}
+
+.note--rule > p:first-child > strong:first-child {
     color: var(--accent-text);
-    text-decoration-color: var(--brand-accent);
-    opacity: 0.85;
+}
+
+.note--warning {
+    border-left-color: #d29922;
+    background: rgba(210, 153, 34, 0.1);
+}
+
+.note--tip {
+    border-left-color: #3fb950;
+}
+
+.note--meta,
+.note--see-also {
+    padding: 0;
+    border: 0;
+    background: none;
+    font-size: 0.9rem;
+    color: var(--text-secondary);
+}
+
+/* The contents list below 1280 px, where Nextra's own is not shown. */
+.page-toc {
+    clear: both;
+    margin: 0.75rem 0 1.25rem;
+    border: 1px solid var(--border-color);
+    border-radius: var(--radius-sm);
+    background: var(--bg-secondary);
+    font-size: 0.9rem;
+}
+
+.page-toc summary {
+    padding: 0.6rem 0.9rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.page-toc ol {
+    margin: 0;
+    padding: 0 0.9rem 0.6rem 2.2rem;
+    list-style: decimal;
+}
+
+.page-toc a {
+    display: block;
+    padding: 0.25rem 0;
+}
+
+.page-toc a:hover {
+    text-decoration: underline;
+}
+
+/* "Copy page", which floats above the list. */
+@media (max-width: 1279px) {
+    article > .x\:float-end {
+        margin-bottom: 0.75rem;
+    }
+}
+
+@media (min-width: 1280px) {
+    .page-toc,
+    article > .page-tools {
+        display: none;
+    }
+}
+
+.page-tools {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+
+article > .page-tools {
+    margin-top: 2rem;
+}
+
+/* In the contents column they are plain links, like Edit this page above them. */
+.nextra-toc .page-tools {
+    flex-direction: column;
+    align-items: flex-start;
+}
+
+.nextra-toc .docs-change-btn {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--text-secondary);
+    font-size: 0.75rem;
+    font-weight: 500;
+}
+
+.nextra-toc .docs-change-btn:hover {
+    color: var(--accent-text);
 }
 
 /* ── Nextra mobile nav ─────────────────────────────────────────── */
-/* When our site-header is visible the Nextra navbar sits at         */
-/* top: site-header-height, so the mobile nav needs extra padding    */
-/* to start its content below both bars (not just nextra-navbar).   */
+/* The menu starts where the docs bar ends. components/docs-bar.tsx measures it as the menu opens. */
 body:not(.banner-hidden) .nextra-mobile-nav {
-    padding-top: calc(var(--site-header-height) + var(--nextra-navbar-height, 64px)) !important;
+    padding-top: var(--menu-top, var(--nextra-navbar-height)) !important;
 }
 
-/* Hide the Nextra mobile nav's built-in search - we always show     */
-/* search in the fixed navbar (our x:flex-1 patch), making the       */
-/* internal copy a duplicate that appears behind / below the bars.   */
-.nextra-mobile-nav > .x\:px-4 {
-    display: none !important;
+/* ── Site footer ───────────────────────────────────────────────── */
+.site-footer {
+    border-top: 1px solid var(--border-color);
+    background: var(--bg-secondary);
+    color: var(--text-secondary);
+    font-size: 0.875rem;
 }
 
-/* ── Docs footer ───────────────────────────────────────────────── */
-.docs-footer {
+.site-footer-inner {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
+    gap: 0.75rem 2rem;
+    max-width: 1440px;
+    margin: 0 auto;
+    padding: 1.5rem 2rem calc(1.5rem + env(safe-area-inset-bottom, 0px));
+}
+
+.site-footer p {
+    margin: 0;
+}
+
+.site-footer p a {
+    color: var(--accent-text);
+    text-decoration: underline;
+}
+
+.site-footer nav {
+    display: flex;
     flex-wrap: wrap;
-    gap: 0.75rem;
-    width: 100%;
+    gap: 0.25rem 1.25rem;
+}
+
+.site-footer nav a {
+    padding: 0.25rem 0;
+}
+
+.site-footer nav a:hover {
+    color: var(--text-primary);
+    text-decoration: underline;
 }
 
 @media (max-width: 768px) {
-    .docs-footer {
-        flex-direction: column;
-        align-items: center;
-        justify-content: center;
-        text-align: center;
+    .site-footer-inner {
+        padding-inline: 1rem;
     }
+}
+
+/* ── Search outside the docs ───────────────────────────────────── */
+/* A docs page has its own search box. */
+body:has(.docs-bar) .site-search-button {
+    display: none;
+}
+
+.site-search-button {
+    cursor: pointer;
+}
+
+.search-dialog {
+    width: min(40rem, calc(100vw - 1.5rem));
+    max-width: none;
+    max-height: min(40rem, calc(100dvh - 1.5rem));
+    margin: clamp(0.75rem, 8vh, 6rem) auto auto;
+    padding: 0;
+    overflow: hidden;
+    color: var(--text-primary);
+    background: var(--bg-secondary);
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-md);
+    box-shadow: var(--shadow-lg);
+}
+
+.search-dialog::backdrop {
+    background: rgba(1, 4, 9, 0.6);
+}
+
+.search-dialog-body {
+    display: flex;
+    flex-direction: column;
+    max-height: inherit;
+}
+
+.search-dialog-head {
+    display: flex;
+    gap: 0.5rem;
+    padding: 0.9rem 0.9rem 0;
+}
+
+.search-dialog-head input {
+    flex: 1;
+    min-width: 0;
+    min-height: 2.75rem;
+    padding: 0.5rem 0.8rem;
+    font: inherit;
+    color: var(--text-primary);
+    background: var(--bg-primary);
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-sm);
+}
+
+/* The dialog has its own Close button. */
+.search-dialog-head input::-webkit-search-cancel-button {
+    display: none;
+}
+
+.search-dialog-head input::placeholder {
+    color: var(--text-tertiary);
+}
+
+.search-dialog-head button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 2.75rem;
+    color: var(--text-secondary);
+    background: none;
+    border: 0;
+    border-radius: var(--radius-sm);
+    cursor: pointer;
+}
+
+.search-dialog-status {
+    min-height: 1.4rem;
+    margin: 0;
+    padding: 0.5rem 1rem 0.7rem;
+    font-size: 0.8rem;
+    color: var(--text-tertiary);
+}
+
+.search-dialog-results {
+    margin: 0;
+    padding: 0 0.6rem 0.8rem;
+    overflow-y: auto;
+    list-style: none;
+}
+
+.search-dialog-results p {
+    margin: 0.6rem 0.4rem 0.15rem;
+    font-size: 0.78rem;
+    font-weight: 600;
+    color: var(--text-tertiary);
+}
+
+.search-dialog-results a {
+    display: block;
+    padding: 0.45rem 0.6rem;
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+}
+
+.search-dialog-results a:hover,
+.search-dialog-results a:focus-visible {
+    background: var(--bg-tertiary);
+    outline-offset: -2px;
+}
+
+.search-dialog-results span {
+    display: block;
+    font-size: 0.83rem;
+    line-height: 1.5;
+    color: var(--text-secondary);
+}
+
+.search-dialog-results mark {
+    color: #ffffff;
+    background: var(--accent-fill);
+}
+
+/* ── Message on screen (lib/announce.ts) ───────────────────────── */
+.tool-toast {
+    position: fixed;
+    inset: auto 1rem 1rem;
+    z-index: 200;
+    max-width: 32rem;
+    margin-inline: auto;
+    padding: 0.8rem 1rem;
+    color: var(--text-primary);
+    background: var(--bg-tertiary);
+    border: 1px solid currentColor;
+    border-radius: 10px;
 }
 
 /* ── Landing pages (December 2026 redesign) ────────────────────── */
@@ -1320,7 +1791,7 @@ html:not(.light) .brand-icon--invert {
 }
 
 .hero-terminal-entry--past {
-  opacity: 0.55;
+  opacity: 0.8;
 }
 
 /* Sections under the hero */
@@ -1523,7 +1994,7 @@ html:not(.light) .brand-icon--invert {
 
 .catalog-badge--updated {
   background: rgba(139, 92, 246, 0.12);
-  color: var(--brand-accent);
+  color: var(--accent-text);
   border: 1px solid rgba(139, 92, 246, 0.4);
 }
 
@@ -1533,7 +2004,7 @@ html:not(.light) .brand-icon--invert {
   border: 1px solid rgba(210, 153, 34, 0.4);
 }
 
-.light .catalog-badge--new { color: #1a7f37; }
+.light .catalog-badge--new { color: #116329; }
 .light .catalog-badge--experimental { color: #7d4e00; }
 
 /* Catalog (cheatsheet and documents indexes) */
@@ -1565,15 +2036,19 @@ html:not(.light) .brand-icon--invert {
 }
 
 .catalog-chip[aria-pressed='true'] {
-  background: var(--brand-accent);
-  border-color: var(--brand-accent);
+  background: var(--accent-fill);
+  border-color: var(--accent-fill);
   color: #ffffff;
 }
 
 .catalog-chip-count {
   font-size: 0.72rem;
   font-weight: 700;
-  opacity: 0.7;
+  opacity: 0.85;
+}
+
+.catalog-chip[aria-pressed='true'] .catalog-chip-count {
+  opacity: 1;
 }
 
 .catalog-grid {
@@ -1786,13 +2261,13 @@ html:not(.light) .brand-icon--invert {
   color: #e6edf3;
   font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   font-size: 0.8rem;
-  overflow-x: auto;
-  white-space: nowrap;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .project-tile-install::before {
   content: '$ ';
-  color: var(--brand-accent);
+  color: var(--accent-text);
 }
 
 .project-tile-links {
@@ -1865,15 +2340,9 @@ html:not(.light) .brand-icon--invert {
   border-radius: 8px;
   background: var(--bg-primary);
   color: var(--text-primary);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--border-control);
   font-size: 0.88rem;
   font-weight: 400;
-}
-
-.tool-field input:focus,
-.tool-field select:focus {
-  outline: 2px solid rgba(139, 92, 246, 0.5);
-  outline-offset: 1px;
 }
 
 .tool-inline {
@@ -1918,7 +2387,7 @@ html:not(.light) .brand-icon--invert {
   border-radius: 999px;
   border: 1px solid rgba(139, 92, 246, 0.45);
   background: rgba(139, 92, 246, 0.12);
-  color: var(--brand-accent);
+  color: var(--accent-text);
   font-size: 0.78rem;
   font-weight: 600;
   cursor: pointer;
@@ -2105,7 +2574,7 @@ html:not(.light) .brand-icon--invert {
   border-radius: 8px;
   background: var(--bg-secondary);
   color: var(--text-primary);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--border-control);
 }
 
 .module-card {
@@ -2123,7 +2592,7 @@ html:not(.light) .brand-icon--invert {
 }
 
 .module-version {
-  color: var(--brand-accent);
+  color: var(--accent-text);
   font-weight: 700;
 }
 
@@ -2185,6 +2654,7 @@ html:not(.light) .brand-icon--invert {
     display: none;
   }
 
+  .site-search-button,
   .more-menu .social-link {
     width: 32px;
     height: 32px;
@@ -2307,6 +2777,20 @@ html:not(.light) .brand-icon--invert {
 /* The header has no room for four links on a phone, so About moves into the More menu. */
 .more-menu-item--narrow {
   display: none;
+}
+
+@media (max-width: 350px) {
+  .site-nav {
+    padding: 0 0.4rem;
+  }
+
+  .nav-scroll {
+    gap: 0.15rem;
+  }
+
+  .nav-link {
+    padding-inline: 0.45rem;
+  }
 }
 
 @media (max-width: 480px) {

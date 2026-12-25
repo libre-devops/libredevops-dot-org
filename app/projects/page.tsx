@@ -21,7 +21,7 @@ function isExternal(href: string) {
 
 export default function ProjectsPage() {
     return (
-        <main>
+        <main id="main-content">
             <section className="content-section">
                 <div className="content-container content-container--wide">
                     <h1 className="content-title">Projects</h1>

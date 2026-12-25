@@ -3,6 +3,7 @@
 import { ArrowUpRight } from 'lucide-react';
 
 import { CopyButton } from '@/components/tools/copy-button';
+import { ToolCheck } from '@/components/tools/tool-check';
 import { EmptyState, FilterChips, ResultCount, ToolActions, ToolSearch } from '@/components/tools/tool-controls';
 import { useToolState } from '@/components/tools/use-tool-state';
 import { matchesWords } from '@/lib/filter';
@@ -53,6 +54,7 @@ export function ModuleCatalog() {
 
     return (
         <div className="tool-shell module-catalog">
+            <ToolCheck />
             <div className="tool-body">
                 <ToolSearch label="Filter" value={filter} placeholder="For example: key vault, private endpoint, sentinel"
                     onChange={(v) => tool.set({ filter: v })} />
@@ -69,7 +71,7 @@ export function ModuleCatalog() {
                             <option value="published">Recently published</option>
                         </select>
                     </label>
-                    <label className="security-tables-check">
+                    <label className="tool-inline">
                         <input type="checkbox" checked={archived} onChange={(e) => tool.set({ archived: e.target.checked })} />
                         <span>Show archived</span>
                     </label>

@@ -3,6 +3,8 @@
 import { useState, useRef } from 'react'
 import { Check, Copy } from 'lucide-react'
 
+import { announce } from '@/lib/announce'
+
 const LANG_LABELS: Record<string, string> = {
     hcl:        'HCL',
     tf:         'Terraform',
@@ -44,8 +46,14 @@ export function CodeBlock({ children, 'data-language': lang, ...props }: PreProp
 
     const copy = async () => {
         const text = preRef.current?.textContent ?? ''
-        await navigator.clipboard.writeText(text)
+        try {
+            await navigator.clipboard.writeText(text)
+        } catch {
+            announce('Could not copy the code. Select it and copy it with the keyboard.', true)
+            return
+        }
         setCopied(true)
+        announce('Code copied.')
         setTimeout(() => setCopied(false), 2000)
     }
 
@@ -53,19 +61,19 @@ export function CodeBlock({ children, 'data-language': lang, ...props }: PreProp
 
     return (
         <div className="cb-wrapper">
-            <div className="cb-header">
+            <div className="cb-header" data-pagefind-ignore>
                 <div className="cb-dots" aria-hidden>
                     <span className="cb-dot cb-dot--red" />
                     <span className="cb-dot cb-dot--yellow" />
                     <span className="cb-dot cb-dot--green" />
                 </div>
                 {label && <span className="cb-lang">{label}</span>}
-                <button onClick={copy} className="cb-copy" aria-label="Copy code">
+                <button type="button" onClick={copy} className="cb-copy">
                     {copied
-                        ? <Check size={13} strokeWidth={2.5} />
-                        : <Copy size={13} strokeWidth={2} />
+                        ? <Check size={13} strokeWidth={2.5} aria-hidden="true" />
+                        : <Copy size={13} strokeWidth={2} aria-hidden="true" />
                     }
-                    <span>{copied ? 'Copied!' : 'Copy'}</span>
+                    <span>{copied ? 'Copied' : 'Copy'}</span>
                 </button>
             </div>
             <pre ref={preRef} {...props} className={`cb-pre${props.className ? ' ' + props.className : ''}`}>
