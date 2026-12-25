@@ -453,6 +453,7 @@ export const PROJECTS: Project[] = [
         language: 'C#',
         repo: 'https://github.com/libre-devops/my-soc-shift',
         links: [
+            { label: 'About the app', href: '/my-soc-shift' },
             { label: 'Microsoft Store', href: 'https://apps.microsoft.com/detail/9MWN4SMS4LLQ' },
             { label: 'Releases', href: 'https://github.com/libre-devops/my-soc-shift/releases' },
             { label: 'Privacy', href: 'https://github.com/libre-devops/my-soc-shift/blob/main/PRIVACY.md' },
@@ -480,6 +481,13 @@ export interface RecentUpdate {
 /** Shown on the homepage and the docs hub. Newest first; keep it to four. */
 export const RECENT_UPDATES: RecentUpdate[] = [
     {
+        title: 'My SOC Shift',
+        href: '/my-soc-shift',
+        summary: "A free Windows app that runs a SOC's daily checks as runbooks. A proof of concept.",
+        icon: 'windows',
+        badge: 'New',
+    },
+    {
         title: 'Terraform Policy Standards',
         href: '/docs/documents/terraform-policy-standards',
         summary: 'Write policies that catch what they say they catch, and tests that prove it.',
@@ -499,13 +507,6 @@ export const RECENT_UPDATES: RecentUpdate[] = [
         summary: 'Every azurerm module, its latest version and a module block to copy.',
         icon: 'terraform',
         badge: 'New',
-    },
-    {
-        title: 'Azure Naming Convention',
-        href: '/docs/documents/azure-naming-convention',
-        summary: 'A name generator that builds and checks names for 360+ resource types.',
-        icon: 'azure',
-        badge: 'Updated',
     },
 ];
 
