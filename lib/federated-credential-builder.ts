@@ -141,10 +141,18 @@ export function readLogin(text: string): Login {
     return Object.fromEntries(Object.entries(login).filter(([, v]) => v)) as Login;
 }
 
-const platformOf = (issuer = '') =>
-    /^https:\/\/token\.actions\.|\/_services\/token$/.test(issuer) ? 'github'
-        : /^https:\/\/(vstoken\.dev\.azure\.com|app\.vstoken\.visualstudio\.com|login\.microsoftonline\.com)(\/|$)/.test(issuer) ? 'azure-devops'
-            : issuer === GITLAB_ISSUER ? 'gitlab' : 'other';
+/** The old issuer of Azure DevOps service connections. */
+const OLD_DEVOPS_HOST = 'app.vstoken.visualstudio.com';
+const DEVOPS_HOSTS = ['vstoken.dev.azure.com', OLD_DEVOPS_HOST, 'login.microsoftonline.com'];
+
+const hostOf = (issuer = '') => { try { return new URL(issuer).hostname; } catch { return ''; } };
+
+function platformOf(issuer = '') {
+    const host = hostOf(issuer);
+    if (host === hostOf(GITHUB_ISSUER) || /^token\.actions\.[^/]+\.ghe\.com$/.test(host) || issuer.endsWith('/_services/token')) return 'github';
+    if (DEVOPS_HOSTS.includes(host)) return 'azure-devops';
+    return issuer === GITLAB_ISSUER ? 'gitlab' : 'other';
+}
 
 /** Clears the example. */
 export const EMPTY: Partial<Settings> = { owner: '', ownerId: '', repo: '', repoId: '', value: '', project: '', ref: '', issuer: '', subject: '' };
@@ -203,7 +211,7 @@ export function explain(login: Login, current: string): Finding[] {
     if (audience && audience !== AUDIENCE && code !== '700212') {
         out.push({ kind: 'warn', title: `The run asked for the audience ${audience}`, text: [`The usual value is ${AUDIENCE}. The credential below has the audience the run sent, because the two must be the same.`] });
     }
-    if (login.issuer?.startsWith('https://app.vstoken.visualstudio.com')) {
+    if (hostOf(login.issuer) === OLD_DEVOPS_HOST) {
         out.push({ kind: 'warn', title: 'The service connection has an old issuer', text: ['Edit and save the service connection, then copy the issuer and subject it shows.'] });
     }
     if (subject && current.trim()) {
@@ -238,7 +246,8 @@ export function build(settings: Settings): { credential: Credential; missing: st
         if (field !== 'issuer' && !errors[field] && s[field].endsWith('/')) errors[field] = 'Remove the slash at the end. The token does not have it.';
     };
 
-    let [issuer, subject, name] = [s.issuer, s.subject, ''];
+    let { issuer, subject } = s;
+    let name: string;
     if (s.platform === 'github') {
         const ids = s.format === 'ids';
         url('githubIssuer');

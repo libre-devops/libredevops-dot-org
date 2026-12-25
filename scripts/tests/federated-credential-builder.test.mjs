@@ -123,7 +123,10 @@ test('an error is explained, and an unknown one says so', () => {
     assert.equal(explain({ code: '50058' }, '')[0].kind, 'warn');
     assert.ok(explain({ code: '70025' }, '').some((f) => f.title.includes('does not give the subject')));
     assert.ok(!explain({ code: '700223' }, '').some((f) => f.title.includes('does not give the subject')));
-    assert.ok(explain({ subject: 'x', audience: 'https://gitlab.com' }, '').some((f) => f.title.includes('https://gitlab.com')));
+    assert.ok(explain({ subject: 'x', audience: 'https://gitlab.com' }, '').some((f) => f.title === 'The run asked for the audience https://gitlab.com'));
+    const old = (issuer) => explain({ subject: 'x', issuer }, '').some((f) => f.title === 'The service connection has an old issuer');
+    assert.ok(old('https://app.vstoken.visualstudio.com/00000000-0000-0000-0000-000000000000'));
+    assert.ok(!old('https://app.vstoken.visualstudio.com.example.net/'));
 });
 
 test('values that cannot work are refused', () => {
