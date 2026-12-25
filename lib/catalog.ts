@@ -437,11 +437,12 @@ export const PROJECTS: Project[] = [
     },
     {
         title: 'My SOC Shift',
-        description: "A Windows app in C# on .NET 10 that runs a SOC analyst's daily checks as runbooks, in one window: PIM, Defender XDR incidents and hunts, Entra users, Conditional Access and Jira. It signs in as you, and reads unless you choose to change something. An experiment and a proof of concept, finished and released: download it from Releases and give it a try. A Microsoft Store listing is on its way.",
+        description: "A Windows app in C# on .NET 10 that runs a SOC analyst's daily checks as runbooks, in one window: PIM, Defender XDR incidents and hunts, Entra users, Conditional Access and Jira. It signs in as you, and reads unless you choose to change something. An experiment and a proof of concept, finished and released: install it free from the Microsoft Store, or download it from Releases, and give it a try.",
         icon: 'windows',
         language: 'C#',
         repo: 'https://github.com/libre-devops/my-soc-shift',
         links: [
+            { label: 'Microsoft Store', href: 'https://apps.microsoft.com/detail/9MWN4SMS4LLQ' },
             { label: 'Releases', href: 'https://github.com/libre-devops/my-soc-shift/releases' },
             { label: 'Privacy', href: 'https://github.com/libre-devops/my-soc-shift/blob/main/PRIVACY.md' },
         ],
