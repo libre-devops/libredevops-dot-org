@@ -64,23 +64,37 @@ jobs:
       - name: Unit tests
         run: npm test
 
+      # The diagrams are drawn again only when their source changes: Graphviz takes most of two minutes
+      # to install, which was half of every build.
+      - name: Restore architecture diagrams
+        id: diagrams
+        uses: actions/cache@v6
+        with:
+          path: public/assets/diagrams
+          key: diagrams-${{ hashFiles('architecture/**', 'Justfile') }}
+
       - name: Setup uv
+        if: steps.diagrams.outputs.cache-hit != 'true'
         uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
       - name: Setup just
+        if: steps.diagrams.outputs.cache-hit != 'true'
         uses: extractions/setup-just@v4
 
       - name: Set up Homebrew
+        if: steps.diagrams.outputs.cache-hit != 'true'
         uses: Homebrew/actions/setup-homebrew@main
 
       - name: Install Graphviz
+        if: steps.diagrams.outputs.cache-hit != 'true'
         run: brew install graphviz
 
       - name: Generate architecture diagrams
         # Regenerates SVGs into public/assets/diagrams/ from the diagram-as-code
         # sources so the deployed site always matches architecture/*.py.
+        if: steps.diagrams.outputs.cache-hit != 'true'
         run: just diagrams
 
       - name: Build site
