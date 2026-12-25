@@ -1373,10 +1373,10 @@ terraform providers lock \
 The pipeline already runs `tflint` and a Trivy config scan (see Pipelines). Treat those findings, and any organisational policy, as merge-blocking:
 
 - **Misconfiguration scanning** - Trivy / Checkov for insecure defaults (public network access, unencrypted storage, permissive NSGs). Fail the build on HIGH/CRITICAL.
-- **Policy-as-code** - Conftest/OPA against the plan JSON for org rules (required tags, allowed regions, naming), backed by **Azure Policy** at the platform so drift created outside Terraform is caught too.
+- **Policy-as-code** - Conftest/OPA against the plan JSON for org rules (required tags, allowed regions, naming), or [Terraform policy](/docs/documents/terraform-policy-standards) in an HCP Terraform policy set, backed by **Azure Policy** at the platform so drift created outside Terraform is caught too.
 - **Least-privilege apply identity** - the CI workload identity authenticates with OIDC (no stored secret) and holds only the roles its stack needs, scoped to its resource group or subscription, never tenant-wide Owner.
 
-> **Rule:** Security scanning and policy checks run *before* plan and fail closed. A HIGH/CRITICAL misconfiguration or a policy violation blocks the merge - it is never a warning to be merged past.
+> **Rule:** Scan the code before the plan, and judge the plan before the apply. Both fail closed: a HIGH/CRITICAL misconfiguration or a broken policy blocks the merge. A new policy may start as a warning while people fix what it finds, with a date by which it blocks.
 
 ---
 
@@ -1463,7 +1463,7 @@ The gates above can be assembled from raw GitHub/Azure DevOps branch policies pl
 Whichever you pick, the native model is the same:
 
 - **Speculative plans on every PR**, posted back to the PR as a status check and comment, with no custom pipeline glue.
-- **Policy-as-code gates** (Sentinel or OPA) evaluated against the plan before apply, as a first-class run stage.
+- **Policy-as-code gates** ([Terraform policy](/docs/documents/terraform-policy-standards), Sentinel or OPA) evaluated against the plan before apply, as a first-class run stage.
 - **Apply gated on merge** to the tracked branch, with the run reusing the reviewed plan and adding its own approval step, remote state, run locking, and a full audit log.
 - **Drift detection** and scheduled health checks out of the box.
 
@@ -2609,5 +2609,6 @@ git push origin v1.2.0
 - [Mattias Fjellström - Terraform Stacks deep dive on Azure](https://mattias.engineer/blog/2025/terraform-stacks-deep-dive-azure/) - GA `.tfcomponent.hcl` / `.tfdeploy.hcl` walkthrough with Azure OIDC
 - [HashiCorp - Terraform Stacks design patterns](https://developer.hashicorp.com/terraform/language/stacks/design) - multi-component orchestration and composition
 - [HashiCorp - Terraform Stacks explained](https://www.hashicorp.com/en/blog/terraform-stacks-explained) - use cases and architecture overview
+- [Terraform Policy Standards](/docs/documents/terraform-policy-standards) - writing and testing policies for HCP Terraform
 - [Terraform Cheatsheet](/docs/cheatsheets/terraform) - quick-reference commands and patterns
 - [Azure Naming Convention](/docs/documents/azure-naming-convention) - resource naming standards used in Terraform modules

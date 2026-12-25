@@ -13,6 +13,7 @@ const APPLIES_TO: Record<string, string> = {
     powershell: 'PowerShell scripts, modules and manifests',
     python: 'Python files and pyproject.toml',
     terraform: '.tf, .tfvars and test files',
+    'terraform-policy': 'Terraform policies and their tests',
 };
 
 /** Size of the standard, read from its source at build time. Tokens are estimated at four characters each. */

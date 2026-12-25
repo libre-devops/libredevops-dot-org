@@ -25,6 +25,7 @@ const APPLY_TO = {
     powershell: '**/*.ps1,**/*.psm1,**/*.psd1',
     python: '**/*.py,**/pyproject.toml',
     terraform: '**/*.tf,**/*.tfvars,**/*.tftest.hcl',
+    'terraform-policy': '**/*.policy.hcl,**/*.policytest.hcl',
 };
 
 async function walk(dir) {

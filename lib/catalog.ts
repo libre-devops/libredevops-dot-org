@@ -306,6 +306,15 @@ export const DOCUMENTS: CatalogItem[] = [
         category: 'Standards',
     },
     {
+        title: 'Terraform Policy Standards',
+        href: '/docs/documents/terraform-policy-standards',
+        description: 'Writing, testing and rolling out Terraform policy with tfpolicy: conditions that fail on null, azapi and Microsoft Graph bodies, tests that prove every rule, CI/CD and policy sets.',
+        tags: ['Terraform', 'tfpolicy', 'Testing'],
+        icon: 'terraform',
+        category: 'Standards',
+        badge: 'New',
+    },
+    {
         title: 'Terraform Standards',
         href: '/docs/documents/terraform-standards',
         description: 'File structure, provider pinning, variables and outputs, dynamic and check blocks, state, terraform test, pipelines and registry publishing, grounded in the HashiCorp style guide.',
@@ -459,6 +468,13 @@ export interface RecentUpdate {
 /** Shown on the homepage and the docs hub. Newest first; keep it to four. */
 export const RECENT_UPDATES: RecentUpdate[] = [
     {
+        title: 'Terraform Policy Standards',
+        href: '/docs/documents/terraform-policy-standards',
+        summary: 'Write policies that catch what they say they catch, and tests that prove it.',
+        icon: 'terraform',
+        badge: 'New',
+    },
+    {
         title: 'ISOC Cost Estimator',
         href: '/docs/documents/isoc-cost-estimator',
         summary: 'Paste your Usage data and compare Sentinel today with ISOC, at your region\'s prices.',
@@ -478,13 +494,6 @@ export const RECENT_UPDATES: RecentUpdate[] = [
         summary: 'A name generator that builds and checks names for 360+ resource types.',
         icon: 'azure',
         badge: 'Updated',
-    },
-    {
-        title: 'Standards for AI assistants',
-        href: '/docs/documents',
-        summary: 'Every standard as a Copilot instructions file or AGENTS.md to download.',
-        icon: 'ai',
-        badge: 'New',
     },
 ];
 

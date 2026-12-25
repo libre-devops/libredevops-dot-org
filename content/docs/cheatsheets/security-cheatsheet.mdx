@@ -1700,7 +1700,7 @@ import future.keywords.in
 deny[msg] {
     some change in input.resource_changes
     change.type == "azurerm_storage_account"
-    not change.change.after.enable_https_traffic_only
+    not change.change.after.https_traffic_only_enabled
     msg := sprintf("Storage account '%s' must enforce HTTPS-only traffic", [change.address])
 }
 
@@ -1897,7 +1897,7 @@ conftest test --policy policy/ k8s/*.yaml
 
 > 🔬 Run the same policy twice: once in CI (Conftest / `kyverno test`) for fast feedback on a pull request, and again as a Gatekeeper or Kyverno admission webhook so nothing that bypasses CI can reach the cluster. CI catches it early; admission control makes it mandatory.
 
-> **See also:** [Terraform](/docs/cheatsheets/terraform) for the IaC these Rego policies scan, [Containers](/docs/cheatsheets/containers-cheatsheet) for the Kubernetes manifests Kyverno governs, and [CI/CD Standards](/docs/documents/cicd-standards) for wiring policy gates into the pipeline.
+> **See also:** [Terraform](/docs/cheatsheets/terraform) for the IaC these Rego policies scan, [Containers](/docs/cheatsheets/containers-cheatsheet) for the Kubernetes manifests Kyverno governs, [Terraform Policy Standards](/docs/documents/terraform-policy-standards) for HashiCorp's own policy language, and [CI/CD Standards](/docs/documents/cicd-standards) for wiring policy gates into the pipeline.
 
 ---
 
