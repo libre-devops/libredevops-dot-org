@@ -16,3 +16,4 @@ export const SecurityTablesTable = dynamic(() => import('../security-tables').th
 export const RuleScheduleCheck = dynamic(() => import('./rule-schedule-check').then((m) => m.RuleScheduleCheck));
 export const IndicatorPivot = dynamic(() => import('./indicator-pivot').then((m) => m.IndicatorPivot));
 export const ModuleCallCheck = dynamic(() => import('./module-call-check').then((m) => m.ModuleCallCheck));
+export const RoleFinder = dynamic(() => import('./role-finder').then((m) => m.RoleFinder));
