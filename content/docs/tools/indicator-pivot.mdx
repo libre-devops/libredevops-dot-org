@@ -1,0 +1,36 @@
+---
+title: Indicator pivot
+description: Paste IP addresses, domains, URLs, hashes, email addresses and CVE ids, defanged or not, and get one Defender XDR advanced hunting query for them.
+---
+
+import { ToolShell } from '@/components/tools/tool-shell'
+import { IndicatorPivot } from '@/components/tools/lazy'
+
+# Indicator pivot
+
+<ToolShell slug="indicator-pivot"><IndicatorPivot /></ToolShell>
+
+## Reading the result
+
+Paste the query into advanced hunting in the Defender portal and run it. You get one row for each indicator, table and column that matched, with the number of records and the first and last time inside the range.
+
+- **No row means not found in the tables you have.** A table your tenant lacks is skipped, and so is a missing column. If your tenant has none of the tables, the query fails. An indicator that matched nothing has no row at all.
+- **A domain** also finds its subdomains. **A URL** is found whatever the scheme, and inside a longer URL. Network events often hold only the host name, so paste the host on its own as well if you want it searched.
+- **An email address** is also looked for as a user principal name.
+- **SHA-256 columns are usually empty** in the device tables. If you have the SHA-1 of the same file, paste both.
+- **A CVE** has no dates, whatever range you pick. `DeviceTvmSoftwareVulnerabilities` holds what is on your devices now. If Defender does not know the CVE, that looks the same as no device having it.
+
+## Limits
+
+- Advanced hunting keeps 30 days of Defender data, or 90 days for supported tables with an ISOC licence.
+- A query stops after 10 minutes, and every query uses the tenant's CPU quota. If it times out, pick a shorter range or paste fewer kinds of indicator.
+- One query takes up to 1,000 indicators.
+- An IP address is not looked for inside URLs. If the paste has `http://203.0.113.7/`, only the address columns are searched.
+- A Safe Links address is searched as it is. Paste the original URL.
+- A file name with an ending that is also a top level domain, such as `invoice.zip`, is read as a domain.
+- It does not search IP ranges, file names, device names, command lines, redirect chains or `AdditionalFields`.
+- It does not search Sentinel tables.
+
+The query was checked with Microsoft's KQL parser against the published schema on 25 December 2026. It has not been run in a tenant yet.
+
+`ldo xdr pivot` does the same job for addresses, hashes and users from a terminal, searches more tables, and tells you which ones your tenant lacks: see [Pivoting on an indicator](https://github.com/libre-devops/ldo-cli/blob/v0.21.1/docs/defender.md#pivoting-on-an-indicator).

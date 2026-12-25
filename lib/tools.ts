@@ -106,6 +106,22 @@ export const TOOLS: Tool[] = [
             { name: 'azuread_application_federated_identity_credential', url: 'https://registry.terraform.io/providers/hashicorp/azuread/latest/docs/resources/application_federated_identity_credential' },
         ],
     },
+    {
+        slug: 'indicator-pivot',
+        title: 'Indicator pivot',
+        purpose: 'Paste indicators from an email or a report, defanged or not, and get one advanced hunting query that says where each was seen.',
+        group: 'Defender XDR',
+        keywords: ['IOC', 'indicators of compromise', 'defang', 'refang', 'IOC to KQL', 'threat hunting'],
+        takes: 'entries',
+        badge: 'New',
+        sources: [
+            { name: 'Advanced hunting schema tables', url: 'https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-schema-tables' },
+            { name: 'Advanced hunting quotas', url: 'https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-overview#quotas-and-usage-parameters' },
+            { name: 'KQL string operators', url: 'https://learn.microsoft.com/en-us/kusto/query/datatypes-string-operators' },
+            { name: 'KQL union operator', url: 'https://learn.microsoft.com/en-us/kusto/query/union-operator' },
+        ],
+        checked: '2026-12-25',
+    },
 ];
 
 export const toolHref = (t: Tool) => t.href ?? `/docs/tools/${t.slug}/`;
