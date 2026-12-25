@@ -333,7 +333,7 @@ export const DOCUMENTS: CatalogItem[] = [
     {
         title: 'Defender XDR & Sentinel Tables',
         href: '/docs/documents/defender-xdr-sentinel-tables',
-        description: 'All 302 Defender XDR and Sentinel security tables plus 70 common custom connector tables: what each holds, where the data comes from, the licence behind it, Sentinel cost, what ISOC changes and default retention.',
+        description: 'All 315 Defender XDR and Sentinel security tables plus 70 common custom connector tables: what each holds, where the data comes from, the licence behind it, Sentinel cost, what ISOC changes and default retention.',
         tags: ['Sentinel', 'KQL', 'Licensing'],
         icon: 'defender',
         category: 'Reference',

@@ -4,23 +4,22 @@
 // in sessionStorage for a short while.
 
 const KEY = 'ldo:last-search';
-const MAX_AGE_MS = 2 * 60 * 1000;
+const MAX_AGE_MS = 30 * 1000;
 
 export function rememberSearch(query: string): void {
     const q = query.trim();
-    if (q.length < 2) return;
     try {
-        sessionStorage.setItem(KEY, JSON.stringify({ q, t: Date.now() }));
+        // Emptying the search box forgets the last search too.
+        if (q.length < 2) sessionStorage.removeItem(KEY);
+        else sessionStorage.setItem(KEY, JSON.stringify({ q, t: Date.now() }));
     } catch {
         // Storage can be unavailable (private mode, blocked); prefill is a nicety.
     }
 }
 
-/** The query from `?q=`, or a docs search made in the last two minutes. Consumed once. */
+/** A docs search made in the last 30 seconds. Consumed once. */
 export function takeIncomingSearch(): string | null {
     try {
-        const fromUrl = new URLSearchParams(window.location.search).get('q');
-        if (fromUrl && fromUrl.trim()) return fromUrl.trim();
         const raw = sessionStorage.getItem(KEY);
         if (!raw) return null;
         sessionStorage.removeItem(KEY);

@@ -35,6 +35,10 @@ diagrams:
 prices:
     npm run prices
 
+# Compare the Defender XDR and Sentinel tables reference with the public table lists. Changes nothing.
+tables:
+    npm run tables
+
 # Type check
 typecheck:
     npx tsc --noEmit

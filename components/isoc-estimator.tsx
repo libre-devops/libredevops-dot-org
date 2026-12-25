@@ -1,77 +1,69 @@
 'use client';
 
 import Link from 'next/link';
-import { useMemo, useState, useSyncExternalStore } from 'react';
-import { Check, Copy } from 'lucide-react';
+import { useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
 
-import type { SecurityTable } from '@/components/security-tables';
 import { securityTables } from '@/components/security-tables-data';
+import { CopyButton } from '@/components/tools/copy-button';
+import { ToolArea, ToolCode, ToolInput, ToolNote, ToolSelect } from '@/components/tools/tool-fields';
+import { ToolTable, type ToolColumn } from '@/components/tools/tool-table';
 import {
-    DAYS_PER_MONTH,
-    E5_GRANT_GB_PER_USER,
-    EXAMPLE_USAGE,
-    P2_GRANT_GB_PER_MACHINE,
-    estimate,
-    parseUsage,
-    type AmbiguousNumber,
-    type CommitmentTier,
-    type EstimateSettings,
-    type PlanChoice,
-    type RowResult,
+    E5_GRANT_GB_PER_USER, EXAMPLE_MACHINES, EXAMPLE_USAGE, EXAMPLE_USERS, P2_GRANT_GB_PER_MACHINE,
+    estimate, parseUsage, readNumber, type PlanChoice, type RowResult,
 } from '@/lib/isoc-estimate';
-import {
-    BANDS,
-    DEFAULT_REGION,
-    PRICING_CHECKED,
-    REGIONS,
-    commitmentTiers,
-    pricesFor,
-} from '@/lib/sentinel-pricing';
+import { ambiguousText, count, gb, isocText, money, price, range, spoken, summaryText, todayText, verdictOf } from '@/lib/isoc-text';
+import type { SecurityTable } from '@/lib/security-tables';
+import { BANDS, DEFAULT_REGION, PRICING_CHECKED, REGIONS, commitmentTiers, pricesFor } from '@/lib/sentinel-pricing';
 import { PROMO_DATES, promoDate, promoStage, type PromoStage } from '@/lib/sentinel-promo';
 
-const USAGE_QUERY = `// Average GB per day for each table over the last 30 days
+import styles from './isoc-estimator.module.css';
+
+const USAGE_QUERY = `// Average GB per day in each analytics table, over the last 30 whole days
 Usage
-| where TimeGenerated > ago(30d)
+| where TimeGenerated > ago(32d)
+| where StartTime >= startofday(ago(30d)) and StartTime < startofday(now())
+| where Plan !in~ ("Basic", "Auxiliary")
 | summarize GBPerDay = round(sum(Quantity) / 1000 / 30, 3) by DataType, IsBillable
 | order by GBPerDay desc`;
 
+const TABLES_PAGE = '/docs/documents/defender-xdr-sentinel-tables/';
 const BY_NAME = new Map<string, SecurityTable>(securityTables.map((t) => [t.table.toLowerCase(), t]));
 
-// ---------------------------------------------------------------- settings
+// ---------------------------------------------------------------- the form
 
-/** What the form holds: the estimate's settings, with the region and the prices as edited. */
-interface Settings extends Omit<EstimateSettings, 'tiers'> {
+/** What the form holds. Every number is the text in its field, so an empty or wrong one is seen as that. */
+interface Form {
     region: string;
+    users: string;
+    machines: string;
+    plan: PlanChoice;
+    discount: string;
+    isocDiscount: string;
+    payg: string;
+    isoc: string;
+    retention: string;
+    tiers: Record<number, string>;
     /** The promotional tier's tick box, or null while it is as the promotion's dates leave it. */
     promo: boolean | null;
-    /** Unit prices, starting at Microsoft's for the region; editable for another currency or an agreement. */
-    tierPrices: Record<number, number>;
+    keepDefenderStreaming: boolean;
+    assumeFreeStaysFree: boolean;
 }
 
-/** Microsoft's list prices for a region, as the form's price fields. */
-function listPrices(region: string) {
+/** A price as its field shows it: 4.30, 1037.33, 177.375. */
+const priceText = (n: number) => (String(n).split('.')[1] ?? '').length > 2 ? String(n) : n.toFixed(2);
+
+/** A region's list prices, as the form's price fields. */
+function listPrices(region: string): Pick<Form, 'payg' | 'isoc' | 'retention' | 'tiers'> {
     const prices = pricesFor(region);
     return {
-        paygPrice: prices.payg,
-        tierPrices: Object.fromEntries(commitmentTiers(prices).map((t) => [t.gbPerDay, t.perDay])) as Record<number, number>,
-        isocPrice: prices.isoc,
-        isocRetentionPrice: prices.isocRetention,
+        payg: priceText(prices.payg),
+        isoc: priceText(prices.isoc),
+        retention: prices.isocRetention === undefined ? '' : priceText(prices.isocRetention),
+        tiers: Object.fromEntries(commitmentTiers(prices).map((t) => [t.gbPerDay, priceText(t.perDay)])),
     };
 }
 
-function pricesEdited(s: Settings): boolean {
-    const list = listPrices(s.region);
-    return s.paygPrice !== list.paygPrice ||
-        s.isocPrice !== list.isocPrice ||
-        s.isocRetentionPrice !== list.isocRetentionPrice ||
-        Object.entries(list.tierPrices).some(([gb, price]) => s.tierPrices[Number(gb)] !== price);
-}
-
-/** Commitment tiers on offer in the region, at the prices in the form, with the promotional tier if it counts. */
-const tiersFor = (s: Settings, promo: boolean): CommitmentTier[] =>
-    commitmentTiers(pricesFor(s.region))
-        .filter((t) => promo || !t.promo)
-        .map((t) => ({ ...t, perDay: s.tierPrices[t.gbPerDay] ?? t.perDay }));
+const EXAMPLE = { users: String(EXAMPLE_USERS), machines: String(EXAMPLE_MACHINES) };
 
 // ---------------------------------------------------------------- promotional tier
 
@@ -85,350 +77,273 @@ const noopSubscribe = () => () => {};
 const promoStageNow = (): PromoStage | null => promoStage(new Date());
 const promoStageUnknown = (): PromoStage | null => null;
 
-// ---------------------------------------------------------------- paste warning
+// ---------------------------------------------------------------- component
 
-/** What to say under the paste box about numbers read as thousands that could be decimals. */
-function ambiguousNote(numbers: AmbiguousNumber[]): string {
-    const named = numbers.slice(0, 10).map((n) => `${n.table} (${n.text})`);
-    if (numbers.length > named.length) named.push(`${numbers.length - named.length} more`);
-    const list = named.length > 1 ? `${named.slice(0, -1).join(', ')} and ${named[named.length - 1]}` : named[0];
-    const { text } = numbers[0];
-    return `Check the comma in ${list}: it could be a thousands separator or a decimal point, and nothing else in the paste says which. `
-        + `It was read as a thousands separator, so ${text} is ${text.replace(',', '')} GB a day, not ${text.replace(',', '.')}. `
-        + 'If it is a decimal point, change it to a dot.';
-}
+const COLUMNS: ToolColumn<RowResult>[] = [
+    {
+        key: 'table', header: 'Table', width: '27%',
+        cell: (r) => r.today.startsWith('Unknown')
+            ? <code>{r.table}</code>
+            : <Link href={`${TABLES_PAGE}#table-${r.table}`} prefetch={false}><code>{r.table}</code></Link>,
+    },
+    { key: 'gb', header: 'GB a day', width: '11%', cell: (r) => r.gb.toLocaleString('en-GB', { maximumFractionDigits: 2 }) },
+    { key: 'today', header: 'Today', width: '18%', cell: todayText },
+    { key: 'todayCost', header: 'Today, $ a day', width: '12%', cell: (r) => money(r.todayCost) },
+    { key: 'isoc', header: 'Under ISOC', width: '19%', cell: isocText },
+    { key: 'isocCost', header: 'ISOC, $ a day', width: '13%', cell: (r) => range(r.isocLow, r.isocHigh) },
+];
 
-/** How a row's ISOC treatment reads in the table, with what is billed where that is only part of it. */
-function isocLabel(r: RowResult): string {
-    if (r.streamed) return `${r.isoc}, streamed`;
-    const part = r.isocLowGb > 0.0005 && r.isocLowGb + 0.0005 < r.gb && Math.abs(r.isocHighGb - r.isocLowGb) < 0.0005;
-    return part ? `${r.isoc} (${r.isocLowGb.toFixed(2)} GB billed)` : r.isoc;
-}
-
-// ---------------------------------------------------------------- formatting
-
-const money = (n: number) =>
-    n.toLocaleString('en-US', { style: 'currency', currency: 'USD', maximumFractionDigits: n >= 1000 ? 0 : 2 });
-const gbFmt = (n: number) => `${n.toLocaleString('en-GB', { maximumFractionDigits: n >= 100 ? 0 : 1 })} GB`;
-const range = (lo: number, hi: number, f = money) => (Math.abs(hi - lo) < 0.005 ? f(lo) : `${f(lo)} - ${f(hi)}`);
-/** A price with no currency sign, to the cent at most: 1,037.33. */
-const dollars = (n: number) => n.toLocaleString('en-US', { maximumFractionDigits: 2 });
-
-function CopyQuery() {
-    const [copied, setCopied] = useState(false);
+function Check({ id, checked, onChange, label, children }: { id: string; checked: boolean; onChange: (on: boolean) => void; label: string; children: ReactNode }) {
     return (
-        <div className="module-snippet">
-            <pre><code>{USAGE_QUERY}</code></pre>
-            <button
-                type="button"
-                className="module-snippet-copy"
-                aria-label={copied ? 'Copied' : 'Copy the Usage query'}
-                onClick={async () => {
-                    try {
-                        await navigator.clipboard.writeText(USAGE_QUERY);
-                        setCopied(true);
-                        setTimeout(() => setCopied(false), 1500);
-                    } catch { /* clipboard unavailable */ }
-                }}
-            >
-                {copied ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-            </button>
+        <div className={styles.check}>
+            <input id={id} type="checkbox" checked={checked} aria-describedby={`${id}-hint`} onChange={(e) => onChange(e.target.checked)} />
+            <label htmlFor={id}>{label}</label>
+            <p id={`${id}-hint`} className="tool-hint">{children}</p>
         </div>
     );
 }
 
-function NumberField({ label, value, onChange, min = 0, max, step = 1, hint }: {
-    label: string; value: number; onChange: (n: number) => void; min?: number; max?: number; step?: number | 'any'; hint?: string;
-}) {
-    return (
-        <label className="tool-field">
-            <span>{label}</span>
-            <input
-                type="number"
-                inputMode="decimal"
-                min={min}
-                max={max}
-                step={step}
-                value={Number.isFinite(value) ? value : ''}
-                onChange={(e) => onChange(e.target.value === '' ? 0 : Number(e.target.value))}
-            />
-            {hint && <small className="tool-hint">{hint}</small>}
-        </label>
-    );
-}
-
-// ---------------------------------------------------------------- component
-
 export function IsocEstimator() {
-    const [text, setText] = useState('');
-    const [s, setS] = useState<Settings>({
-        region: DEFAULT_REGION,
-        users: 3000,
-        machines: 250,
-        plan: 'auto',
-        promo: null,
-        discount: 0,
-        isocDiscount: 0,
-        ...listPrices(DEFAULT_REGION),
-        keepDefenderStreaming: false,
-        assumeFreeAndServersGrant: true,
+    const [text, setText] = useState(EXAMPLE_USAGE);
+    const [f, setF] = useState<Form>({
+        region: DEFAULT_REGION, ...EXAMPLE, plan: 'auto', discount: '0', isocDiscount: '0', ...listPrices(DEFAULT_REGION),
+        promo: null, keepDefenderStreaming: false, assumeFreeStaysFree: true,
     });
-    const set = <K extends keyof Settings>(k: K, v: Settings[K]) => setS((p) => ({ ...p, [k]: v }));
-    const setTierPrice = (gb: number, price: number) => setS((p) => ({ ...p, tierPrices: { ...p.tierPrices, [gb]: price } }));
-    // Choosing a region takes its list prices, replacing any that were edited.
-    const setRegion = (region: string) => setS((p) => ({ ...p, region, ...listPrices(region) }));
-    const resetPrices = () => setS((p) => ({ ...p, ...listPrices(p.region) }));
-    const region = pricesFor(s.region);
-    const list = listPrices(s.region);
-    const edited = pricesEdited(s);
-    const msHint = (microsoft: string, current: number, base: number) =>
-        current === base ? `Microsoft: ${microsoft}` : `Edited - Microsoft: ${microsoft}`;
+    const set = <K extends keyof Form>(key: K) => (value: Form[K]) => setF((p) => ({ ...p, [key]: value }));
+    const setTier = (size: number) => (value: string) => setF((p) => ({ ...p, tiers: { ...p.tiers, [size]: value } }));
+
+    // The example's users and machines leave with its rows, so they are never priced with yours.
+    const example = text === EXAMPLE_USAGE;
+    const enter = (next: string) => {
+        if (example) {
+            setF((p) => ({ ...p, users: p.users === EXAMPLE.users ? '' : p.users, machines: p.machines === EXAMPLE.machines ? '' : p.machines }));
+        }
+        setText(next);
+    };
+    const loadExample = () => {
+        setText(EXAMPLE_USAGE);
+        setF((p) => ({ ...p, ...EXAMPLE }));
+    };
+
+    const region = pricesFor(f.region);
+    const list = listPrices(f.region);
+    const edited = f.payg !== list.payg || f.isoc !== list.isoc || (f.keepDefenderStreaming && f.retention !== list.retention)
+        || Object.keys(list.tiers).some((size) => f.tiers[Number(size)] !== list.tiers[Number(size)]);
 
     // While sign-up is open the promotional tier counts unless unticked; once it has closed, only
     // if ticked; and once the price is no longer held, it is not on offer at all.
     const stage = useSyncExternalStore(noopSubscribe, promoStageNow, promoStageUnknown);
     const promoOffered = stage === 'open' || stage === 'closed';
-    const promoOn = promoOffered && (s.promo ?? stage === 'open');
+    const promoOn = promoOffered && (f.promo ?? stage === 'open');
+
+    const read = {
+        users: readNumber(f.users, 'Enter the number of users, or 0.'),
+        machines: readNumber(f.machines, 'Enter the number of machines, or 0.'),
+        discount: readNumber(f.discount, 'Enter a discount from 0 to 100.', { max: 100 }),
+        isocDiscount: readNumber(f.isocDiscount, 'Enter a discount from 0 to 100.', { max: 100 }),
+        payg: readNumber(f.payg, 'Enter a price above 0.', { above: 0 }),
+        isoc: readNumber(f.isoc, 'Enter a price above 0.', { above: 0 }),
+        retention: f.keepDefenderStreaming
+            ? readNumber(f.retention, 'Enter a price above 0, or stop streaming the Defender tables below.', { above: 0 })
+            : { value: 0, error: undefined },
+    };
+    const tiers = commitmentTiers(region).filter((t) => promoOn || !t.promo)
+        .map((t) => ({ ...t, field: readNumber(f.tiers[t.gbPerDay], 'Enter a price above 0.', { above: 0 }) }));
+    const toFix = [
+        read.users.error && 'users', read.machines.error && 'machines', read.discount.error && 'discount on Sentinel',
+        read.isocDiscount.error && 'discount on ISOC', read.payg.error && 'Sentinel pay-as-you-go price',
+        read.isoc.error && 'ISOC pay-as-you-go price', read.retention.error && 'extended retention price',
+        tiers.some((t) => t.field.error) && 'commitment tier prices',
+    ].filter(Boolean);
 
     const parsed = useMemo(() => parseUsage(text, BY_NAME), [text]);
-    const est = useMemo(
-        () => (parsed.rows.length ? estimate(parsed.rows, { ...s, tiers: tiersFor(s, promoOn) }) : null),
-        [parsed, s, promoOn],
-    );
+    const est = parsed.rows.length && !toFix.length ? estimate(parsed.rows, {
+        users: read.users.value, machines: read.machines.value, plan: f.plan,
+        tiers: tiers.map((t) => ({ gbPerDay: t.gbPerDay, perDay: t.field.value, promo: t.promo })),
+        paygPrice: read.payg.value, discount: read.discount.value,
+        isocPrice: read.isoc.value, isocRetentionPrice: read.retention.value, isocDiscount: read.isocDiscount.value,
+        keepDefenderStreaming: f.keepDefenderStreaming, assumeFreeStaysFree: f.assumeFreeStaysFree,
+    }) : null;
+    const verdict = est && verdictOf(est);
 
-    // ISOC minus today, per month. A range when some tables' ISOC treatment is not assumed.
-    const diffLow = est ? (est.isocLow - est.todayPerDay) * DAYS_PER_MONTH : 0;
-    const diffHigh = est ? (est.isocHigh - est.todayPerDay) * DAYS_PER_MONTH : 0;
-    const outcome = diffHigh < 0 ? 'isoc' : diffLow > 0 ? 'sentinel' : 'depends';
-    const verdict = {
-        isoc: { title: 'ISOC is cheaper', detail: `${range(-diffHigh, -diffLow)} a month less`, tone: 'isoc-est-card--good' },
-        sentinel: { title: 'Staying on Sentinel is cheaper', detail: `ISOC would cost ${range(diffLow, diffHigh)} a month more`, tone: 'isoc-est-card--bad' },
-        depends: {
-            title: 'Depends on the undocumented tables',
-            detail: `From ${money(-diffLow)} a month less to ${money(diffHigh)} more under ISOC`,
-            tone: '',
-        },
-    }[outcome];
-    const expected = est ? est.results.some((r) => r.isoc === 'Expected free' || r.isoc === 'Expected Servers P2 grant') : false;
-    const isocOff = s.isocDiscount > 0 ? `, less ${s.isocDiscount}%` : '';
+    const less = (percent: number) => (percent > 0 ? `, less ${percent}%` : '');
+    const isocOff = less(read.isocDiscount.value);
+    const listHint = (now: string, was: string) =>
+        was === '' ? 'No list price for this region yet' : now === was ? 'List price' : `Edited. List price: ${price(Number(was))}`;
+    const volume = parsed.rows.reduce((a, r) => a + r.billableGb + r.freeGb, 0);
+    const pasteError = text.trim() && !parsed.rows.length
+        ? 'No rows read. Each line needs a table name and its GB a day, as the query returns them.' : undefined;
+    const held = !text.trim() ? 'Paste your usage to see the estimate.'
+        : pasteError ? 'No rows could be read from the paste, so there is no estimate.'
+        : toFix.length ? `No estimate yet. Check: ${toFix.join(', ')}.` : '';
+
+    const summary = () => est ? summaryText(est, {
+        example, region: region.name, users: read.users.value, machines: read.machines.value,
+        discount: read.discount.value, isocDiscount: read.isocDiscount.value, paygPrice: read.payg.value,
+        isocPrice: read.isoc.value, isocRetentionPrice: read.retention.value, edited, pricesChecked: PRICING_CHECKED,
+        planChosen: f.plan !== 'auto', keepDefenderStreaming: f.keepDefenderStreaming, assumeFreeStaysFree: f.assumeFreeStaysFree,
+        page: `${window.location.origin}${window.location.pathname}`,
+    }) : '';
 
     return (
-        <div className="isoc-est">
-            <section className="isoc-est-step">
-                <h3>1. Measure what you ingest</h3>
-                <p>Run this in the Sentinel workspace (Logs, or advanced hunting in the Defender portal) and copy the results.</p>
-                <CopyQuery />
-            </section>
+        <div className="tool-shell">
+            <div className="tool-body">
+                {/* One sentence for a screen reader, in place of the whole result on every change. */}
+                <p className="tool-sr-only" role="status">{est ? spoken(est, example) : held}</p>
 
-            <section className="isoc-est-step">
-                <h3>2. Paste the results</h3>
-                <textarea
-                    className="isoc-est-paste"
-                    rows={8}
-                    spellCheck={false}
-                    placeholder={'DataType\tIsBillable\tGBPerDay\nSecurityEvent\ttrue\t46.5\n...'}
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    aria-label="Usage query results"
-                />
-                <div className="isoc-est-paste-bar">
-                    <button type="button" className="security-tables-reset" onClick={() => setText(EXAMPLE_USAGE)}>Load example data</button>
-                    {text && <button type="button" className="security-tables-reset" onClick={() => setText('')}>Clear</button>}
-                    <span className="tool-hint" aria-live="polite">
-                        {parsed.rows.length
-                            ? `Read ${parsed.rows.length} tables, ${gbFmt(est?.totalGb ?? 0)} per day${parsed.skipped ? `; skipped ${parsed.skipped} line${parsed.skipped === 1 ? '' : 's'} that had no table name and number` : ''}.`
-                            : 'Tab-separated, CSV (commas or semicolons) or plain columns all work, with a dot or a comma as the decimal point. Nothing you paste leaves your browser.'}
-                    </span>
-                </div>
-                {parsed.ambiguous.length > 0 && (
-                    <p className="isoc-est-warning" role="status">{ambiguousNote(parsed.ambiguous)}</p>
-                )}
-            </section>
-
-            <section className="isoc-est-step">
-                <h3>3. Your region, licences and pricing</h3>
-                <div className="tool-grid tool-grid--wide">
-                    <label className="tool-field">
-                        <span>Azure region of the workspace</span>
-                        <select value={s.region} onChange={(e) => setRegion(e.target.value)}>
-                            {BANDS.filter((b) => REGIONS.some((r) => r.band === b.band)).map((b) => (
-                                <optgroup key={b.band} label={b.label}>
-                                    {REGIONS.filter((r) => r.band === b.band).map((r) => (
-                                        <option key={r.region} value={r.region}>{r.name}</option>
-                                    ))}
-                                </optgroup>
-                            ))}
-                        </select>
-                        <small className="tool-hint">List prices: ISOC ${region.isoc.toFixed(2)}/GB, Sentinel ${region.payg.toFixed(2)}/GB</small>
-                    </label>
-                    <NumberField label="Microsoft 365 E5/E7 users" value={s.users} onChange={(n) => set('users', n)}
-                        hint={`${gbFmt(s.users * E5_GRANT_GB_PER_USER)}/day grant in Sentinel; none under ISOC`} />
-                    <NumberField label="Servers P2 machines" value={s.machines} onChange={(n) => set('machines', n)}
-                        hint={`Defender for Servers Plan 2: ${gbFmt(s.machines * P2_GRANT_GB_PER_MACHINE)}/day grant`} />
-                    <label className="tool-field">
-                        <span>Sentinel plan today</span>
-                        <select value={s.plan} onChange={(e) => set('plan', e.target.value as PlanChoice)}>
-                            <option value="auto">Cheapest for this volume</option>
-                            <option value="payg">Pay-as-you-go (${s.paygPrice.toFixed(2)}/GB)</option>
-                            {tiersFor(s, promoOn).map((t) => (
-                                <option key={t.gbPerDay} value={`tier-${t.gbPerDay}`}>
-                                    {t.gbPerDay.toLocaleString('en-GB')} GB/day tier (${dollars(t.perDay)}/day){t.promo ? ' promo' : ''}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <NumberField label="Discount on Sentinel (%)" value={s.discount} max={100} onChange={(n) => set('discount', n)}
-                        hint="EA or negotiated, on top of the prices below; it does not carry over to ISOC" />
-                    <NumberField label="Discount on ISOC (%)" value={s.isocDiscount} max={100} onChange={(n) => set('isocDiscount', n)}
-                        hint="Only one agreed with Microsoft for ISOC; leave at 0 if none is" />
-                </div>
-
-                <div className="isoc-est-prices">
-                    <div className="isoc-est-prices-head">
-                        <h4>Unit prices</h4>
-                        <span className="tool-hint">
-                            Microsoft&apos;s list prices for {region.name}, in US dollars ({PRICING_CHECKED}). Change them for your currency or agreement.
-                        </span>
-                        {edited && (
-                            <button type="button" className="security-tables-reset" onClick={resetPrices}>Reset to Microsoft prices</button>
-                        )}
+                <section className={styles.step} aria-labelledby="isoc-usage">
+                    <h2 id="isoc-usage">1. Your usage</h2>
+                    <p>Run this in the Sentinel workspace (Logs, or advanced hunting in the Defender portal) and copy the results.</p>
+                    <ToolCode title="Usage query" code={USAGE_QUERY} what="the Usage query" />
+                    <ToolArea
+                        label="Query results"
+                        value={text}
+                        onChange={enter}
+                        onPaste={(e) => {
+                            // A paste replaces the example, wherever the cursor is in it.
+                            if (!example) return;
+                            e.preventDefault();
+                            enter(e.clipboardData.getData('text/plain'));
+                        }}
+                        placeholder={'DataType\tIsBillable\tGBPerDay\nSecurityEvent\ttrue\t46.5'}
+                        error={pasteError}
+                        hint={parsed.rows.length
+                            ? `Read ${count(parsed.rows.length, 'table')}, ${gb(volume)} a day${parsed.skipped ? `. Skipped ${count(parsed.skipped, 'line')} with no table name and number` : ''}.`
+                            : 'Copied from the portal, as CSV or in plain columns. Nothing you paste leaves your browser.'}
+                    />
+                    {example && (
+                        <ToolNote kind="info" title="Example data">
+                            <p>A made-up tenant with {count(EXAMPLE_USERS, 'user')} and {count(EXAMPLE_MACHINES, 'machine')}. Paste your own results over it, then enter your users and machines.</p>
+                        </ToolNote>
+                    )}
+                    {parsed.ambiguous.length > 0 && (
+                        <ToolNote kind="warn" title="Check the comma"><p>{ambiguousText(parsed.ambiguous)}</p></ToolNote>
+                    )}
+                    <div className="tool-actions">
+                        <button type="button" className="tool-button" disabled={!text} onClick={() => enter('')}>Clear</button>
+                        <button type="button" className="tool-button" disabled={example} onClick={loadExample}>Load example</button>
                     </div>
-                    <div className="tool-grid tool-grid--wide">
-                        <NumberField label="Sentinel pay-as-you-go ($/GB)" value={s.paygPrice} step={0.01} onChange={(n) => set('paygPrice', n)}
-                            hint={msHint(`$${list.paygPrice.toFixed(2)}`, s.paygPrice, list.paygPrice)} />
-                        <NumberField label="ISOC pay-as-you-go ($/GB)" value={s.isocPrice} step={0.01} onChange={(n) => set('isocPrice', n)}
-                            hint={msHint(`$${list.isocPrice.toFixed(2)}`, s.isocPrice, list.isocPrice)} />
-                        <NumberField label="ISOC Defender extended retention ($/GB)" value={s.isocRetentionPrice} step={0.01}
-                            onChange={(n) => set('isocRetentionPrice', n)}
-                            hint={msHint(`$${list.isocRetentionPrice.toFixed(2)}`, s.isocRetentionPrice, list.isocRetentionPrice)} />
+                </section>
+
+                <section className={styles.step} aria-labelledby="isoc-inputs">
+                    <h2 id="isoc-inputs">2. Region, licences and prices</h2>
+                    <div className="tool-grid">
+                        <div className="tool-field">
+                            <label htmlFor="isoc-region">Azure region of the workspace</label>
+                            {/* Choosing a region takes its list prices, replacing any that were edited. */}
+                            <select id="isoc-region" value={f.region} onChange={(e) => setF((p) => ({ ...p, region: e.target.value, ...listPrices(e.target.value) }))}>
+                                {BANDS.filter((b) => REGIONS.some((r) => r.band === b.band)).map((b) => (
+                                    <optgroup key={b.band} label={b.label}>
+                                        {REGIONS.filter((r) => r.band === b.band).map((r) => <option key={r.region} value={r.region}>{r.name}</option>)}
+                                    </optgroup>
+                                ))}
+                            </select>
+                        </div>
+                        <ToolSelect label="Sentinel plan today" value={f.plan} onChange={(v) => set('plan')(v as PlanChoice)} options={[
+                            { value: 'auto', label: 'Cheapest for this volume' },
+                            { value: 'payg', label: 'Pay-as-you-go' },
+                            ...tiers.map((t) => ({
+                                value: `tier-${t.gbPerDay}`,
+                                label: `${t.gbPerDay.toLocaleString('en-GB')} GB/day tier${t.promo ? ', promotional' : ''}`,
+                            })),
+                        ]} />
+                        <ToolInput label="Users with the Sentinel data grant" inputMode="numeric" value={f.users} onChange={set('users')} error={read.users.error}
+                            hint={`Microsoft 365 E5, E7, A5, F5 or G5: ${gb(read.users.value * E5_GRANT_GB_PER_USER)} a day today, none under ISOC`} />
+                        <ToolInput label="Defender for Servers Plan 2 machines" inputMode="numeric" value={f.machines} onChange={set('machines')} error={read.machines.error}
+                            hint={`${gb(read.machines.value * P2_GRANT_GB_PER_MACHINE)} a day granted, today and under ISOC`} />
+                        <ToolInput label="Discount on Sentinel (%)" inputMode="decimal" value={f.discount} onChange={set('discount')} error={read.discount.error}
+                            hint="It does not carry over to ISOC, or come off the promotional tier" />
+                        <ToolInput label="Discount on ISOC (%)" inputMode="decimal" value={f.isocDiscount} onChange={set('isocDiscount')} error={read.isocDiscount.error}
+                            hint="Only one agreed for ISOC" />
                     </div>
-                    <details className="isoc-est-tiers">
-                        <summary>Commitment tier prices ($ per day)</summary>
+                    <div className={styles.head}>
+                        <div>
+                            <h3>Unit prices</h3>
+                            <p className="tool-hint">List prices for {region.name} in US dollars, read on {PRICING_CHECKED}. Change them for your currency or agreement.</p>
+                        </div>
+                        <button type="button" className="tool-button" disabled={!edited} onClick={() => setF((p) => ({ ...p, ...listPrices(p.region) }))}>Reset prices</button>
+                    </div>
+                    <div className="tool-grid">
+                        <ToolInput label="Sentinel pay-as-you-go ($/GB)" inputMode="decimal" value={f.payg} onChange={set('payg')} error={read.payg.error} hint={listHint(f.payg, list.payg)} />
+                        <ToolInput label="ISOC pay-as-you-go ($/GB)" inputMode="decimal" value={f.isoc} onChange={set('isoc')} error={read.isoc.error} hint={listHint(f.isoc, list.isoc)} />
+                        <ToolInput label="ISOC Defender extended retention ($/GB)" inputMode="decimal" value={f.retention} onChange={set('retention')} error={read.retention.error}
+                            hint={listHint(f.retention, list.retention)} />
+                    </div>
+                    <details className={styles.tiers}>
+                        <summary>Commitment tier prices ($ a day)</summary>
                         <div className="tool-grid">
-                            {commitmentTiers(region).filter((t) => promoOffered || !t.promo).map((t) => {
-                                const price = s.tierPrices[t.gbPerDay] ?? t.perDay;
-                                return (
-                                    <NumberField
-                                        key={t.gbPerDay}
-                                        label={`${t.gbPerDay.toLocaleString('en-GB')} GB/day${t.promo ? ' (promo)' : ''}`}
-                                        value={price}
-                                        step="any"
-                                        onChange={(n) => setTierPrice(t.gbPerDay, n)}
-                                        hint={`$${(price / t.gbPerDay).toFixed(2)}/GB${price === t.perDay ? '' : ` - Microsoft: $${dollars(t.perDay)}`}`}
-                                    />
-                                );
-                            })}
+                            {tiers.map((t) => (
+                                <ToolInput key={t.gbPerDay} label={`${t.gbPerDay.toLocaleString('en-GB')} GB/day${t.promo ? ', promotional' : ''}`} inputMode="decimal"
+                                    value={f.tiers[t.gbPerDay]} onChange={setTier(t.gbPerDay)} error={t.field.error}
+                                    hint={`${listHint(f.tiers[t.gbPerDay], list.tiers[t.gbPerDay])}${t.field.error ? '' : `, ${money(t.field.value / t.gbPerDay)}/GB`}`} />
+                            ))}
                         </div>
                     </details>
-                </div>
-                <div className="isoc-est-checks">
                     {promoOffered && (
-                        <label className="tool-inline">
-                            <input type="checkbox" checked={promoOn} onChange={(e) => set('promo', e.target.checked)} />
+                        <Check id="isoc-promo" checked={promoOn} onChange={set('promo')} label="Include the 50 GB/day promotional tier">
                             {stage === 'open'
-                                ? `Include the 50 GB/day promotional tier (sign up by ${PROMO_SIGN_UP_BY}; the price is held to ${PROMO_PRICE_HELD_TO})`
-                                : `Include the 50 GB/day promotional tier: sign-up closed on ${PROMO_SIGN_UP_BY}, so tick this only if you are already on the tier (the price is held to ${PROMO_PRICE_HELD_TO})`}
-                        </label>
+                                ? `Sign up by ${PROMO_SIGN_UP_BY}. The price is held to ${PROMO_PRICE_HELD_TO}.`
+                                : `Sign-up closed on ${PROMO_SIGN_UP_BY}: tick this only if you are on the tier. The price is held to ${PROMO_PRICE_HELD_TO}.`}
+                        </Check>
                     )}
-                    <label className="tool-inline">
-                        <input type="checkbox" checked={s.assumeFreeAndServersGrant} onChange={(e) => set('assumeFreeAndServersGrant', e.target.checked)} />
-                        Under ISOC, assume the tables that are free today but not yet documented as included (SecurityAlert, SecurityIncident and the rest) stay free, and the Defender for Servers P2 grant still applies (Microsoft has indicated both, but its ISOC documentation does not yet say so)
-                    </label>
-                    <label className="tool-inline">
-                        <input type="checkbox" checked={s.keepDefenderStreaming} onChange={(e) => set('keepDefenderStreaming', e.target.checked)} />
-                        Under ISOC, keep streaming the Defender tables to the workspace to retain them for longer than Defender includes, at the Defender extended retention price
-                    </label>
-                </div>
-            </section>
-
-            {est && (
-                <section className="isoc-est-result" aria-live="polite">
-                    <div className="isoc-est-cards">
-                        <div className="isoc-est-card">
-                            <span className="isoc-est-card-label">Sentinel today</span>
-                            <strong>{money(est.todayPerDay * DAYS_PER_MONTH)}<small>/month</small></strong>
-                            <span>{money(est.todayPerDay)} a day, {est.plan.label}{s.discount > 0 ? `, less ${s.discount}%` : ''}</span>
-                            <span>{gbFmt(est.totalBilledToday)}/day billable after grants</span>
-                        </div>
-                        <div className="isoc-est-card">
-                            <span className="isoc-est-card-label">Under ISOC</span>
-                            <strong>{range(est.isocLow * DAYS_PER_MONTH, est.isocHigh * DAYS_PER_MONTH)}<small>/month</small></strong>
-                            <span>
-                                {range(est.isocLow, est.isocHigh)} a day at ${s.isocPrice.toFixed(2)}/GB
-                                {est.isocStreamedGb > 0 ? `, Defender data at $${s.isocRetentionPrice.toFixed(2)}/GB` : ''}{isocOff}
-                            </span>
-                            <span>
-                                {range(est.isocLowGb, est.isocHighGb, gbFmt)}/day billed
-                                {est.isocStreamedGb > 0 ? `, ${gbFmt(est.isocStreamedGb)} of it Defender data` : ''}
-                            </span>
-                        </div>
-                        <div className={`isoc-est-card ${verdict.tone}`}>
-                            <span className="isoc-est-card-label">Difference</span>
-                            <strong className="isoc-est-verdict">{verdict.title}</strong>
-                            <span>{verdict.detail}</span>
-                        </div>
-                    </div>
-
-                    <ul className="isoc-est-notes">
-                        <li>
-                            E5/E7 grant (Sentinel only): {gbFmt(est.e5.pool)}/day for {gbFmt(est.e5.eligible)}/day of eligible data
-                            {est.e5.eligible > est.e5.pool ? ` - ${gbFmt(est.e5.eligible - est.e5.pool)}/day overflows and is billed` : ' - fully covered'}.
-                            {' '}Servers P2 grant: {gbFmt(est.p2.pool)}/day for {gbFmt(est.p2.eligible)}/day
-                            {est.p2.eligible > est.p2.pool ? ` - ${gbFmt(est.p2.eligible - est.p2.pool)}/day overflows` : ' - fully covered'}.
-                        </li>
-                        {s.plan !== 'auto' && est.cheapest.perDay < est.plan.perDay - 0.005 && (
-                            <li>The {est.cheapest.label} would cost {money((est.plan.perDay - est.cheapest.perDay) * (1 - s.discount / 100) * DAYS_PER_MONTH)} a month less than your current plan for this volume.</li>
-                        )}
-                        {expected && s.assumeFreeAndServersGrant && (
-                            <li>The ISOC figure assumes that tables free today but not yet documented as included (such as <code>SecurityAlert</code> and <code>SecurityIncident</code>) stay free and that the Servers P2 grant still covers its tables (such as <code>SecurityEvent</code>). Microsoft has indicated both, but its ISOC documentation does not yet say so: untick the box above to see the range without them.</li>
-                        )}
-                        {est.isocHigh > est.isocLow && (
-                            <li>The ISOC range comes from what Microsoft&apos;s ISOC documentation does not yet say: whether tables free today that it does not name as included (such as <code>SecurityAlert</code> and <code>SecurityIncident</code>) stay free, and whether the Servers P2 grant still applies. The low end assumes both; the high end bills all of that data at ${s.isocPrice.toFixed(2)}/GB{isocOff}.</li>
-                        )}
-                        {est.isocStreamedGb > 0 && (
-                            <li>Defender tables kept streaming to the workspace are billed at ISOC&apos;s Defender extended retention price, ${s.isocRetentionPrice.toFixed(2)}/GB{isocOff}. Untick the box above to hunt in Defender with the retention it includes, which costs nothing.</li>
-                        )}
-                        {est.unknown > 0 && (
-                            <li>{est.unknown} table{est.unknown === 1 ? ' is' : 's are'} not in the <Link href="/docs/documents/defender-xdr-sentinel-tables">tables reference</Link> (custom <code>_CL</code> tables, for example) and {est.unknown === 1 ? 'is' : 'are'} treated as billable both ways.</li>
-                        )}
-                    </ul>
-
-                    <div className="name-gen-all-table isoc-est-table">
-                        <table>
-                            <thead>
-                                <tr>
-                                    <th>Table</th>
-                                    <th className="num">GB/day</th>
-                                    <th>Today</th>
-                                    <th className="num">Today $/day</th>
-                                    <th>Under ISOC</th>
-                                    <th className="num">ISOC $/day</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                {est.results.map((r) => (
-                                    <tr key={r.table}>
-                                        <td>
-                                            {r.today.startsWith('Unknown')
-                                                ? <code>{r.table}</code>
-                                                : <Link href={`/docs/documents/defender-xdr-sentinel-tables/#table-${r.table}`}><code>{r.table}</code></Link>}
-                                        </td>
-                                        <td className="num">{r.gb.toFixed(r.gb >= 100 ? 0 : 2)}</td>
-                                        <td>{r.today}{r.today !== 'Free' && r.todayBilledGb + 0.0005 < r.gb && r.todayBilledGb > 0.0005 ? ` (${r.todayBilledGb.toFixed(2)} GB billed)` : ''}</td>
-                                        <td className="num">{money(r.todayCost)}</td>
-                                        <td>{isocLabel(r)}</td>
-                                        <td className="num">{range(r.isocLow, r.isocHigh)}</td>
-                                    </tr>
-                                ))}
-                            </tbody>
-                        </table>
-                    </div>
-                    <p className="tool-hint isoc-est-footnote">
-                        {edited ? 'Prices: your edited unit prices.' : `Prices: Microsoft's list prices for ${region.name}, in US dollars, checked ${PRICING_CHECKED}.`} Today&apos;s per-table cost spreads the plan&apos;s cost
-                        over the billed GB, so it shows each table&apos;s share rather than a price Microsoft would quote.
-                    </p>
+                    <Check id="isoc-free" checked={f.assumeFreeStaysFree} onChange={set('assumeFreeStaysFree')} label="Free tables stay free under ISOC">
+                        An assumption: no public page says it for <code>SecurityAlert</code>, <code>SecurityIncident</code> and other data that is free today. Untick it to see the range.
+                    </Check>
+                    <Check id="isoc-stream" checked={f.keepDefenderStreaming} onChange={set('keepDefenderStreaming')} label="Keep streaming Defender tables">
+                        For retention past what Defender includes, at the ISOC Defender extended retention price.
+                    </Check>
                 </section>
-            )}
+
+                <section className={styles.step} aria-labelledby="isoc-estimate">
+                    <div className={styles.head}>
+                        <h2 id="isoc-estimate">3. Estimate{example && est ? ' for the example' : ''}</h2>
+                        <CopyButton text={summary} label="Copy summary" name="Copy summary" what="the estimate and its assumptions" disabled={!est} />
+                    </div>
+                    {!est || !verdict ? <p>{held}</p> : (
+                        <>
+                            <div className={styles.cards}>
+                                <div className={styles.card}>
+                                    <h3>Sentinel today</h3>
+                                    <strong>{money(est.perMonth.today)} a month</strong>
+                                    <span>{money(est.todayPerDay)} a day on {f.plan === 'auto' ? 'the cheapest plan, ' : ''}{est.plan.label}{est.plan.promo ? '' : less(read.discount.value)}</span>
+                                    <span>{gb(est.totalBilledToday)} a day billed after grants</span>
+                                </div>
+                                <div className={styles.card}>
+                                    <h3>Under ISOC</h3>
+                                    <strong>{range(est.perMonth.isocLow, est.perMonth.isocHigh)} a month</strong>
+                                    <span>{range(est.isocLow, est.isocHigh)} a day at {price(read.isoc.value)}/GB{est.isocStreamedGb > 0 ? `, Defender data at ${price(read.retention.value)}/GB` : ''}{isocOff}</span>
+                                    <span>{range(est.isocLowGb, est.isocHighGb, gb)} a day billed{est.isocStreamedGb > 0 ? `, ${gb(est.isocStreamedGb)} of it Defender data` : ''}</span>
+                                </div>
+                                <div className={`${styles.card} ${styles[verdict.outcome] ?? ''}`}>
+                                    <h3>Difference</h3>
+                                    <strong className={styles.title}>{verdict.title}</strong>
+                                    <span>{verdict.detail}</span>
+                                </div>
+                            </div>
+
+                            <ul className={styles.notes}>
+                                <li>User grant, Sentinel only: {gb(est.e5.pool)} a day for {gb(est.e5.eligible)} of eligible data{est.e5.eligible > est.e5.pool ? `, so ${gb(est.e5.eligible - est.e5.pool)} is billed` : ', all covered'}.</li>
+                                <li>Servers P2 grant, both: {gb(est.p2.pool)} a day for {gb(est.p2.eligible)} of eligible data{est.p2.eligible > est.p2.pool ? `, so ${gb(est.p2.eligible - est.p2.pool)} is billed` : ', all covered'}.</li>
+                                {f.plan !== 'auto' && est.cheapest.perDay < est.plan.perDay - 0.005 && (
+                                    <li>The {est.cheapest.label} costs {money((est.plan.perDay - est.cheapest.perDay) * 365 / 12)} a month less than your plan at this volume.</li>
+                                )}
+                                {est.isocHigh > est.isocLow && (
+                                    <li>The low end of the ISOC range keeps the tables that are free today free. The high end bills them.</li>
+                                )}
+                                {est.unknown > 0 && (
+                                    <li>{count(est.unknown, 'table')} not in the <Link href={TABLES_PAGE} prefetch={false}>tables reference</Link>, billed on both sides.</li>
+                                )}
+                            </ul>
+
+                            <h3>Cost per table</h3>
+                            <ToolTable caption="Cost per table today and under ISOC" columns={COLUMNS} rows={est.results} rowId={(r) => `usage-${r.table}`} />
+                            <p className="tool-hint">
+                                Today&apos;s cost per table is its share of the plan&apos;s cost, by GB billed. It is not a price from an invoice. Ingestion only: <a href="#what-it-leaves-out">what it leaves out</a>.
+                            </p>
+                        </>
+                    )}
+                </section>
+            </div>
         </div>
     );
 }

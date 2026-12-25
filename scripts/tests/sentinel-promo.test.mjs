@@ -11,7 +11,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const { PROMO_DATES, promoDate, promoStage } = await import(join(ROOT, 'lib', 'sentinel-promo.ts'));
 
-test('the promotion is as Microsoft gives it', () => {
+test('the dates of the promotion', () => {
     assert.deepEqual(PROMO_DATES, { signUpBy: '2026-12-31', priceHeldTo: '2027-03-31' });
     assert.equal(promoDate(PROMO_DATES.signUpBy), '31 December 2026');
     assert.equal(promoDate(PROMO_DATES.priceHeldTo), '31 March 2027');
@@ -33,7 +33,7 @@ test('from 1 April 2027 the tier is gone', () => {
     assert.equal(promoStage(new Date(2028, 0, 1)), 'ended');
 });
 
-test('other dates move the stages with them, should Microsoft extend the promotion', () => {
+test('other dates move the stages with them, should the promotion be extended', () => {
     const extended = { signUpBy: '2027-06-30', priceHeldTo: '2027-09-30' };
     assert.equal(promoStage(new Date(2027, 3, 1), extended), 'open');
     assert.equal(promoStage(new Date(2027, 6, 1), extended), 'closed');

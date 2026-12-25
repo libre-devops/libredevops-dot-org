@@ -115,8 +115,10 @@ lib/
     sentinel-prices.json    # Sentinel and ISOC list prices per region (committed;
                             # refreshed by hand with `npm run prices`)
   search-memory.ts          # sessionStorage memo of the last docs search
+  security-tables.ts        # Filters, links and reference pages of the tables reference
   isoc-estimate.ts          # The cost estimator's arithmetic: reading Usage results and
                             # costing them under Sentinel and under ISOC (tested)
+  isoc-text.ts              # How the estimator writes its numbers and its summary
   sentinel-pricing.ts       # Sentinel and ISOC list prices per region, for the estimator
   site.ts                   # Site config and social links definition
 
@@ -134,6 +136,9 @@ scripts/                    # Run by `npm run build` before `next build`
   fetch-sentinel-prices.mjs # Not run by the build: `npm run prices` (or `just prices`)
                             # refreshes lib/generated/sentinel-prices.json from the Azure
                             # Retail Prices API, for a reviewed commit
+  check-security-tables.mjs # Not run by the build: `npm run tables` (or `just tables`)
+                            # compares the tables reference with the public table lists.
+                            # The weekly "Reference data" workflow runs it and the prices check
   tests/                    # `npm test`: the naming patterns, the price list and the
                             # ISOC estimator's arithmetic
 

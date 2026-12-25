@@ -20,8 +20,8 @@ export interface RegionPrices {
     tiers: number[];
     /** ISOC pay-as-you-go, per GB, for data it does not include. */
     isoc: number;
-    /** ISOC's "Defender Extended Retention" meter, per GB: Defender data streamed to the workspace. */
-    isocRetention: number;
+    /** ISOC's "Defender Extended Retention" meter, per GB: Defender data streamed to the workspace. Not in every region's price list yet. */
+    isocRetention?: number;
 }
 
 /** Commitment tier sizes, in GB per day. */
@@ -43,9 +43,9 @@ export const BANDS: { band: PriceBand; label: string }[] = [
     { band: 'usgov', label: 'US Government' },
 ];
 
-/** The month the prices were read from Microsoft's price list, such as "December 2026". */
+/** The day the prices were read from the Azure Retail Prices API, such as "25 December 2026". */
 export const PRICING_CHECKED = new Date(`${generated.checked}T00:00:00Z`)
-    .toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    .toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** A region's prices, or East US's for a name that is not listed. */
 export function pricesFor(region: string): RegionPrices {
