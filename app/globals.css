@@ -9,6 +9,9 @@
   --brand-primary: #2b0a3d;
   --brand-dark:    #180422;
   --brand-accent:  #8b5cf6;
+  /* The accent as text, and behind white text: --brand-accent alone falls short of AA in both. */
+  --accent-text:   #a78bfa;
+  --accent-fill:   #7c3aed;
   --border-color:  #30363d;
   --shadow-sm:     0 1px 3px rgba(0,0,0,0.25);
   --shadow-md:     0 4px 12px rgba(0,0,0,0.35);
@@ -18,6 +21,9 @@
   --radius-lg:     22px;
   --cb-bg:         #0d1117;
   --cb-header-bg:  #161b22;
+  /* Code blocks are dark in both themes, so their text does not follow the theme. */
+  --cb-text:       #f0f6fc;
+  --cb-muted:      #9198a1;
   /* Nextra requires --nextra-bg as space-separated RGB (used in rgb()/rgba()) */
   --nextra-bg:     13 17 23;
 }
@@ -30,6 +36,7 @@
   --text-primary:  #1c2128;
   --text-secondary:#424a53;
   --text-tertiary: #656d76;
+  --accent-text:   #6d28d9;
   --border-color:  #d0d7de;
   --cb-bg:         #0d1117;
   --cb-header-bg:  #161b22;
@@ -287,14 +294,14 @@ a {
   border-radius: 999px;
   font-size: 0.95rem;
   font-weight: 600;
-  background: var(--brand-accent);
+  background: var(--accent-fill);
   color: #ffffff;
-  border: 1px solid var(--brand-accent);
+  border: 1px solid var(--accent-fill);
   transition: all 0.2s ease;
 }
 
 .btn-primary:hover {
-  background: #7c3aed;
+  background: #6d28d9;
   color: #ffffff;
   box-shadow: 0 0 20px rgba(139, 92, 246, 0.4);
 }
@@ -305,14 +312,14 @@ a {
   font-size: 0.95rem;
   font-weight: 600;
   background: rgba(139, 92, 246, 0.1);
-  color: var(--brand-accent);
+  color: var(--accent-text);
   border: 1px solid rgba(139, 92, 246, 0.35);
   transition: all 0.2s ease;
 }
 
 .btn-secondary:hover {
   background: rgba(139, 92, 246, 0.2);
-  color: var(--brand-accent);
+  color: var(--accent-text);
   border-color: var(--brand-accent);
 }
 
@@ -593,7 +600,7 @@ a {
   font-weight: 600;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  color: var(--text-tertiary);
+  color: var(--cb-muted);
   user-select: none;
 }
 
@@ -605,7 +612,7 @@ a {
   border-radius: 6px;
   border: 1px solid var(--border-color);
   background: transparent;
-  color: var(--text-tertiary);
+  color: var(--cb-muted);
   font-size: 0.72rem;
   font-weight: 500;
   cursor: pointer;
@@ -632,6 +639,7 @@ a {
   /* Always show horizontal scrollbar track on mobile so users know it scrolls */
   scrollbar-width: thin;
   scrollbar-color: var(--border-color) transparent;
+  color: var(--cb-text);
 }
 
 .cb-pre::-webkit-scrollbar {
@@ -1627,7 +1635,7 @@ html:not(.light) .brand-icon--invert {
 }
 
 .light .catalog-badge--new { color: #1a7f37; }
-.light .catalog-badge--experimental { color: #9a6700; }
+.light .catalog-badge--experimental { color: #7d4e00; }
 
 /* Catalog (cheatsheet and documents indexes) */
 .catalog-chips {

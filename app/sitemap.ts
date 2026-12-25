@@ -44,7 +44,7 @@ function docRoutes(): string[] {
 
 export default function sitemap(): MetadataRoute.Sitemap {
     const lastModified = new Date();
-    const routes = new Set<string>(['/', '/about', '/projects', ...docRoutes()]);
+    const routes = new Set<string>(['/', '/about', '/my-soc-shift', '/projects', ...docRoutes()]);
 
     return [...routes].sort().map((route) => ({
         url: `${BASE}${route}`,

@@ -1,0 +1,212 @@
+/* My SOC Shift page (app/my-soc-shift/page.tsx). */
+
+.page {
+  --measure: 46rem;
+}
+
+.page p,
+.page li,
+.page dd {
+  color: var(--text-secondary);
+  line-height: 1.7;
+}
+
+.page p,
+.page ul {
+  max-width: var(--measure);
+  margin: 0 0 1rem;
+}
+
+.page ul {
+  padding-left: 1.25rem;
+}
+
+.page li + li {
+  margin-top: 0.6rem;
+}
+
+.page strong {
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.page code {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.875em;
+  overflow-wrap: anywhere;
+}
+
+.page :not(pre) > code {
+  padding: 0.1em 0.35em;
+  border-radius: 6px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+}
+
+.link {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  color: var(--accent-text);
+  text-decoration-thickness: 2px;
+}
+
+.link:focus-visible,
+.picture:focus-visible {
+  outline: 2px solid var(--accent-text);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+.badge {
+  margin: 0 0 0.75rem !important;
+  line-height: 1 !important;
+}
+
+.head :global(.content-title) {
+  margin-bottom: 1rem;
+}
+
+.page .lead {
+  max-width: 50rem;
+  font-size: 1.2rem;
+  line-height: 1.6;
+  color: var(--text-primary);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 1.75rem 0 2.5rem;
+}
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.heading {
+  margin: 3.25rem 0 0.9rem;
+  font-size: 1.5rem;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+}
+
+.figure {
+  margin: 0;
+}
+
+.picture {
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-sm);
+  background: #0d1117;
+}
+
+.picture img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.figure figcaption {
+  max-width: var(--measure);
+  margin-top: 0.7rem;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.groups {
+  columns: 2;
+  column-gap: 3rem;
+  margin: 1.25rem 0 1rem;
+}
+
+.group {
+  break-inside: avoid;
+  padding-bottom: 1.75rem;
+}
+
+.group h3 {
+  margin: 0 0 0.75rem;
+  padding-bottom: 0.45rem;
+  border-bottom: 1px solid var(--border-color);
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.group dl {
+  margin: 0;
+}
+
+.group dl > div + div {
+  margin-top: 0.7rem;
+}
+
+.group dt {
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.group dd {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.55;
+}
+
+.command {
+  max-width: 56rem;
+}
+
+.gallery {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1.75rem 1.5rem;
+}
+
+.foot {
+  margin-top: 3.5rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--border-color);
+}
+
+.foot p {
+  max-width: none;
+  font-size: 0.875rem;
+  line-height: 1.6;
+}
+
+.foot p:first-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+}
+
+@media (max-width: 760px) {
+  .groups {
+    columns: 1;
+  }
+
+  .gallery {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .page .lead {
+    font-size: 1.1rem;
+  }
+
+  .button {
+    flex: 1 1 100%;
+    justify-content: center;
+  }
+}
