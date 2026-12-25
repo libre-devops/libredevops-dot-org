@@ -3,6 +3,8 @@ title: Terraform Cheatsheet
 description: Terraform commands and HCL samples for Azure, covering auth, state, modules, secrets, tests and CI/CD on Terraform 1.9+ and AzureRM 5.x.
 ---
 
+import { ToolLink } from '@/components/tools/tool-link'
+
 # Terraform Cheat Sheet
 
 HCL and commands to copy when you run Terraform against Azure. It assumes you already know what a resource, a plan and a state file are.
@@ -248,6 +250,10 @@ variable "vm_config" {
   }
 }
 ```
+
+Terraform drops an attribute the type does not declare, and gives no error. A misspelt `enable_backup` is ignored and the default applies.
+
+<ToolLink slug="module-call-check" action="Find ignored attributes in a Libre DevOps module call" />
 
 ### Variable validation
 

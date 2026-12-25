@@ -1,0 +1,29 @@
+---
+title: Module call check
+description: Paste Terraform that calls Libre DevOps modules and see which arguments Terraform will ignore or refuse, and which are missing.
+---
+
+import { ModuleCallCheck } from '@/components/tools/lazy'
+import { ToolShell } from '@/components/tools/tool-shell'
+
+# Module call check
+
+<ToolShell slug="module-call-check"><ModuleCallCheck /></ToolShell>
+
+## Why an argument is ignored
+
+When an input is an object, Terraform drops any attribute the module does not declare and does not tell you. The first call in the example has one letter missing: `terraform validate` passes, the plan is made, and public network access stays on.
+
+A misspelt input at the top level is different. Terraform stops with `Unsupported argument`, but only after an `init`.
+
+## What it does not check
+
+- Older releases. The arguments are compared with the newest release of the module, and the check says when your version constraint takes an older one.
+- The version you have installed. It works out what a clean `terraform init` takes. An existing `.terraform` folder keeps the version it has while the constraint allows it.
+- Values from a variable, a local or a function. They are listed as not checked.
+- Whether a value is a string, a number or a bool, and the module's own validation rules. `terraform validate` and the plan do that.
+- Modules from anywhere else, and `.tf.json` files.
+
+The modules are read again each time this site is built. The date is under the findings, and a release made after it is not known here.
+
+Your Terraform stays in the browser. The page loads the inputs of the modules you call from this site, one file for each module, so a request holds the module's name and nothing else from your text.
