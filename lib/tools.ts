@@ -284,6 +284,26 @@ export const TOOLS: Tool[] = [
             { name: 'Alert rule and automation rule types, 2025-10-01-preview', url: 'https://github.com/Azure/bicep-types-az/tree/main/generated/securityinsights/microsoft.securityinsights/2025-10-01-preview' },
         ],
     },
+    {
+        slug: 'private-endpoint-lookup',
+        title: 'Private endpoint lookup',
+        purpose: 'Look up an Azure service or a host name, and get the sub-resource, the private DNS zone, the DNS forwarder and the Terraform for its private endpoint.',
+        group: 'Azure',
+        keywords: ['Private Link', 'privatelink zone', 'group id', 'subresource_names', 'private_dns_zone_group', 'conditional forwarder', 'hub DNS zones'],
+        takes: 'entries',
+        badge: 'New',
+        checked: '2026-12-25',
+        sources: [
+            { name: 'Private endpoint DNS zone values', url: 'https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns', licence: 'CC BY 4.0' },
+            { name: 'Private-link resources and sub-resources', url: 'https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-overview#private-link-resource', licence: 'CC BY 4.0' },
+            { name: 'Private endpoint DNS integration', url: 'https://learn.microsoft.com/en-us/azure/private-link/private-endpoint-dns-integration' },
+            { name: 'Azure Backup region codes', url: 'https://learn.microsoft.com/en-us/azure/backup/scripts/geo-code-list', licence: 'CC BY 4.0' },
+            { name: 'Azure Automation region codes', url: 'https://learn.microsoft.com/en-us/azure/automation/how-to/automation-region-dns-records', licence: 'CC BY 4.0' },
+            { name: 'Azure region names', url: 'https://github.com/Azure/terraform-azurerm-avm-utl-regions', licence: 'MIT, Copyright (c) Microsoft Corporation' },
+            { name: 'libre-devops/private-endpoint/azurerm', url: 'https://registry.terraform.io/modules/libre-devops/private-endpoint/azurerm/latest' },
+            { name: 'libre-devops/private-dns-zone/azurerm', url: 'https://registry.terraform.io/modules/libre-devops/private-dns-zone/azurerm/latest' },
+        ],
+    },
 ];
 
 export const toolHref = (t: Tool) => t.href ?? `/docs/tools/${t.slug}/`;
