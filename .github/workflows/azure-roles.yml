@@ -1,0 +1,56 @@
+name: Azure roles
+
+# Refreshes the role finder's data once a week. A change arrives as a pull request, never on main.
+
+on:
+  schedule:
+    - cron: '40 6 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: azure-roles
+
+jobs:
+  refresh:
+    name: Refresh
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      # Both use only what Node has built in, so there is nothing to install. The script writes
+      # nothing when a source fails or has lost more than 5% of its roles or operations.
+      - name: Fetch the roles
+        run: npm run roles
+
+      - name: Test the tool with them
+        run: node --experimental-strip-types --test scripts/tests/role-finder.test.mjs
+
+      - name: Open a pull request
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The day and the commits change every time. Only a role or an operation is worth a pull request.
+          if git diff -U0 -- public/data/azure-roles.json | grep '^[+-]' | grep -v '^\(+++\|---\)' | grep -qv '^[+-]"\(read\|sources\)"'; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git switch -c chore/azure-roles
+            git commit -m 'chore(tools): refresh the Azure roles' public/data/azure-roles.json
+            git push --force origin chore/azure-roles
+            if [ -z "$(gh pr list --head chore/azure-roles --json number --jq '.[].number')" ]; then
+              gh pr create --title 'chore(tools): refresh the Azure roles' --body 'The weekly refresh of the data behind the role finder (`npm run roles`). The diff has one role and one resource provider to a line.'
+            fi
+          else
+            echo 'No role and no operation has changed.'
+          fi

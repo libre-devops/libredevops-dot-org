@@ -1,0 +1,21 @@
+---
+title: Role finder
+description: Paste an Azure AuthorizationFailed error or a list of operations, and find the built-in roles that grant them, with the Terraform and the Azure CLI command.
+---
+
+import { RoleFinder } from '@/components/tools/lazy'
+import { ToolShell } from '@/components/tools/tool-shell'
+
+# Role finder
+
+<ToolShell slug="role-finder"><RoleFinder /></ToolShell>
+
+## What it does not do
+
+- **It cannot see your tenant.** It does not know which roles the identity has already, and it does not list your custom roles.
+- **It cannot see the next error.** An error names the operation that failed. The next run can stop at another one, so add that one to the list too.
+- **It does not judge a role.** Two roles with the same count can be very different. The table marks the known ways to raise access, and it matches them by name.
+- **Reservations and service groups are missing.** Their built-in roles can only be assigned on those scopes, and the source does not list them.
+- **It covers Azure RBAC only.** Microsoft Entra roles, Microsoft Graph permissions, Key Vault access policies and the data roles inside Cosmos DB are separate systems.
+
+A new role assignment can take up to 10 minutes to work, so wait before you add a second role.

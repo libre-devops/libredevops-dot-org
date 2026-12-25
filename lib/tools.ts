@@ -154,6 +154,24 @@ export const TOOLS: Tool[] = [
         checked: '2026-12-25',
         badge: 'New',
     },
+    {
+        slug: 'role-finder',
+        title: 'Role finder',
+        purpose: 'Paste an AuthorizationFailed error or a list of Azure operations, and get the built-in roles that grant them and the role assignment as Terraform or Azure CLI.',
+        group: 'Azure',
+        keywords: ['AuthorizationFailed', 'does not have authorization to perform action', 'ForbiddenByRbac', 'LinkedAuthorizationFailed', 'Azure RBAC', 'built-in roles', 'custom role'],
+        takes: 'entries',
+        badge: 'New',
+        checked: '2026-12-25',
+        sources: [
+            { name: 'IAM Dataset: every built-in role and operation, as Azure returns them', url: 'https://github.com/iann0036/iam-dataset', licence: 'MIT, Copyright (c) 2021 Ian Mckay' },
+            { name: 'Azure built-in roles, for the categories', url: 'https://learn.microsoft.com/en-us/azure/role-based-access-control/built-in-roles', licence: 'CC BY 4.0' },
+            { name: 'Azure role definitions', url: 'https://learn.microsoft.com/en-us/azure/role-based-access-control/role-definitions' },
+            { name: 'Azure custom roles', url: 'https://learn.microsoft.com/en-us/azure/role-based-access-control/custom-roles' },
+            { name: 'Troubleshoot Azure RBAC', url: 'https://learn.microsoft.com/en-us/azure/role-based-access-control/troubleshooting' },
+            { name: 'terraform-azurerm-role-assignment', url: 'https://registry.terraform.io/modules/libre-devops/role-assignment/azurerm/latest' },
+        ],
+    },
 ];
 
 export const toolHref = (t: Tool) => t.href ?? `/docs/tools/${t.slug}/`;
