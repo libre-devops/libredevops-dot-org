@@ -1,89 +1,132 @@
 ---
 title: Azure Naming Convention
-description: A reference guide for an opinionated Azure naming convention based on the Microsoft Cloud Adoption Framework (CAF) recommended abbreviations, extended to cover sub-resources and types not in the official list.
+description: A naming convention for Azure resources, with a prefix, a pattern and the length Azure allows for each type, a name generator and the whole list as JSON.
 ---
 
-import { AzureResourceTable, OtherResourceTable } from '@/components/azure-naming-table'
-import { azurermData, azureAdData, azureDevOpsData } from '@/components/azure-naming-data'
-import { AzureNameGenerator } from '@/components/tools/lazy'
+import { AzureNameGenerator, AzureNamingTable, OtherNamingTable, RegionCodes } from '@/components/tools/lazy'
 
 # Azure Naming Convention
 
-This is a reference guide for an opinionated Azure naming convention based on the [Microsoft Cloud Adoption Framework (CAF) recommended abbreviations](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-abbreviations). It extends the official list with entries for sub-resources and resource types not covered by CAF, following the same pattern.
-
----
-
-## Why a naming convention?
-
-Consistent resource naming is foundational to operating Azure at scale. As [Microsoft's CAF naming guidance](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-naming) explains, accurately naming resources is essential for security. When an incident occurs, you need to quickly identify affected systems, what they support, and the potential business impact. Services like Microsoft Defender for Cloud and Microsoft Sentinel reference resources by name in their alerts and dashboards.
-
-Azure enforces hard naming constraints per resource type: character limits, allowed characters, global uniqueness scopes, and names that cannot be changed after creation without destroying the resource. A convention needs to be established before deployment, not retrofitted later.
-
----
-
-## Enforcement
-
-This document is a reference, not a tool. How you enforce the convention is up to you.
-
-The most practical approach is to enforce naming at the module level. In Terraform or Bicep, a module that constructs the resource name from structured inputs (infix, outfix, suffix, numbering) and passes the result to the resource leaves no room for ad-hoc overrides. Callers provide the parts; the module assembles and validates the name.
-
-For policy-layer enforcement, tools like [terraform-compliance](https://terraform-compliance.com/), Azure Policy, or custom CI checks can catch violations before resources are provisioned.
-
-The convention is also published as JSON at [`/standards/azure-naming.json`](/standards/azure-naming.json): every entry below, the rules for each token, and the `azurerm` resource types that create each Azure resource. Libre DevOps generates its own pipeline checks from that file, so they cannot drift from this page: the terraform-compliance features in [terraform-policy-as-code-azure](https://github.com/libre-devops/terraform-policy-as-code-azure) and the Conftest policies in [terraform-rego-policies](https://github.com/libre-devops/terraform-rego-policies).
-
----
-
-## Contributing
-
-This list is not exhaustive. Azure has hundreds of resource types and the [CAF abbreviations page](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-abbreviations) does not cover all of them. Entries here that go beyond CAF are deliberate opinionated extensions.
-
-Some entries cover resource types that cannot be managed by Terraform, included so ARM, Bicep, and Pulumi users have a consistent reference.
-
-The table, the name generator and the JSON all come from one file, [`components/azure-naming-data.ts`](https://github.com/libre-devops/libredevops-dot-org/blob/main/components/azure-naming-data.ts) in the website's repository. To change the convention:
-
-- Raise an issue, or create a branch against `main`, on [GitHub](https://github.com/libre-devops/libredevops-dot-org)
-- Edit that file and raise a pull request with your changes
+One pattern for every Azure resource, a prefix for each type, and the limits Azure puts on each name. The prefixes follow the [Cloud Adoption Framework (CAF) abbreviations](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-abbreviations) with [some differences](#differences-from-caf). Resources CAF does not list are named the same way.
 
 ---
 
 ## Resource name construction
 
-Names follow a structured pattern. Prefer alphanumeric characters and hyphens only - avoid underscores, dots, and mixed case unless the resource type requires it. Some resource types (storage accounts, VMs) prohibit hyphens entirely; their constructs omit dashes accordingly.
+A name is its parts in this order, in lower-case letters, digits and hyphens:
 
-| Naming element | Description | Example |
-|:-:|:--|:-:|
-| `Prefix` | Leftmost element. The resource type abbreviation from the [CAF abbreviations list](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-abbreviations). Lower case. For resources named by role (VMs), the prefix describes purpose rather than type. | `rg-`, `sa`, `kv-` |
-| `Infix` | Immediately right of the prefix. A 2-4 letter code identifying the product, team, or service the resource belongs to. Lower case. | `ldo` (Libre DevOps), `hw` (hello-world) |
-| `Outfix` | Right of the infix. A 2-3 letter Azure region code. Lower case. Global resources use the owning resource group's region. | `uks` (UK South), `euw` (West Europe) |
-| `Suffix` | A 2-3 letter environment stage code. Lower case. | `poc`, `dev`, `tst`, `uat`, `ppd`, `prd` |
-| `Optional outfix` | Right of the suffix. A short functional qualifier, used only where it adds meaningful context. Lower case. | `mgt`, `sec`, `net` |
-| `Numbering` | Zero-padded three-digit ordinal appended at the end when multiple instances of the same resource exist (per current CAF guidance). | `001`, `002`, `010` |
-| `Full construct` | Dashed: `${prefix}-${infix}-${outfix}-${suffix}[-${optional}][-${numbering}]`. No-dash (storage accounts, VMs, etc.): `${prefix}${infix}${outfix}${suffix}[${optional}][${numbering}]`. | `rg-ldo-uks-prd`, `rg-crg-ukw-ppd-mgt`, `saldouksprd001` |
+```text
+${prefix}-${infix}-${outfix}-${suffix}[-${optional}][-${numbering}]
+rg-ldo-uks-prd-mgt-001
+```
 
----
+Some resources take no hyphens, storage accounts and container registries among them. Their names are the same parts with nothing between them: `saldouksprd001`.
 
-## Approved optional values
-
-| Category | Values | Example |
-|:-:|:--|:-:|
-| VM purpose prefixes | `app`, `dbs`, `web`, `dc`, `vm` | `webldouksprd001` |
-| VM OS type codes | `lnx`, `win`, `rh8`, `deb`, `ubu`, `sus` | `lnxldouksprd001` |
-| Environment stages | `poc`, `mvp`, `dev`, `tst`, `stg`, `uat`, `ppd`, `prd` | `prd` |
-| Management outfix | `mgt` - resource belongs to tenant or platform admins | `rg-crg-ukw-ppd-mgt` |
+| Part | What it is | Example |
+|:--|:--|:--|
+| `Prefix` | The resource type, from the [resource list](#azure-resource-list). | `rg`, `sa`, `kv` |
+| `Infix` | The product, team or service that owns the resource, in 2 to 4 letters. | `ldo` (Libre DevOps), `hw` (hello-world) |
+| `Outfix` | The Azure region, from the [region codes](#region-codes): 2 to 4 letters and an optional number. A global resource uses the region of its resource group. | `uks`, `euw`, `eus2` |
+| `Suffix` | The environment, from the [approved values](#approved-values). | `dev`, `tst`, `prd` |
+| `Optional outfix` | A short qualifier of 2 to 4 letters, used only when the name needs one. | `mgt`, `sec`, `net` |
+| `Numbering` | Three digits, when there is more than one of the same resource. | `001`, `002`, `010` |
 
 ---
 
 ## Name generator
 
-Pick a resource type and fill in your values to get a name that follows this convention, checked against the length limit for that resource. Tick the box underneath to see the whole set of names at once - useful when planning a landing zone.
+Pick a resource and fill in your values. The name is checked against the pattern and against what Azure allows.
 
 <AzureNameGenerator />
 
 ---
 
+## Azure resource list
+
+Filter by name, prefix, Azure type or `azurerm` type. Lengths and scopes are Azure's own, from its [resource name rules](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules) where that page lists the type. In a pattern, `${}` is a value you fill in and square brackets mark an optional part.
+
+Names that Azure fixes are left out: an API Management policy is always called `policy`, and its diagnostics are `applicationinsights` or `azuremonitor`.
+
+<AzureNamingTable />
+
+---
+
+## Approved values
+
+| Part | Values | Example |
+|:--|:--|:--|
+| Environment | `poc`, `mvp`, `dev`, `tst`, `stg`, `uat`, `ppd`, `prd` | `rg-ldo-uks-prd-001` |
+| VM purpose | `app`, `dbs`, `web`, `dc`, `vm` | `vm-web-ldo-uks-prd-001` |
+| Management outfix | `mgt`: the resource belongs to the tenant or platform admins | `rg-ldo-ukw-ppd-mgt` |
+
+---
+
+## Region codes
+
+For a region that is not here, make a code in the same style: 2 to 4 letters, then the region's number if it has one.
+
+<RegionCodes />
+
+---
+
+## Differences from CAF
+
+Microsoft changes its abbreviations from time to time. These stay as they are, because an Azure resource cannot be renamed: a new prefix would make every name already in use wrong. Checked against the CAF list on 25 December 2026.
+
+| Resource | Here | CAF |
+|:--|:--|:--|
+| App Service plan | `plan` | `asp` |
+| Azure Migrate project | `migap` | `migr` |
+| Bot Service | `botsvc` | `bot` |
+| Communication Services | `coms` | `acs` |
+| Connection | `conn` | `con` |
+| Cosmos DB for NoSQL database | `cosdb` | `cosmos` |
+| Data disk | `datadisk` | `disk` |
+| Document Intelligence | `docintel` | `di` |
+| Event Grid domain topic | `evgdt` | `evgt` |
+| Event Hubs consumer group | `cgrp` | `evhcg` |
+| Foundry hub | `aifh` | `hub` |
+| Foundry project | `aifp` | `proj` |
+| Foundry Tools, single service | `cog` | One for each service, such as `cv` or `lang` |
+| Front Door (classic) | `fd` | `afd` |
+| Key Vault Managed HSM | `kvh` | `kvmhsm` |
+| Log Analytics cluster | `opic` | `lac` |
+| Machine Learning workspace | `mlsw` | `mlw` |
+| Maps account | `macc` | `map` |
+| PostgreSQL flexible server | `psql` | `pgsql` |
+| Route | `route` | `udr` |
+| Route server | `rtsvr` | `rtserv` |
+| Service Bus namespace | `sb` | `sbns` |
+| Service Bus topic subscription | `sbtsub` | `sbts` |
+| Service Bus subscription rule | `rule` | `sbtsf` |
+| SQL elastic pool | `sqlelp` | `sqlep` |
+| Storage account | `sa` | `st` |
+| Storage Sync Service | `sasyncsvc` | `sss` |
+| Template spec | `tspec` | `ts` |
+
+Some of CAF's abbreviations mean something else here: `migr` is a Database Migration Service project, `cosmos` is a Cosmos DB account, `map` is a Customer Insight connector mapping and `wl` is a Sentinel watchlist.
+
+---
+
+## How to adopt it
+
+1. Pick your codes: an infix for each product or team, a code for each region you deploy to, and the environments you use from the approved values. Agree them before the first deployment, because most names cannot be changed without rebuilding the resource.
+2. Build the name in the module. A Terraform or Bicep module that takes the infix, outfix, suffix and numbering and builds the name itself leaves callers nothing to get wrong.
+3. Check it in the pipeline, before anything is created.
+
+For the check, the whole convention is published as JSON at <a href="/standards/azure-naming.json" style={{ color: 'inherit', textDecoration: 'underline' }}>libredevops.org/standards/azure-naming.json</a>: every entry on this page, the rule for each part, a pattern and length for each name, and the `azurerm` types that create each resource. Two sets of checks are generated from it, the terraform-compliance features in [terraform-policy-as-code-azure](https://github.com/libre-devops/terraform-policy-as-code-azure) and the Conftest policies in [terraform-rego-policies](https://github.com/libre-devops/terraform-rego-policies). Your own CI check can read the same file.
+
+The file has a `version`. When the first number changes, a name that passed before may fail. Version 2.0.0 (25 December 2026) takes the hyphens out of names Azure refuses with them, such as Batch accounts, compute galleries and Front Door WAF policies, sets each length to Azure's own, and accepts region codes such as `eus2`.
+
+### Why bother?
+
+When an incident starts you need to see quickly which systems are affected, what they support and what the business impact could be. Microsoft Defender for Cloud and Microsoft Sentinel show resources by name in their alerts, so a name that follows a pattern tells you at once what an alert is about. Microsoft's general advice is in the [CAF naming guidance](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-naming).
+
+---
+
 ## Tagging
 
-A name identifies a resource; **tags** make the estate queryable for cost, ownership, security, and automation. CAF treats naming and tagging as one discipline - apply a consistent tag schema alongside this convention.
+Use tags for cost, ownership, security and automation, and one set of them wherever this convention applies. Microsoft's advice is in the [CAF tagging guidance](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-tagging).
 
 ### Minimum required tags
 
@@ -100,30 +143,30 @@ Every resource group, and every resource that supports tags, carries at least:
 
 ### Rules
 
-- **Set tags once, in the module.** Construct the baseline tag map in a `local`, then merge per-resource extras, so every resource is tagged identically without copy-paste. Tag inheritance from the resource group is not automatic - configure it explicitly or set tags on each resource.
-- **Enforce with Azure Policy.** A *Require a tag* (deny) or *Inherit a tag from the resource group* (modify) policy catches anything created outside Terraform; pair it with the module-level construction above.
-- **Tags are not a security boundary and not secret.** Never put credentials, PII, or access decisions in a tag - they are readable by anyone with reader access.
+- Set tags once, in the module. Build the baseline map in a `local`, then merge the extras for each resource, so every resource is tagged the same way. A resource does not inherit the tags of its resource group: set them on each resource, or use the policy below.
+- Enforce them with Azure Policy. *Require a tag on resources* (deny) or *Inherit a tag from the resource group* (modify) catches anything created outside Terraform.
+- Anyone with reader access can read a tag. Never put credentials, personal data or access decisions in one.
 
-> **Rule:** A resource is not production-ready until it has both a convention-compliant **name** and the minimum tag set. Names help humans reading an incident; tags let machines filter cost, compliance, and impact at scale.
-
----
-
-## Azure resource list
-
-The table below covers the resource types in Microsoft's [CAF abbreviations](https://learn.microsoft.com/en-us/azure/cloud-adoption-framework/ready/azure-best-practices/resource-abbreviations) and [resource name rules](https://learn.microsoft.com/en-us/azure/azure-resource-manager/management/resource-name-rules) guidance, extended with sub-resource types that follow the same pattern. The `${}` notation in constructs represents a dynamic value.
-
-<AzureResourceTable rows={azurermData} />
+> **Rule:** every production resource has a name that follows this convention and the six tags above.
 
 ---
 
 ## Other resource list
 
-Naming for resources managed outside Azure Resource Manager - Entra ID objects and Azure DevOps items.
+Names for things managed outside Azure Resource Manager.
 
 ### Entra ID resource list
 
-<OtherResourceTable rows={azureAdData} />
+<OtherNamingTable kind="entra" />
 
 ### Azure DevOps resource list
 
-<OtherResourceTable rows={azureDevOpsData} />
+<OtherNamingTable kind="devops" />
+
+---
+
+## Contributing
+
+Azure has hundreds of resource types and some are missing here. Some entries cover types Terraform cannot manage, for people who use ARM, Bicep or Pulumi.
+
+The table, the generator and the JSON all come from [`components/azure-naming-data.ts`](https://github.com/libre-devops/libredevops-dot-org/blob/main/components/azure-naming-data.ts). To change the convention, raise an issue on [GitHub](https://github.com/libre-devops/libredevops-dot-org), or fork the repository, edit that file and open a pull request. The tests compare each entry with Azure's own rules.
