@@ -311,26 +311,45 @@ export function notes(settings: Settings, { issuer, subject }: Credential): Find
 const hcl = (text: string) => `"${text.replace(/[\\"]/g, '\\$&').replace(/([$%])\{/g, '$1$1{')}"`;
 const sh = (text: string) => `'${text.replaceAll("'", "'\\''")}'`;
 
+/** The module that makes the identity takes its federated credentials with it. */
+export const MODULES = {
+    'managed-identity': { name: 'user-assigned-managed-identity', provider: 'azurerm' },
+    app: { name: 'service-principal', provider: 'azuread' },
+} as const;
+
 export function terraform(identity: string, c: Credential): string {
-    const label = c.name.toLowerCase().replaceAll('-', '_');
-    return identity === 'app'
-        ? `resource "azuread_application_federated_identity_credential" "${label}" {
-  application_id = azuread_application_registration.deploy.id
-  display_name   = ${hcl(c.name)}
-  issuer         = ${hcl(c.issuer)}
-  subject        = ${hcl(c.subject)}
-  audiences      = [${hcl(c.audience)}]
-}
-`
-        : `# azurerm 4.65.0 or later. Before that, use parent_id and resource_group_name.
-resource "azurerm_federated_identity_credential" "${label}" {
-  name                      = ${hcl(c.name)}
-  user_assigned_identity_id = azurerm_user_assigned_identity.deploy.id
-  issuer                    = ${hcl(c.issuer)}
-  subject                   = ${hcl(c.subject)}
-  audience                  = [${hcl(c.audience)}]
-}
-`;
+    const app = identity === 'app';
+    const { name, provider } = MODULES[app ? 'app' : 'managed-identity'];
+    // Both modules set the standard audience on their own.
+    const custom = c.audience !== AUDIENCE;
+    const width = app ? 12 : custom ? 8 : 7;
+    const field = (key: string, value: string) => `          ${key.padEnd(width)} = ${value}`;
+    return [
+        `module "${name.replaceAll('-', '_')}" {`,
+        `  source  = "libre-devops/${name}/${provider}"`,
+        `  version = "~> ${app ? 4 : 5}.0"`,
+        '',
+        ...(app ? ['  service_principals = {', '    "svp-${var.short}-${var.loc}-${terraform.workspace}-001" = {'] : [
+            '  resource_group_id = module.rg.ids[local.rg_name]',
+            '  location          = local.location',
+            '  tags              = module.tags.tags',
+            '',
+            '  user_assigned_identities = {',
+            '    "id-${var.short}-${var.loc}-${terraform.workspace}-001" = {',
+        ]),
+        '      federated_credentials = {',
+        `        ${hcl(c.name)} = {`,
+        ...(app ? [field('display_name', hcl(c.name))] : []),
+        field('issuer', hcl(c.issuer)),
+        field('subject', hcl(c.subject)),
+        ...(custom ? [field(app ? 'audiences' : 'audience', `[${hcl(c.audience)}]`)] : []),
+        '        }',
+        '      }',
+        '    }',
+        '  }',
+        '}',
+        '',
+    ].join('\n');
 }
 
 export function azureCli(identity: string, c: Credential): string {
