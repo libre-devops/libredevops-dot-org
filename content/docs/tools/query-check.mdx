@@ -1,0 +1,21 @@
+---
+title: Query check
+description: Check the tables, columns, renames and ActionType values in a KQL query for Defender XDR advanced hunting or a Sentinel workspace, in your browser.
+---
+
+import { QueryCheck } from '@/components/tools/lazy'
+import { ToolShell } from '@/components/tools/tool-shell'
+
+# Query check
+
+<ToolShell slug="query-check"><QueryCheck /></ToolShell>
+
+## What it leaves out
+
+- **Your tenant.** It knows the published references, and they lag the portal. A finding means the name is not on the page of that date. `DeviceProcessEvents | getschema` in the portal is the last word on a table.
+- **Results.** A query with no findings can still match nothing.
+- **Most ActionType values.** The full list is only in the portal, under *Schema reference*. The check holds the values that published queries use, for 12 tables, and reports a near miss of one of them. It reads a value compared with `ActionType` directly (`==`, `!=`, `=~`, `in`), and not a list kept in a `let`. `CloudAppEvents` is not checked.
+- **Tables outside the references.** Columns of a custom table (`_CL`), a watchlist, an ASIM parser, a saved function or `adx()` are not known, so they pass. So do those of about 600 workspace tables that security queries seldom read. The result names what it skipped.
+- **Types and logic.** It does not say that a string is compared with a number, or that a join is the wrong way round.
+
+Columns are followed through `let`, `union`, `join`, `lookup`, `project`, `summarize`, `materialize` and functions defined in the query, because the check uses Microsoft's own KQL parser. Thanks to Microsoft for publishing it. [Its licence and that of its runtime](/kusto/THIRD-PARTY-NOTICES.txt) are on this site.

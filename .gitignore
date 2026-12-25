@@ -215,3 +215,5 @@ __pycache__/
 /public/ai/
 /public/llms.txt
 /public/standards/
+# Copied from node_modules by scripts/copy-kusto.mjs on every build
+/public/kusto/

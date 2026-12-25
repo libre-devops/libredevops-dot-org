@@ -1,0 +1,97 @@
+{
+  "findings": [
+    {
+      "kind": "info",
+      "title": "TimeGenerated is a workspace column",
+      "source": {
+        "name": "DeviceProcessEvents in the advanced hunting schema",
+        "url": "https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-deviceprocessevents-table"
+      },
+      "text": "The Azure Monitor table reference lists it for DeviceProcessEvents. The advanced hunting schema, read on 25 December 2026, does not. It has Timestamp.",
+      "lines": [
+        2
+      ],
+      "fix": {
+        "text": "Timestamp",
+        "edits": [
+          {
+            "start": 46,
+            "length": 13,
+            "text": "Timestamp"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "warn",
+      "title": "ActionType \"ProcessCreate\" looks wrong",
+      "source": {
+        "name": "Defender queries in Azure-Sentinel",
+        "url": "https://github.com/Azure/Azure-Sentinel/tree/930df48470584d6400b46e63734f06ed34ae4021/Hunting%20Queries/Microsoft%20365%20Defender"
+      },
+      "text": "DeviceProcessEvents has \"ProcessCreated\".",
+      "lines": [
+        3
+      ],
+      "fix": {
+        "text": "ProcessCreated",
+        "edits": [
+          {
+            "start": 96,
+            "length": 15,
+            "text": "\"ProcessCreated\""
+          }
+        ]
+      }
+    },
+    {
+      "kind": "warn",
+      "title": "Table AADSignInEventsBeta was replaced",
+      "source": {
+        "name": "Naming changes in the schema",
+        "url": "https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-schema-changes"
+      },
+      "text": "Use EntraIdSignInEvents. Changed in November 2025. The old table was due to go on 9 December 2025.",
+      "lines": [
+        6
+      ],
+      "fix": {
+        "text": "EntraIdSignInEvents",
+        "edits": [
+          {
+            "start": 212,
+            "length": 19,
+            "text": "EntraIdSignInEvents"
+          }
+        ]
+      }
+    },
+    {
+      "kind": "warn",
+      "title": "Column FileNme not found",
+      "source": {
+        "name": "Advanced hunting schema",
+        "url": "https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-schema-tables"
+      },
+      "text": "Not a column of AADSignInEventsBeta or DeviceProcessEvents in the reference read on 25 December 2026, and not set in the query. The nearest is FileName.",
+      "lines": [
+        10
+      ],
+      "fix": {
+        "text": "FileName",
+        "edits": [
+          {
+            "start": 382,
+            "length": 7,
+            "text": "FileName"
+          }
+        ]
+      }
+    }
+  ],
+  "tables": [
+    "DeviceProcessEvents",
+    "AADSignInEventsBeta"
+  ],
+  "unchecked": []
+}

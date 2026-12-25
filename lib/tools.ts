@@ -246,6 +246,25 @@ export const TOOLS: Tool[] = [
             { name: 'Libre DevOps network module', url: 'https://registry.terraform.io/modules/libre-devops/network/azurerm/latest' },
         ],
     },
+    {
+        slug: 'query-check',
+        title: 'Query check',
+        purpose: 'Paste a KQL query to find the tables, columns and ActionType values that Defender XDR or Sentinel does not list, and what they were renamed to.',
+        group: 'Defender XDR',
+        keywords: ['KQL validator', 'advanced hunting schema check', 'failed to resolve column', 'KQL linter'],
+        takes: 'entries',
+        badge: 'New',
+        checked: '2026-12-25',
+        sources: [
+            { name: 'Advanced hunting schema', url: 'https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-schema-tables' },
+            { name: 'Naming changes in the advanced hunting schema', url: 'https://learn.microsoft.com/en-us/defender-xdr/advanced-hunting-schema-changes' },
+            { name: 'Azure Monitor table reference', url: 'https://learn.microsoft.com/en-us/azure/azure-monitor/reference/tables-category' },
+            { name: 'Attack surface reduction rules reference', url: 'https://learn.microsoft.com/en-us/defender-endpoint/attack-surface-reduction-rules-reference' },
+            { name: 'Azure-Sentinel', url: 'https://github.com/Azure/Azure-Sentinel', licence: 'MIT' },
+            { name: 'xdr-detections', url: 'https://github.com/libre-devops/xdr-detections', licence: 'MIT' },
+            { name: '@kusto/language-service-next', url: 'https://www.npmjs.com/package/@kusto/language-service-next', licence: 'MIT' },
+        ],
+    },
 ];
 
 export const toolHref = (t: Tool) => t.href ?? `/docs/tools/${t.slug}/`;

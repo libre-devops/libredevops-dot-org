@@ -32,6 +32,7 @@ article .tool-shell a { color: var(--tool-accent); text-decoration: underline; t
 .tool-chip[aria-pressed='true'] { color: #fff; background: var(--tool-fill); border-color: var(--tool-fill); }
 .tool-chip-count { font-weight: 400; }
 .tool-button:disabled { opacity: .55; cursor: default; }
+.tool-button--main { color: #fff; background: var(--tool-fill); border-color: var(--tool-fill); }
 .tool-button--compact { width: 32px; padding: 0; }
 .tool-button[data-state='copied'] { border-color: var(--tool-ok); }
 .tool-button[data-state='failed'] { border-color: var(--tool-bad); }
@@ -52,7 +53,7 @@ article .tool-shell a { color: var(--tool-accent); text-decoration: underline; t
 .tool-field { display: grid; gap: .3rem; min-width: 0; }
 .tool-field label { font-size: .82rem; font-weight: 600; color: var(--text-primary); }
 .tool-field :is(input, select, textarea) { width: 100%; min-height: 44px; padding: .5rem .8rem; font: inherit; color: var(--text-primary); background: var(--bg-secondary); border: 1px solid var(--tool-line); border-radius: var(--radius-sm); }
-.tool-field textarea { font-family: var(--font-mono, ui-monospace, monospace); font-size: .85rem; line-height: 1.5; resize: vertical; }
+.tool-field textarea { font-weight: 400; font-family: var(--font-mono, ui-monospace, monospace); font-size: .85rem; line-height: 1.5; resize: vertical; }
 .tool-field [aria-invalid] { border-color: var(--tool-bad); }
 .tool-field ::placeholder { color: var(--tool-quiet); opacity: 1; }
 .tool-shell .tool-hint { margin: 0; font-size: .82rem; color: var(--tool-quiet); }
