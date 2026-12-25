@@ -9,8 +9,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 # Don't cancel in-progress deployments on main; do cancel stale PR builds
 concurrency:
@@ -75,17 +73,17 @@ jobs:
 
       - name: Setup uv
         if: steps.diagrams.outputs.cache-hit != 'true'
-        uses: astral-sh/setup-uv@v10.4.2
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
 
       - name: Setup just
         if: steps.diagrams.outputs.cache-hit != 'true'
-        uses: extractions/setup-just@v4
+        uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
 
       - name: Set up Homebrew
         if: steps.diagrams.outputs.cache-hit != 'true'
-        uses: Homebrew/actions/setup-homebrew@main
+        uses: Homebrew/actions/setup-homebrew@adc387859055a3361ce97cd8b835d79563269a3f # 2026.12.21.1
 
       - name: Install Graphviz
         if: steps.diagrams.outputs.cache-hit != 'true'
@@ -133,6 +131,9 @@ jobs:
     if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      pages: write
+      id-token: write
 
     env:
       FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true

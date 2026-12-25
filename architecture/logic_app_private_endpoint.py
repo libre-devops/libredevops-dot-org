@@ -70,15 +70,15 @@ with Diagram(
         subscription = Subscriptions("sub-ldo-prd")
 
         with Cluster(
-            "Resource Group: rg-ldo-uks-prd-01",
-            graph_attr=_cluster("Resource Group: rg-ldo-uks-prd-01", "#efeef8"),
+            "Resource Group: rg-ldo-uks-prd-001",
+            graph_attr=_cluster("Resource Group: rg-ldo-uks-prd-001", "#efeef8"),
         ):
-            resource_group = ResourceGroups("rg-ldo-uks-prd-01")
-            logic_app = LogicApps("logic-ldo-uks-prd-01\n(Standard)")
+            resource_group = ResourceGroups("rg-ldo-uks-prd-001")
+            logic_app = LogicApps("logic-ldo-uks-prd-001\n(Standard)")
 
             with Cluster(
-                "Virtual Network: vnet-ldo-uks-prd-01",
-                graph_attr=_cluster("Virtual Network: vnet-ldo-uks-prd-01", "#e9f0fb"),
+                "Virtual Network: vnet-ldo-uks-prd-001",
+                graph_attr=_cluster("Virtual Network: vnet-ldo-uks-prd-001", "#e9f0fb"),
             ):
                 with Cluster(
                     "snet-integration  ·  /26",
@@ -90,7 +90,7 @@ with Diagram(
                     "snet-private-endpoints  ·  /27",
                     graph_attr=_cluster("snet-private-endpoints  ·  /27", "#efe9fb"),
                 ):
-                    private_endpoint = PrivateEndpoint("pep-logic-ldo-uks-prd-01")
+                    private_endpoint = PrivateEndpoint("pep-sites-\nlogic-ldo-uks-prd-001")
 
     # Hierarchy (faint, structural)
     subscription >> Edge(color=MUTED, style="dashed") >> resource_group

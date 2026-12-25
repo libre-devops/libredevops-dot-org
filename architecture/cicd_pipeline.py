@@ -76,7 +76,7 @@ with Diagram(
     ):
         build_test = GithubActions("Lint · format\nunit tests")
         scans = Inspection("Secure scans\ngitleaks · SAST · SCA")
-        artifact = PredefinedProcess("Build once\nversioned artifact")
+        artifact = PredefinedProcess("Build\n(kept on main only)")
         build_test >> Edge(color=MUTED) >> scans >> Edge(color=MUTED) >> artifact
 
     review = Decision("CODEOWNER\napproval +\nchecks green?")
