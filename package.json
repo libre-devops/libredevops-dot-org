@@ -14,6 +14,7 @@
     "naming": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON scripts/build-naming-export.mjs",
     "test": "node --experimental-strip-types --disable-warning=ExperimentalWarning --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test scripts/tests/*.test.mjs",
     "serve": "npx serve out",
+    "weight": "node scripts/check-weight.mjs",
     "lint": "eslint .",
     "prose": "node scripts/check-prose.mjs",
     "postinstall": "patch-package"

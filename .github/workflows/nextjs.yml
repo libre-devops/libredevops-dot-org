@@ -91,6 +91,10 @@ jobs:
           # hitting GitHub's anonymous rate limit. Read-only.
           GITHUB_TOKEN: ${{ github.token }}
 
+      # Fails when a page is over its limit. The limits are in scripts/check-weight.mjs.
+      - name: Page weight
+        run: npm run weight
+
       - name: Publish build summary
         run: |
           echo "# Build Summary" >> $GITHUB_STEP_SUMMARY
