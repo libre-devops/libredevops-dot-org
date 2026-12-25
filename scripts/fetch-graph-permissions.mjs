@@ -155,6 +155,18 @@ export function cutPermissions(raw, reference) {
     return { permissions, sets: [...sets.keys()].map((text) => JSON.parse(text)), paths };
 }
 
+/** The parts of the paths that have a capital. The permission file is in lower case, and the command metadata has them as they are written. */
+export function cutNames(commands, paths) {
+    const lower = new Set(Object.keys(paths).flatMap((path) => path.split('/')));
+    const names = new Map();
+    for (const uses of Object.values(commands)) {
+        for (const part of uses.replace(/\b[A-Z]+ /g, '').split(/[/|]/)) {
+            if (/[A-Z]/.test(part) && !part.includes('{') && lower.has(part.toLowerCase())) names.set(part.toLowerCase(), part);
+        }
+    }
+    return [...names.values()].sort();
+}
+
 /** { "Get-MgUser": "GET /users|GET /users/{user-id}" }: only commands whose call is in the permission data. */
 export function cutCommands(raw, index) {
     const commands = {};
@@ -203,6 +215,7 @@ async function main() {
     const metadata = await read('microsoftgraph/msgraph-sdk-powershell', 'main', 'src/Authentication/Authentication/custom/common/MgCommandMetadata.json');
     const commands = { source: metadata.source, commands: cutCommands(metadata.data, index) };
     if (!commands.commands['Get-MgUser']) throw new Error('Get-MgUser is not in the command metadata: the source has changed');
+    permissions.names = cutNames(commands.commands, permissions.paths);
 
     await mkdir(OUT, { recursive: true });
     for (const [name, data] of [['graph-permissions', permissions], ['graph-commands', commands]]) {

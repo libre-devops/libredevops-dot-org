@@ -191,7 +191,7 @@ export const TOOLS: Tool[] = [
     {
         slug: 'graph-permission-finder',
         title: 'Graph permission finder',
-        purpose: 'Paste a script that calls Microsoft Graph, and get the least privileged permission for each call and the Terraform that grants them.',
+        purpose: 'Say what you want to do with Microsoft Graph, or paste a script, and get the least privileged permissions and the Terraform that grants them.',
         group: 'Microsoft Graph',
         keywords: ['Graph API permissions', 'managed identity app role', 'azuread_app_role_assignment', 'Authorization_RequestDenied', 'Insufficient privileges to complete the operation', 'admin consent'],
         takes: 'entries',
