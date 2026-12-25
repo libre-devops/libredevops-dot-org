@@ -15,8 +15,9 @@ body:not(.banner-hidden) .tool-shell { --tool-top: calc(var(--site-header-height
 article .tool-shell a { color: var(--tool-accent); text-decoration: underline; text-underline-offset: 2px; }
 .tool-shell :is(a, button, input, select, textarea, [tabindex]):focus-visible { outline: 2px solid var(--tool-accent); outline-offset: 2px; box-shadow: none; }
 .tool-purpose { font-size: 1.05rem; color: var(--text-primary); margin: 0 0 .5rem; }
-.tool-privacy { display: flex; align-items: center; gap: .4rem; font-size: .85rem; margin: 0 0 1rem; }
-.tool-privacy svg { flex: none; }
+.tool-shell :is(.tool-privacy, .tool-check) { display: flex; align-items: center; gap: .4rem; font-size: .85rem; margin: 0 0 .35rem; }
+.tool-shell .tool-check { margin-bottom: 1rem; font-weight: 600; color: var(--text-primary); }
+:is(.tool-privacy, .tool-check) svg { flex: none; }
 .tool-body { display: grid; gap: 1rem; }
 
 .tool-shell :is(.tool-search label, .tool-chips-label) { font-size: .82rem; font-weight: 600; }

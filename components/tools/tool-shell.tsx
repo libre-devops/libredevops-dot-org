@@ -1,4 +1,4 @@
-import { Lock } from 'lucide-react';
+import { ClipboardCheck, Lock } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 import { ToolBoundary } from '@/components/tools/tool-boundary';
@@ -14,7 +14,7 @@ export interface ToolShellProps {
 const day = (iso: string) =>
     new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso));
 
-/** What every tool page has in common: purpose, privacy line, the tool, and where its rules came from. */
+/** What every tool page has in common: purpose, privacy line, the reminder to check the output, the tool, and where its rules came from. */
 export function ToolShell({ slug, children }: ToolShellProps) {
     const tool = toolBySlug(slug);
     return (
@@ -27,6 +27,9 @@ export function ToolShell({ slug, children }: ToolShellProps) {
                     <Lock size={14} aria-hidden="true" /> Runs in your browser. Nothing you type or paste is sent anywhere.
                 </p>
             )}
+            <p className="tool-check">
+                <ClipboardCheck size={14} aria-hidden="true" /> Always validate the output yourself before you use it.
+            </p>
             <ToolBoundary title={tool.title}>
                 <div className="tool-body">{children}</div>
             </ToolBoundary>

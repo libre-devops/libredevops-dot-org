@@ -70,7 +70,7 @@ function toMarkdown(body, url) {
             if (/^\s*<AiExport\b/.test(line)) continue;
             const shell = line.match(/^\s*<ToolShell slug="([a-z0-9-]+)">/);
             if (shell) {
-                out.push(`${toolNamed(shell[1]).purpose} It runs in the browser at ${url}`);
+                out.push(`${toolNamed(shell[1]).purpose} It runs in the browser at ${url}\n\nAlways validate the output yourself before you use it.`);
                 continue;
             }
             const link = line.match(/^\s*<ToolLink slug="([a-z0-9-]+)" action="([^"]+)"/);
