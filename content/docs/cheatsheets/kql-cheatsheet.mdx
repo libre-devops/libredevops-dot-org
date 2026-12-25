@@ -3,6 +3,8 @@ title: KQL / Microsoft Defender Cheatsheet
 description: KQL fundamentals plus threat hunting queries for Microsoft Defender XDR, Microsoft Sentinel, and Azure Data Explorer.
 ---
 
+import { ToolLink } from '@/components/tools/tool-link'
+
 # KQL / Microsoft Defender Cheat Sheet
 
 Kusto Query Language (KQL) is used across Microsoft Sentinel, Defender XDR, Azure Monitor, and Azure Data Explorer (ADX). Queries pipe data through operators left-to-right - each `|` feeds the result of the previous step into the next.
@@ -1267,6 +1269,20 @@ SecurityEvent
 // 4. Project only the columns needed for entity mapping
 | project TargetAccount, Computer, FailCount, FirstSeen, LastSeen, SourceIPs
 ```
+
+### Late events and the rule schedule
+
+When the lookback is the same as the frequency, an event that arrives after its run is never seen, and nothing reports an error. Make the lookback longer by the delay, then keep only what arrived since the run before. For a table up to 10 minutes behind, set the rule to run every 5 minutes and look back 15, and start the query with:
+
+```kql
+CommonSecurityLog
+| where TimeGenerated >= ago(15m)        // the lookback: frequency plus delay
+| where ingestion_time() > ago(5m)       // the frequency, so no event is counted twice
+```
+
+Leave the second filter out of a rule that counts over the whole lookback: it needs the overlap.
+
+<ToolLink slug="rule-schedule-check" action="Check a frequency and lookback" />
 
 ### Suppress known-good activity with a watchlist
 

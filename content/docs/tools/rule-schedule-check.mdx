@@ -1,0 +1,18 @@
+---
+title: Rule schedule check
+description: Check whether a Microsoft Sentinel scheduled analytics rule misses late events or counts them twice, and copy the settings that fix it.
+---
+
+import { RuleScheduleCheck } from '@/components/tools/lazy'
+import { ToolShell } from '@/components/tools/tool-shell'
+
+# Rule schedule check
+
+<ToolShell slug="rule-schedule-check"><RuleScheduleCheck /></ToolShell>
+
+## What it leaves out
+
+- **The five minutes Sentinel waits.** A scheduled rule starts five minutes after its scheduled time. Whether the lookback is counted from the scheduled time or from the start is not documented, so the check ignores the wait. If it is the scheduled time, the rule survives five more minutes of delay than shown, and an event that arrives during the wait can still be counted by two runs.
+- **Your data.** It knows only the delay you enter. Measure it for each table the rule reads and use the longest, because one slow connector is enough to lose events.
+- **The rest of the query.** An `ago()` inside the query that is shorter than the lookback cuts the lookback down, and the check cannot see it.
+- **Custom detections.** Defender XDR [checks them by ingestion time and groups the duplicates](https://learn.microsoft.com/en-us/defender-xdr/custom-detection-rules#lookback), so use the check for Sentinel analytics rules only.
