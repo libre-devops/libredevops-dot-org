@@ -11,7 +11,7 @@ the next deployment.
 
 ## Scope
 
-This repository builds libredevops.org — a Next.js site exported as static
+This repository builds libredevops.org, a Next.js site exported as static
 files and served by GitHub Pages. There is no backend, no accounts and no
 server-side request handling, so anything requiring a server-side flaw does not
 apply here.
@@ -31,7 +31,7 @@ In scope:
 Out of scope:
 
 - Typos, broken links, inaccurate or outdated guidance in the documentation
-  content. These are correctness bugs — raise a normal issue.
+  content. These are correctness bugs: raise a normal issue.
 - Vulnerabilities in third-party dependencies that already carry a public
   advisory. Dependabot tracks those automatically, so a report adds nothing.
 - Findings that depend on a server-side behaviour this site does not have, or
@@ -61,7 +61,7 @@ Please include:
 
 If the report is accepted, we will develop a fix and coordinate disclosure
 timing with you once a patch or mitigation is deployed. If it is declined, we
-will tell you why — for example not reproducible, out of scope as described
+will tell you why: for example not reproducible, out of scope as described
 above, or already publicly known.
 
 Please hold off on public disclosure until remediation is complete. This is a

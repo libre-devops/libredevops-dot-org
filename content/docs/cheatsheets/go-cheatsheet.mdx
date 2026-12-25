@@ -1451,7 +1451,7 @@ func Retry(ctx context.Context, attempts int, fn func() error) error {
     var err error
     for i := range attempts {
         if err = fn(); err == nil { return nil }
-        wait := time.Duration(1<<uint(i)) * 100 * time.Millisecond  // 100ms, 200ms, 400ms…
+        wait := time.Duration(1<<uint(i)) * 100 * time.Millisecond  // 100ms, 200ms, 400ms...
         select {
         case <-time.After(wait):
         case <-ctx.Done():

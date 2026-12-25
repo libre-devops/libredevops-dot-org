@@ -708,7 +708,7 @@ ASP.NET Core already opens a scope per request containing `RequestId` and `Trace
 
 ### Logging decorator pattern - cross-cutting timing/auditing
 
-A logging decorator is a small class that implements the same interface as the thing it wraps, logs around each call, and delegates. It's the cleanest way to add timing/auditing without sprinkling `logger.Log…` calls through business code, and is well-supported in .NET via DI.
+A logging decorator is a small class that implements the same interface as the thing it wraps, logs around each call, and delegates. It's the cleanest way to add timing/auditing without sprinkling `logger.Log...` calls through business code, and is well-supported in .NET via DI.
 
 ```csharp
 public interface IOrderService
