@@ -1,0 +1,28 @@
+---
+title: Defender portal move check
+description: Paste your exported Microsoft Sentinel analytics and automation rules and see which ones behave differently in the Defender portal.
+---
+
+import { PortalMoveCheck } from '@/components/tools/lazy'
+import { ToolShell } from '@/components/tools/tool-shell'
+
+# Defender portal move check
+
+<ToolShell slug="portal-move-check">
+
+Say an automation rule closes the incidents your managed SOC already handles in Defender. It has one condition: **Incident provider** equals **Microsoft 365 Defender**. When you connect the workspace to the Defender portal, that condition is removed. The rule now closes every new incident, the ones Sentinel raised as well.
+
+That rule is the first one in the example. Put your own export in its place. Microsoft Sentinel [leaves the Azure portal on 31 March 2027](https://learn.microsoft.com/en-us/azure/sentinel/microsoft-sentinel-defender-portal).
+
+<PortalMoveCheck />
+
+</ToolShell>
+
+## What it does not do
+
+- **It matches names in a query as text.** A name in a comment or a string does not count, but the check does not know which table a column comes from. It does not open saved functions, and it does not see tables behind a wildcard such as `union Security*`.
+- **It reads rules only.** Go through playbooks, workbooks and ticketing yourself for the incident description, the incident title, `providerName` and `incidentUrl`.
+- **It does not know your workspace.** [Customer-managed keys](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender#onboarding-to-the-defender-portal-with-customer-managed-keys-cmk) stop covering alerts and incidents. [Query access through a private endpoint only](https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender#private-link-support) keeps Sentinel data out of advanced hunting. The [cheatsheet has the rest of the list](/docs/cheatsheets/defender-xdr-cheatsheet/#moving-to-the-defender-portal---what-changes).
+- **No finding is not a green light.** It means that none of these checks matched.
+
+Mario Cuomo's [helper script](https://github.com/Azure/Azure-Sentinel/tree/master/Tools/Sentinel-Defender-Helper-Script) in the Azure-Sentinel repository signs in to Azure and reads the workspace itself, with the retention of its tables.

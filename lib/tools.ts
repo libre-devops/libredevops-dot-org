@@ -265,6 +265,25 @@ export const TOOLS: Tool[] = [
             { name: '@kusto/language-service-next', url: 'https://www.npmjs.com/package/@kusto/language-service-next', licence: 'MIT' },
         ],
     },
+    {
+        slug: 'portal-move-check',
+        title: 'Defender portal move check',
+        purpose: 'Paste your exported Microsoft Sentinel rules and see which ones behave differently in the Defender portal, with a list for the change request.',
+        group: 'Sentinel',
+        keywords: ['Sentinel in the Defender portal', 'Azure portal retirement', '31 March 2027', 'onboard Sentinel to Defender', 'incident provider condition', 'Fusion rule disabled', 'automation rule export'],
+        takes: 'entries',
+        badge: 'New',
+        checked: '2026-12-25',
+        sources: [
+            { name: 'Transition to the Defender portal', url: 'https://learn.microsoft.com/en-us/azure/sentinel/move-to-defender' },
+            { name: 'Microsoft Sentinel in the Defender portal', url: 'https://learn.microsoft.com/en-us/azure/sentinel/microsoft-sentinel-defender-portal' },
+            { name: 'Alert schema differences between connectors', url: 'https://learn.microsoft.com/en-us/azure/sentinel/security-alert-schema-differences' },
+            { name: 'Multiple workspaces in the Defender portal', url: 'https://learn.microsoft.com/en-us/azure/sentinel/workspaces-defender-portal' },
+            { name: 'Defender XDR integration with Microsoft Sentinel', url: 'https://learn.microsoft.com/en-us/azure/sentinel/microsoft-365-defender-sentinel-integration' },
+            { name: 'Automation rules: triggers and conditions', url: 'https://learn.microsoft.com/en-us/azure/sentinel/automate-incident-handling-with-automation-rules' },
+            { name: 'Alert rule and automation rule types, 2025-10-01-preview', url: 'https://github.com/Azure/bicep-types-az/tree/main/generated/securityinsights/microsoft.securityinsights/2025-10-01-preview' },
+        ],
+    },
 ];
 
 export const toolHref = (t: Tool) => t.href ?? `/docs/tools/${t.slug}/`;
