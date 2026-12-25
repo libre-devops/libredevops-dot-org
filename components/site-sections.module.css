@@ -1,0 +1,22 @@
+.date {
+  font-size: 0.78rem;
+  color: var(--text-secondary);
+}
+
+.feed {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+/* Six tiles on the home page: two even rows, not five and one. */
+@media (min-width: 769px) {
+  :global(.home-sections-inner) > .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+/* Four on the docs landing page: two and two, not three and one. */
+:global(.docs-hub) > .tiles {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}

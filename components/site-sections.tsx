@@ -1,11 +1,13 @@
-import Link from 'next/link';
 import { ArrowRight, ArrowUpRight, BookOpen, Boxes, FileText, Layers, Newspaper, Wrench, type LucideIcon } from 'lucide-react';
 
 import { BrandIcon } from '@/components/brand-icon';
+import { CardLink } from '@/components/card-link';
 import { BadgePill, GroupedCatalog } from '@/components/catalog-card';
 import { ACTIVE_MODULES, COUNTS, DOCUMENT_GROUPS, DOCUMENTS, LAST_FULL_REVIEW, RECENT_UPDATES } from '@/lib/catalog';
 import { siteConfig } from '@/lib/site';
 import { TOOLS } from '@/lib/tools';
+
+import styles from './site-sections.module.css';
 
 interface Tile {
     href: string;
@@ -28,7 +30,7 @@ const TILES: Tile[] = [
         href: '/docs/documents',
         title: 'Standards & references',
         stat: String(COUNTS.documents),
-        blurb: `${COUNTS.standards} production standards, plus the naming convention and table reference.`,
+        blurb: `${COUNTS.standards} standards, plus the naming convention, the table reference and the ISOC estimator.`,
         Icon: FileText,
     },
     {
@@ -49,14 +51,14 @@ const TILES: Tile[] = [
         href: '/docs/terraform-modules',
         title: 'Terraform modules',
         stat: String(ACTIVE_MODULES),
-        blurb: 'Every azurerm module with its latest version and a module block to copy.',
+        blurb: 'For Azure, Entra ID, Defender XDR and Sentinel, with a module block to copy.',
         Icon: Layers,
     },
     {
         href: siteConfig.securityNews,
         title: 'Security news',
         stat: 'Feed',
-        blurb: 'Curated security and threat intelligence headlines in one feed.',
+        blurb: 'Security and threat intelligence headlines from public feeds, refreshed every six hours.',
         Icon: Newspaper,
         external: true,
     },
@@ -66,7 +68,7 @@ const TILES: Tile[] = [
 export function SectionTiles({ only }: { only?: string[] }) {
     const tiles = only ? TILES.filter((t) => only.includes(t.title)) : TILES;
     return (
-        <div className="section-tiles">
+        <div className={`section-tiles ${styles.tiles}`}>
             {tiles.map(({ href, title, stat, blurb, Icon, external }) => {
                 const body = (
                     <>
@@ -82,23 +84,28 @@ export function SectionTiles({ only }: { only?: string[] }) {
                 return external ? (
                     <a key={title} href={href} className="section-tile" target="_blank" rel="noopener noreferrer">{body}</a>
                 ) : (
-                    <Link key={title} href={href} className="section-tile">{body}</Link>
+                    <CardLink key={title} href={href} className="section-tile">{body}</CardLink>
                 );
             })}
         </div>
     );
 }
 
+const day = (iso: string) =>
+    new Intl.DateTimeFormat('en-GB', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(iso));
+
 export function RecentUpdates() {
     return (
         <section className="recent-updates" aria-labelledby="recent-updates-title">
             <div className="recent-updates-head">
                 <h2 id="recent-updates-title" className="recent-updates-title">Recently updated</h2>
-                <span className="recent-updates-note">Every page fact-checked in {LAST_FULL_REVIEW}</span>
+                <span className="recent-updates-note">
+                    Last full review: {LAST_FULL_REVIEW}. <a href="/feed.xml" className={styles.feed}>Atom feed</a>
+                </span>
             </div>
             <div className="recent-updates-grid">
-                {RECENT_UPDATES.map((u) => (
-                    <Link key={u.href} href={u.href} className="recent-update">
+                {RECENT_UPDATES.slice(0, 4).map((u) => (
+                    <CardLink key={u.href} href={u.href} className="recent-update">
                         <span className="recent-update-icon"><BrandIcon name={u.icon} size={22} /></span>
                         <span className="recent-update-text">
                             <span className="recent-update-title">
@@ -106,8 +113,9 @@ export function RecentUpdates() {
                                 <BadgePill badge={u.badge} />
                             </span>
                             <span className="recent-update-summary">{u.summary}</span>
+                            <time className={styles.date} dateTime={u.date}>{day(u.date)}</time>
                         </span>
-                    </Link>
+                    </CardLink>
                 ))}
             </div>
         </section>
@@ -125,8 +133,8 @@ export function DocsHub() {
         <div className="docs-hub">
             <SectionTiles only={['Cheatsheets', 'Standards & references', 'Tools', 'Terraform modules']} />
             <p className="docs-hub-search">
-                Looking for something specific? Press <kbd>Ctrl</kbd> <kbd>K</kbd> (or <kbd>⌘</kbd> <kbd>K</kbd>) to
-                search every page, including every table in the Defender XDR &amp; Sentinel reference.
+                Press <kbd>Ctrl</kbd> <kbd>K</kbd> (<kbd>⌘</kbd> <kbd>K</kbd> on a Mac) to search every page, and
+                every table in the Defender XDR &amp; Sentinel reference.
             </p>
             <RecentUpdates />
         </div>

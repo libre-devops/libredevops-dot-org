@@ -1,0 +1,62 @@
+/* The home page's title, terminal and standards band. The rest of their look is in app/globals.css. */
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.control {
+  margin-left: auto;
+  min-height: 24px;
+  padding: 0.1rem 0.6rem;
+  font: inherit;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--cb-text);
+  background: none;
+  border: 1px solid #6e7681;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.control:hover {
+  border-color: #a78bfa;
+}
+
+.control:focus-visible {
+  outline: 2px solid #a78bfa;
+  outline-offset: 2px;
+}
+
+/* One turn of the light when the band comes into view. Under five seconds, so it needs no pause button. */
+:global(.standards-band).band::before {
+  animation-duration: 4.8s;
+  animation-iteration-count: 1;
+  animation-fill-mode: both;
+  animation-play-state: paused;
+}
+
+:global(.standards-band).band[data-playing='true']::before {
+  animation-play-state: running;
+}
+
+/* Keeps the spaces a command lines its columns up with. */
+.output {
+  white-space: pre-wrap;
+}
+
+/* Commands wrap on a phone. The room for the tallest three is kept, so the page below never moves. */
+@media (max-width: 768px) {
+  :global(.hero-terminal-body).body {
+    min-height: 14.75rem;
+  }
+}
+
+@media (max-width: 374px) {
+  :global(.hero-terminal-body).body {
+    min-height: 18.25rem;
+  }
+}

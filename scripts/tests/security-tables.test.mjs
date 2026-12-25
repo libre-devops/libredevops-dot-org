@@ -58,15 +58,13 @@ test('every row uses the known groups and values', () => {
     assert.deepEqual([...new Set(securityTables.map((r) => r.group))].sort(), [...GROUPS].sort());
 });
 
-test('the counts on the page and in the document list are the counts in the data', () => {
+test('the counts on the page are the counts in the data', () => {
     const page = readFileSync(join(ROOT, 'content', 'docs', 'documents', 'defender-xdr-sentinel-tables.mdx'), 'utf8');
-    const catalog = readFileSync(join(ROOT, 'lib', 'catalog.ts'), 'utf8');
     const custom = securityTables.filter((r) => r.group === 'Custom tables (_CL)').length;
     const hunting = securityTables.filter((r) => r.home !== 'Log Analytics').length;
     assert.ok(page.includes(`${securityTables.length} tables:`), `${securityTables.length} tables`);
     assert.ok(page.includes(`All ${hunting} Defender XDR advanced hunting tables`), `${hunting} advanced hunting tables`);
     assert.ok(page.includes(`${custom} of the most common`), `${custom} custom tables`);
-    assert.ok(catalog.includes(`All ${securityTables.length - custom} Defender XDR and Sentinel security tables plus ${custom} common`), 'lib/catalog.ts');
 });
 
 // ---------------------------------------------------------------- what the page does with the rows

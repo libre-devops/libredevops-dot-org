@@ -1,5 +1,5 @@
 const cheatsheets = {
-    index: { theme: { layout: 'full', toc: false } },
+    index: { title: 'All cheatsheets', theme: { layout: 'full', toc: false } },
     'ai-cheatsheet':       'AI',
     'ansible-cheatsheet':  'Ansible',
     'aws-cheatsheet':      'AWS',

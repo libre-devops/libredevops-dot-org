@@ -122,6 +122,8 @@ jobs:
         uses: actions/upload-pages-artifact@v5
         with:
           path: out/
+          # For .well-known/security.txt. The action leaves out names that start with a dot.
+          include-hidden-files: true
 
   deploy:
     name: Deploy to GitHub Pages

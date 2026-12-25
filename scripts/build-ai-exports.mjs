@@ -10,6 +10,8 @@ import { mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { securityTables } from '../components/security-tables-data.ts';
+import { siteConfig } from '../lib/site.ts';
 import { TOOLS, toolHref } from '../lib/tools.ts';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -83,6 +85,10 @@ function toMarkdown(body, url) {
                 out.push(...TOOLS.map((t) => `- [${t.title}](${SITE}${toolHref(t)}): ${t.purpose}`));
                 continue;
             }
+            if (/^\s*<(Azure|Other)ResourceTable\b/.test(line)) {
+                out.push(`The list is in ${SITE}/standards/azure-naming.json`);
+                continue;
+            }
             if (/^\s*<[A-Z][A-Za-z]*\b[^>]*\/>\s*$/.test(line)) {
                 out.push(`_(Interactive on the website: ${url})_`);
                 continue;
@@ -103,17 +109,28 @@ async function write(path, text) {
     await writeFile(path, text);
 }
 
+// Escape backslashes before pipes, so a description cannot end a table cell early.
+const cell = (text) => (text || '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
+
 /** The module catalogue is interactive on the site; in Markdown it becomes a plain list. */
 async function moduleList() {
     const file = join(ROOT, 'lib', 'generated', 'terraform-modules.json');
     const { modules } = JSON.parse(await readFile(file, 'utf8'));
-    // Escape backslashes before pipes, so a description cannot end a table cell early.
-    const cell = (text) => (text || '').replace(/\\/g, '\\\\').replace(/\|/g, '\\|').replace(/\s*\n\s*/g, ' ');
     const rows = modules
         .filter((m) => !m.archived)
-        .map((m) => `| \`${m.name}\` | ${m.version ?? 'GitHub only'} | ${m.source ? `\`${m.source}\`` : m.repoUrl} | ${cell(m.description)} |`);
-    return ['| Module | Latest | Source | Description |', '|:--|:--|:--|:--|', ...rows].join('\n') + '\n';
+        .map((m) => `| \`${m.name}\` | ${m.provider} | ${m.version ?? 'GitHub only'} | ${m.source ? `\`${m.source}\`` : m.repoUrl} | ${cell(m.description)} |`);
+    return ['| Module | Provider | Latest | Source | Description |', '|:--|:--|:--|:--|:--|', ...rows].join('\n') + '\n';
 }
+
+/** So does the Defender XDR and Sentinel table reference. */
+function tableList() {
+    const rows = securityTables.map((t) =>
+        `| \`${t.table}\` | ${[t.group, t.home, t.description, t.licence, t.cost, t.isoc, t.retention].map(cell).join(' | ')} |`);
+    return ['| Table | Group | Home | Holds | Licence | Sentinel cost | Under ISOC | Default retention |', `|${':--|'.repeat(8)}`, ...rows].join('\n') + '\n';
+}
+
+/** What toMarkdown leaves where an interactive list was. */
+const POINTER = /_\(Interactive on the website: [^)]*\)_\n?/;
 
 async function main() {
     await Promise.all(['md', 'ai'].map((d) => rm(join(PUBLIC, d), { recursive: true, force: true })));
@@ -123,7 +140,11 @@ async function main() {
         const route = routeOf(file).replace(/\/$/, '') || '/docs';
         const url = `${SITE}${route}/`;
         let md = toMarkdown(body, url);
-        if (route === '/docs/terraform-modules') md = md.replace(/_\(Interactive on the website: [^)]*\)_\n?/, await moduleList());
+        if (route === '/docs/terraform-modules') {
+            const list = await moduleList();
+            md = md.replace(POINTER, () => list);
+        }
+        if (route === '/docs/documents/defender-xdr-sentinel-tables') md = md.replace(POINTER, tableList);
         const header = `<!-- Source: ${url} - Libre DevOps. Markdown copy generated from the site. -->\n\n`;
         await write(join(PUBLIC, 'md', `${route.slice(1)}.md`), header + md);
         pages.push({ route, url, title: fm.title ?? route, description: fm.description ?? '', file });
@@ -147,13 +168,12 @@ async function main() {
     };
     const llms =
         '# Libre DevOps\n\n' +
-        '> Cheatsheets, production standards and reference pages for DevOps, platform engineering and security on Azure, Microsoft Defender XDR and Sentinel, from Libre DevOps.\n\n' +
+        `> ${siteConfig.description}\n\n` +
         'Every page below is plain Markdown. Each standard is also available as a GitHub Copilot instructions file and an AGENTS.md, linked from the standard\'s page.\n\n' +
         section('Standards', (p) => /-standards$/.test(p.route)) +
-        section('Reference', (p) => p.route.startsWith('/docs/documents/') && !/-standards$/.test(p.route)) +
+        section('Reference', (p) => (p.route.startsWith('/docs/documents/') || p.route === '/docs/terraform-modules') && !/-standards$/.test(p.route)) +
         section('Cheatsheets', (p) => p.route.startsWith('/docs/cheatsheets/')) +
-        section('Tools', (p) => p.route.startsWith('/docs/tools')) +
-        section('Optional', (p) => !p.route.startsWith('/docs/tools') && !p.route.startsWith('/docs/cheatsheets/') && !p.route.startsWith('/docs/documents/'));
+        section('Tools', (p) => p.route.startsWith('/docs/tools'));
     await writeFile(join(PUBLIC, 'llms.txt'), llms.trimEnd() + '\n');
     console.log(`ai exports: ${pages.length} pages as Markdown, ${Object.keys(APPLY_TO).length} standards as instructions -> public/md, public/ai, public/llms.txt`);
 }

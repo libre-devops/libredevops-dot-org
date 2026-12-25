@@ -1,19 +1,16 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 
 import { CatalogCard } from '@/components/catalog-card';
 import type { CatalogItem } from '@/lib/catalog';
+import { matchesWords } from '@/lib/filter';
+import { searchSite } from '@/lib/search-site';
 
-function matches(item: CatalogItem, query: string): boolean {
-    const q = query.toLowerCase();
-    return (
-        item.title.toLowerCase().includes(q) ||
-        item.description.toLowerCase().includes(q) ||
-        item.category.toLowerCase().includes(q) ||
-        item.tags.some((t) => t.toLowerCase().includes(q))
-    );
-}
+import styles from './catalog-grid.module.css';
+
+const textOf = (item: CatalogItem) =>
+    [item.title, item.description, item.keywords, item.category, ...item.tags].join(' ');
 
 interface CatalogGridProps {
     items: CatalogItem[];
@@ -23,6 +20,7 @@ interface CatalogGridProps {
 
 /** Searchable, category-filterable card grid (the cheatsheet index). */
 export function CatalogGrid({ items, categories, noun }: CatalogGridProps) {
+    const box = useRef<HTMLInputElement>(null);
     const [query, setQuery] = useState('');
     const [category, setCategory] = useState<string | null>(null);
 
@@ -32,9 +30,16 @@ export function CatalogGrid({ items, categories, noun }: CatalogGridProps) {
         return c;
     }, [items]);
 
+    const words = query.trim();
     const filtered = items.filter(
-        (item) => (!category || item.category === category) && (!query || matches(item, query)),
+        (item) => (!category || item.category === category) && matchesWords(textOf(item), words),
     );
+
+    function clear() {
+        setQuery('');
+        setCategory(null);
+        box.current?.focus(); // The button goes away with the message it is in.
+    }
 
     return (
         <div className="catalog">
@@ -46,9 +51,10 @@ export function CatalogGrid({ items, categories, noun }: CatalogGridProps) {
                         <circle cx="11" cy="11" r="8" /><path d="m21 21-4.3-4.3" />
                     </svg>
                     <input
+                        ref={box}
                         type="search"
                         className="cheatsheet-search-input"
-                        placeholder={`Filter ${items.length} ${noun}...`}
+                        placeholder={`Filter ${items.length} ${noun}`}
                         value={query}
                         onChange={(e) => setQuery(e.target.value)}
                         aria-label={`Filter ${noun}`}
@@ -77,6 +83,10 @@ export function CatalogGrid({ items, categories, noun }: CatalogGridProps) {
                 </div>
             </div>
 
+            <p className={styles.count} role="status">
+                {filtered.length === items.length ? `${items.length} ${noun}` : `Showing ${filtered.length} of ${items.length} ${noun}`}
+            </p>
+
             {filtered.length > 0 ? (
                 <div className="catalog-grid">
                     {filtered.map((item) => (
@@ -84,10 +94,16 @@ export function CatalogGrid({ items, categories, noun }: CatalogGridProps) {
                     ))}
                 </div>
             ) : (
-                <p className="cheatsheet-search-empty">
-                    No {noun} match{query ? <> &ldquo;{query}&rdquo;</> : null}
-                    {category ? <> in {category}</> : null}.
-                </p>
+                <div className={styles.empty}>
+                    <p>
+                        None of the {noun} {category ? `in ${category} ` : ''}match &quot;{words}&quot;. The search box at the top looks
+                        inside every page.
+                    </p>
+                    <div className={styles.actions}>
+                        <button type="button" className={styles.button} onClick={() => searchSite(words)}>Search every page</button>
+                        <button type="button" className={styles.button} onClick={clear}>Clear filter</button>
+                    </div>
+                </div>
             )}
         </div>
     );

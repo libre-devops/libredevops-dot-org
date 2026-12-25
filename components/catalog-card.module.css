@@ -1,0 +1,4 @@
+/* The stylesheet for the site cuts a description to two lines on a phone. These are written to fit three. */
+.description:global(.catalog-card-desc) {
+  -webkit-line-clamp: 3;
+}
