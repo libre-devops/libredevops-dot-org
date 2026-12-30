@@ -1,0 +1,44 @@
+/* The wallpaper maker's page (app/wallpapers/page.tsx). The maker itself is in components/wallpaper-maker.module.css. */
+
+/* As wide as the header, so that the preview has room. */
+.page {
+  max-width: 1376px;
+}
+
+.head {
+  margin-bottom: 1.75rem;
+}
+
+.head :global(.content-title) {
+  margin-bottom: 0.75rem;
+}
+
+.head p {
+  max-width: 50rem;
+  margin: 0 0 0.5rem;
+  line-height: 1.6;
+  color: var(--text-secondary);
+}
+
+.head .lead {
+  font-size: 1.2rem;
+  color: var(--text-primary);
+}
+
+.link {
+  color: var(--accent-text);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.link:hover {
+  color: var(--accent-text);
+  text-decoration-thickness: 2px;
+}
+
+@media (max-width: 760px) {
+  .head .lead {
+    font-size: 1.1rem;
+  }
+}

@@ -22,7 +22,7 @@ function pages(): [string, string][] {
             `/docs/${file.replace(/\.mdx$/, '').replace(/(^|\/)index$/, '')}`.replace(/\/$/, ''),
             `${DOCS_DIR}/${file}`,
         ]);
-    const site = ['', '/about', '/my-soc-shift', '/projects'].map((route): [string, string] => [route, `app${route}/page.tsx`]);
+    const site = ['', '/about', '/my-soc-shift', '/projects', '/wallpapers'].map((route): [string, string] => [route, `app${route}/page.tsx`]);
     return [...site, ...docs];
 }
 

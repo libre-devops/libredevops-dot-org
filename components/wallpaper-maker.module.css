@@ -1,0 +1,55 @@
+/* The wallpaper maker (components/wallpaper-maker.tsx). */
+.maker { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: 1.5rem; align-items: start; scroll-margin-top: calc(var(--site-header-height) + 1rem); }
+.maker button { font: inherit; color: inherit; cursor: pointer; }
+
+.stage { display: grid; place-items: center; width: 100%; max-height: 78vh; aspect-ratio: 16 / 9; overflow: hidden; background: var(--bg-tertiary); border: 1px solid var(--border-color); border-radius: var(--radius-md); }
+.stage canvas { display: block; max-width: 100%; max-height: 100%; border-radius: var(--radius-sm); transition: opacity .15s; }
+.stage[data-busy] canvas { opacity: .55; }
+.stage p { margin: 0; color: var(--text-secondary); }
+
+.panel { display: grid; gap: 1.1rem; min-width: 0; }
+.panel fieldset { min-width: 0; margin: 0; padding: 0; border: 0; }
+.panel legend, .field label { display: flex; justify-content: space-between; gap: .75rem; width: 100%; padding: 0 0 .5rem; font-weight: 600; color: var(--text-primary); }
+.panel legend span { font-weight: 400; color: var(--text-secondary); }
+
+.designs { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: .5rem; }
+.designs button { aspect-ratio: 1; padding: 0; overflow: hidden; background: var(--bg-tertiary); border: 0; border-radius: 8px; }
+.designs canvas { display: block; width: 100%; height: 100%; object-fit: cover; }
+.grounds { display: flex; flex-wrap: wrap; gap: .5rem; }
+.grounds button { width: 44px; height: 44px; padding: 0; border: 0; border-radius: 50%; box-shadow: inset 0 0 0 1px rgb(128 128 128 / 45%); }
+.manes { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .5rem; }
+.manes button { height: 44px; padding: 0; border: 0; border-radius: 8px; box-shadow: inset 0 0 0 1px rgb(128 128 128 / 45%); }
+
+/* The one picked has a ring. With the keyboard on it, the ring moves out and takes the focus colour. */
+.maker [aria-pressed='true'], .grid [aria-pressed='true'] { outline: 3px solid var(--text-primary); outline-offset: 2px; }
+.maker [aria-pressed='true']:focus-visible, .grid [aria-pressed='true']:focus-visible { outline-color: var(--focus-ring); outline-offset: 5px; }
+
+.field select, .own input { width: 100%; min-height: 46px; padding: 0 .75rem; font: inherit; color: var(--text-primary); background: var(--bg-secondary); border: 1px solid var(--border-control); border-radius: 8px; }
+.own { display: flex; align-items: center; gap: .6rem; margin-top: .6rem; color: var(--text-secondary); }
+.own[hidden] { display: none; }
+
+.actions { display: grid; grid-template-columns: 1fr auto; gap: .6rem; }
+.actions button { min-height: 50px; padding: 0 1rem; font-weight: 600; white-space: nowrap; border-radius: 10px; }
+.actions .save { color: #fff; background: var(--accent-fill); border: 1px solid var(--accent-fill); }
+.actions .save:hover:not(:disabled) { background: #6d28d9; border-color: #6d28d9; }
+.actions .save:disabled { opacity: .6; cursor: default; }
+.actions .mix { color: var(--text-primary); background: none; border: 1px solid var(--accent-text); }
+.actions .mix:hover { background: var(--bg-tertiary); }
+.note { min-height: 1.5rem; margin: 0; font-size: .94rem; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; }
+
+.all { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid var(--border-color); }
+.all h2 { margin: 0; font-size: 1.5rem; font-weight: 700; letter-spacing: -.015em; line-height: 1.2; color: var(--text-primary); }
+.all p { margin: .5rem 0 1.25rem; color: var(--text-secondary); }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(150px, 45%), 1fr)); gap: .75rem; align-items: start; }
+.grid button { padding: 0; font: inherit; font-size: .875rem; line-height: 1.35; text-align: left; color: var(--text-secondary); background: none; border: 0; border-radius: 8px; cursor: pointer; }
+.grid canvas { display: block; width: 100%; aspect-ratio: 3 / 2; margin-bottom: .4rem; background: var(--bg-tertiary); border-radius: 8px; }
+.grid[data-tall] canvas { aspect-ratio: 9 / 20; }
+.grid [aria-pressed='true'] { color: var(--text-primary); }
+
+@media (max-width: 900px) {
+  .maker { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .stage canvas { transition: none; }
+}
