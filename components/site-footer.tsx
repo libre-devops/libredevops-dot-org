@@ -8,6 +8,7 @@ const LINKS = [
     { href: '/docs/tools', label: 'Tools' },
     { href: '/docs/terraform-modules', label: 'Terraform modules' },
     { href: '/projects', label: 'Projects' },
+    { href: '/wallpapers', label: 'Wallpapers' },
     { href: '/about', label: 'About' },
 ];
 

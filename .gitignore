@@ -204,8 +204,10 @@ vite.config.ts.timestamp-*
 
 .idea
 
-# Python / uv (architecture diagram-as-code)
+# Python / uv (architecture diagram-as-code, and the wallpapers)
 architecture/.venv/
+wallpapers/.venv/
+wallpapers/out/
 __pycache__/
 *.pyc
 .ruff_cache/

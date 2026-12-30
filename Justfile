@@ -30,6 +30,10 @@ preview: build
 diagrams:
     cd architecture && uv sync --quiet && for f in *.py; do [ "$f" = "diagram_post.py" ] && continue; echo "rendering $f"; uv run python "$f"; done
 
+# Write the wallpaper maker's art again, from wallpapers/ into public/assets/wallpapers/. Needs the JetBrains Mono font.
+wallpapers:
+    cd wallpapers && uv sync --quiet && uv run export.py
+
 # Refresh the Sentinel and ISOC list prices the ISOC cost estimator uses, from the Azure Retail
 # Prices API. Not part of the build: review the diff, and the Defender XDR cheatsheet's prices.
 prices:

@@ -527,6 +527,14 @@ export interface RecentUpdate {
  */
 export const RECENT_UPDATES: RecentUpdate[] = [
     {
+        title: 'Wallpaper maker',
+        href: '/wallpapers',
+        summary: 'A bit of fun. The Libre DevOps unicorn as a wallpaper: pick a design and its colours, and download it at the size of your screen.',
+        icon: 'ldo',
+        badge: 'New',
+        date: '2026-12-30',
+    },
+    {
         title: 'Terraform Modules',
         href: '/docs/terraform-modules',
         summary: 'Now lists the azapi, msgraph, azuread and azuredevops modules too, with a filter for the provider.',
