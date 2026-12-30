@@ -25,7 +25,6 @@ NAMES = {
     'echo': ('Echo', 'Bands of colour that spread out from the unicorn'),
     'flow': ('Flow', 'The unicorn in loose dark lines on a bright sky'),
     'pipes': ('Pipes', 'Dark pipes round the unicorn, with a few of them lit up'),
-    'dots': ('Dots', 'The unicorn in halftone dots'),
     'code': ('Code', 'The unicorn written in Terraform'),
 }
 SCREENS = {

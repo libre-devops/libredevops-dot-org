@@ -1,6 +1,6 @@
 # Wallpapers
 
-The Libre DevOps unicorn as wallpapers, drawn by the Python in this folder. Eight designs, thirteen
+The Libre DevOps unicorn as wallpapers, drawn by the Python in this folder. Seven designs, thirteen
 backgrounds and eleven sets of colours, and any of each goes with any other.
 
 ## What you need

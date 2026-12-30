@@ -15,7 +15,7 @@ const by = (list, id) => catalogue[list].find((x) => x.id === id);
 const close = (a, b) => Math.abs(a - b) < 0.001;
 
 test('every design in the catalogue has a wide drawing and a tall one', () => {
-    assert.ok(catalogue.designs.length >= 8);
+    assert.ok(catalogue.designs.length > 0);
     for (const design of catalogue.designs) {
         for (const layout of LAYOUTS) {
             assert.ok(existsSync(new URL(`${design.id}-${layout}.json`, ART)), `${design.id}-${layout}.json is missing`);

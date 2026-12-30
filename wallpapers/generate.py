@@ -27,7 +27,6 @@ DESIGNS = {
     'echo': scenes.echo,
     'flow': scenes.flow,
     'pipes': scenes.pipes,
-    'dots': scenes.dots,
     'code': scenes.code,
 }
 

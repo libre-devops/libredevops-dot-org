@@ -443,10 +443,10 @@ def flow(phone=False):
         strands += f'<path d="{smooth(points)}" stroke-width="{width}"/>'
         for q in (6, 11, 17):
             dots += f'<circle cx="{points[q][0]:.0f}" cy="{points[q][1]:.0f}" r="{rng.uniform(8, 16):.0f}"/>'
-    neck = ((760, 1330), (430, 1330)) if phone else ((770, 960), (515, 960))
+        dots += f'<circle cx="{points[-1][0]:.0f}" cy="{points[-1][1]:.0f}" r="{width * 2:.0f}"/>'  # where a line stops in the open, it stops on a bead
     body = f'<rect {everywhere(phone)} fill="url(#sky)"/>'
     body += f'<g fill="none" stroke="@ink@" stroke-linecap="round">{strands}</g><g fill="@ink@">{dots}</g>'
-    body += f'<path d="{path(place(silhouette(*neck), *logo), True)}" fill="@face@"/>{unicorn(*logo, "@ink@")}'
+    body += f'<path d="{path(place(silhouette((610, 573)), *logo), True)}" fill="@face@"/>{unicorn(*logo, "@ink@")}'  # cut under the jaw, as in echo
     sky = gradient('sky', [(0, '@sky3@'), (0.38, '@sky2@'), (0.8, '@sky1@'), (1, '@sky0@')], 0, ch, cw, 0)
     return Art(body, sky + horn(*logo), phone)
 
@@ -457,8 +457,7 @@ def code(phone=False):
     text = ' '.join(' '.join(line for line in lines if line and not line.startswith('#')).split())
     logo = (1.9, -120, 860) if phone else (2.02, 40, 60)
     cw, ch = canvas(phone)
-    neck = ((760, 1250), (510, 1250)) if phone else ((765, 960), (512, 960))
-    head, marks = Polygon(place(silhouette(*neck), *logo)), outline(logo)
+    head, marks = Polygon(place(silhouette((610, 573)), *logo)), outline(logo)  # cut under the jaw, as in echo
     across, down = 13.8, 26.4  # JetBrains Mono at 23 is 13.8 wide
     out = {'#ffffff': '', 'url(#m)': '', '@dim@': ''}
     k, y = 0, -20.0
@@ -484,7 +483,8 @@ def code(phone=False):
         y += down
     body = ''.join(f'<g fill="{fill}" font-weight="{500 if fill == "@dim@" else 800}">{texts}</g>' for fill, texts in out.items())
     body = f'<g font-family="JetBrains Mono" font-size="23" xml:space="preserve" style="white-space:pre;font-variant-ligatures:none">{body}</g>'
-    return Art(body, mane(100, 900, 1100, 3000) if phone else mane(500, 120, 1300, 1560), phone)
+    # the colours run from the tip of the horn to the cut under the jaw, so that the head has all of them
+    return Art(body, mane(100, 900, 680, 2120) if phone else mane(500, 120, 1150, 1290), phone)
 
 
 def galaxy(phone=False, badge=False, weight=11.2):
@@ -556,26 +556,3 @@ def galaxy(phone=False, badge=False, weight=11.2):
     defs += f'<clipPath id="hex"><path d="{edge}"/></clipPath><radialGradient id="night" gradientUnits="userSpaceOnUse" cx="800" cy="860" r="720"><stop offset="0" stop-color="@sky1@"/><stop offset="1" stop-color="@edge@"/></radialGradient>'
     body = f'<g clip-path="url(#hex)"><rect width="1600" height="1600" fill="url(#night)"/>{body}</g><path d="{inside}" fill="none" stroke="@edge@" stroke-width="18"/>'
     return Art(body, defs, extra={'shape': hexagon})
-
-
-def dots(phone=False):
-    """Halftone: the head is where the dots are big."""
-    logo = (1.95, -130, 1000) if phone else (1.9, 330, 110)
-    cw, ch = canvas(phone)
-    neck = ((740, 1250), (470, 1250)) if phone else ((740, 900), (490, 900))
-    head, marks, step = Polygon(place(silhouette(*neck), *logo)), outline(logo), 25
-    bright, white, small = '', '', ''
-    for j in range(-2, ch // step + 3):
-        for i in range(-BLEED // (2 * step) - 1, (cw + BLEED) // (2 * step) + 2):
-            x, y = i * 2 * step + (step if j % 2 else 0), j * step
-            here = Point(x, y)
-            near = marks.distance(here)
-            if near < 13:
-                white += f'<circle cx="{x}" cy="{y}" r="15.5"/>'
-            elif head.contains(here):
-                bright += f'<circle cx="{x}" cy="{y}" r="{min(15.5, 9 + near / 9):.1f}"/>'
-            else:
-                r = 2.4 + 9.5 * math.exp(-head.distance(here) / 230)
-                small += f'<circle cx="{x}" cy="{y}" r="{r:.1f}"/>'
-    body = f'<g fill="url(#m)"><g opacity=".5">{small}</g>{bright}</g><g fill="#ffffff">{white}</g>'
-    return Art(body, mane(100, 900, 1200, 2700) if phone else mane(400, 200, 1900, 1400), phone)
